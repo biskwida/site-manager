@@ -25,7 +25,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/[slug]">)
   const { slug } = await ctx.params;
   const { deps, venue } = await auth(req, slug);
   if (!venue) return Response.json({ error: "unauthorized" }, { status: 401 });
-  const body = (await req.json().catch(() => ({}))) as { action?: string; change_set_id?: string; template?: unknown; domain?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { action?: string; change_set_id?: string; confirm?: unknown; template?: unknown; domain?: unknown };
   const siteDeps = { store: deps.store, deployer: deps.deployer, feedUrlFor: (s: string) => `${deps.config.publicBaseUrl}/api/site/${encodeURIComponent(s)}`, now: () => new Date() };
   if (body.action === "set_template") {
     const r = await setTemplate(siteDeps, venue, body.template);
@@ -41,6 +41,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/[slug]">)
   }
   const actions: AdminActionName[] = ["apply", "reject", "cancel", "undo"];
   if (!actions.includes(body.action as AdminActionName) || typeof body.change_set_id !== "string") return Response.json({ error: "bad request" }, { status: 400 });
-  const r = await adminAction({ store: deps.store, messenger: deps.messenger, now: () => new Date(), baseUrl: deps.config.publicBaseUrl }, venue, body.action as AdminActionName, body.change_set_id);
+  const r = await adminAction({ store: deps.store, messenger: deps.messenger, now: () => new Date(), baseUrl: deps.config.publicBaseUrl }, venue, body.action as AdminActionName, body.change_set_id, { confirmed: body.confirm === true });
   return Response.json(r, { status: r.ok ? 200 : 409 });
 }

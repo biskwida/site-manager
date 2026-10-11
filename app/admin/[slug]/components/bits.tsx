@@ -1,5 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
+import { confirmQuestion, type PriceJump } from "@/src/domain/price-guard";
 import type { ChangeSet } from "@/src/domain/types";
 import { useLang } from "@/src/i18n";
 import type { AdminActionName } from "@/src/server/admin";
@@ -39,14 +40,20 @@ interface ActionSpec {
 
 /** A row's decision buttons: all disabled while one runs; `admin.failed` under them on a non-OK response. */
 export function Actions({ setId, decide, actions, children }: { setId: string; decide: Decide; actions: ActionSpec[]; children?: ReactNode }) {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const [busy, setBusy] = useState<AdminActionName | null>(null);
   const [failed, setFailed] = useState(false);
-  async function run(action: AdminActionName) {
+  /** A price jumped: the server asked for confirmation before applying. */
+  const [ask, setAsk] = useState<{ action: AdminActionName; jumps: PriceJump[] } | null>(null);
+  async function run(action: AdminActionName, confirm = false) {
     setBusy(action);
     setFailed(false);
-    const ok = await decide(action, setId);
-    setFailed(!ok);
+    const r = await decide(action, setId, confirm);
+    if (r.jumps) setAsk({ action, jumps: r.jumps });
+    else {
+      setAsk(null);
+      setFailed(!r.ok);
+    }
     setBusy(null);
   }
   return (
@@ -60,6 +67,21 @@ export function Actions({ setId, decide, actions, children }: { setId: string; d
         ))}
         {children}
       </div>
+      {ask && (
+        <div role="alert" className="mt-3 rounded-2xl bg-amber-soft p-4 text-ink">
+          <p className="whitespace-pre-wrap break-words text-base font-semibold leading-relaxed">{confirmQuestion(ask.jumps, lang)}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={busy !== null} onClick={() => void run(ask.action, true)} aria-busy={busy !== null}
+              className="min-h-11 rounded-full bg-accent px-5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60">
+              {busy !== null ? t("admin.busy") : t("admin.confirmYes")}
+            </button>
+            <button type="button" disabled={busy !== null} onClick={() => setAsk(null)}
+              className="min-h-11 rounded-full px-5 text-sm font-semibold text-ink ring-1 ring-ink/25 transition hover:bg-ink/5 disabled:opacity-60">
+              {t("admin.confirmNo")}
+            </button>
+          </div>
+        </div>
+      )}
       {failed && <p role="alert" className="mt-2 text-sm font-semibold text-clay">{t("admin.failed")}</p>}
     </div>
   );

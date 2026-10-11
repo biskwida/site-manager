@@ -3,6 +3,7 @@ import type { Messenger } from "../bot/messenger";
 import { invertChanges } from "../domain/changes";
 import { isSoldOut } from "../domain/effective";
 import { renderPreview } from "../domain/preview";
+import { priceJumps, type PriceJump } from "../domain/price-guard";
 import { TEMPLATE_IDS, type ChangeSet, type DeployInfo, type TemplateId, type Venue, type VenueStatus } from "../domain/types";
 import type { Deployer, DeployInput, DomainInstructions } from "../deploy/types";
 import { normalizeDomain } from "../deploy/vercel-domains";
@@ -78,8 +79,13 @@ async function concludeOnChannel(d: AdminDeps, cs: ChangeSet, mark: { bg: string
   await d.messenger.conclude(cs.chat_ref, cs.message_ref, `${preview}\n\n${line}`, line, { proactive: true });
 }
 
-/** The owner's dashboard decisions. The owner's key is the authority, so "apply" applies at once (or schedules a future apply_at). */
-export async function adminAction(d: AdminDeps, venue: Venue, action: AdminActionName, setId: string): Promise<{ ok: boolean; status?: string; change_set_id?: string; error?: string }> {
+/**
+ * The owner's dashboard decisions. The owner's key is the authority, so "apply" applies at once (or schedules a future apply_at),
+ * except that a price jump answers `code: "confirm_price"` until the owner confirms (same guard as the chat's second tap).
+ */
+export async function adminAction(
+  d: AdminDeps, venue: Venue, action: AdminActionName, setId: string, opts: { confirmed?: boolean } = {},
+): Promise<{ ok: boolean; status?: string; change_set_id?: string; error?: string; code?: "confirm_price"; jumps?: PriceJump[] }> {
   let cs: ChangeSet;
   try {
     cs = await d.store.getChangeSet(setId);
@@ -113,6 +119,10 @@ export async function adminAction(d: AdminDeps, venue: Venue, action: AdminActio
     await d.store.updateChangeSet(cs.id, { status: "rejected", decided_at: nowIso });
     await concludeOnChannel(d, cs, { bg: "❌ Отхвърлено от таблото.", en: "❌ Rejected from the dashboard." });
     return { ok: true, status: "rejected", change_set_id: cs.id };
+  }
+  if (!opts.confirmed && cs.source !== "undo") {
+    const jumps = priceJumps(cs.changes, (await d.store.getSite(venue.id)).items);
+    if (jumps.length > 0) return { ok: false, code: "confirm_price", jumps, change_set_id: cs.id };
   }
   if (cs.apply_at && Date.parse(cs.apply_at) > now.getTime()) {
     await d.store.updateChangeSet(cs.id, { status: "scheduled", decided_at: nowIso });

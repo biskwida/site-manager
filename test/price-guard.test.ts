@@ -103,3 +103,20 @@ describe("end to end", () => {
     expect((await demo.store.getChangeSet(cs.id)).status).toBe("applied");
   });
 });
+
+describe("dashboard", () => {
+  it("adminAction asks for confirmation on a price jump and applies only with confirm", async () => {
+    const { adminAction } = await import("@/src/server/admin");
+    const { d, cs, store, venue, items } = await setup((it) => [{ op: "set_price", item_id: it.Cappuccino.id, price_eur: 12.9 }]);
+    const ad = { ...d, baseUrl: "https://site.example" };
+    const first = await adminAction(ad, venue, "apply", cs.id);
+    expect(first).toEqual({ ok: false, code: "confirm_price", jumps: [{ item_id: items.Cappuccino.id, name_bg: "Капучино", name_en: "Cappuccino", before: 2.9, after: 12.9 }], change_set_id: cs.id });
+    expect((await store.getChangeSet(cs.id)).status).toBe("proposed");
+    expect(await adminAction(ad, venue, "apply", cs.id, { confirmed: true })).toEqual({ ok: true, status: "applied", change_set_id: cs.id });
+  });
+  it("applies small changes without asking", async () => {
+    const { adminAction } = await import("@/src/server/admin");
+    const { d, cs, venue } = await setup((it) => [{ op: "set_price", item_id: it.Cappuccino.id, price_eur: 3.0 }]);
+    expect(await adminAction({ ...d, baseUrl: "https://site.example" }, venue, "apply", cs.id)).toEqual({ ok: true, status: "applied", change_set_id: cs.id });
+  });
+});

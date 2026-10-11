@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PriceJump } from "@/src/domain/price-guard";
 import type { AdminActionName, AdminOverview } from "@/src/server/admin";
 
 /** Polls the overview every 3 s (sequence-guarded like useLiveSite); `decide` POSTs a decision, then refetches at once. */
@@ -45,7 +46,12 @@ export function useAdminOverview(initial: AdminOverview, slug: string, adminKey:
     [url, load],
   );
 
-  const decide = useCallback(async (action: AdminActionName, changeSetId: string): Promise<boolean> => (await post({ action, change_set_id: changeSetId })).ok, [post]);
+  /** `jumps` comes back when Apply needs the price confirmation; the caller asks and repeats with `confirm`. */
+  const decide = useCallback(async (action: AdminActionName, changeSetId: string, confirm = false): Promise<{ ok: boolean; jumps?: PriceJump[] }> => {
+    const r = await post({ action, change_set_id: changeSetId, ...(confirm ? { confirm: true } : {}) });
+    const data = r.data as { code?: string; jumps?: PriceJump[] } | null;
+    return { ok: r.ok, jumps: data?.code === "confirm_price" ? data.jumps : undefined };
+  }, [post]);
 
   return { overview, unauthorized, decide, post, refresh: load };
 }
