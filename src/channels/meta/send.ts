@@ -1,4 +1,4 @@
-import { proposalButtons, type Messenger } from "../../bot/messenger";
+import { proposalButtons, type Messenger, type ProposalStep } from "../../bot/messenger";
 import type { Lang } from "../../domain/types";
 import { parseRef, type Channel } from "../ref";
 import { splitText, proposalParts } from "../text";
@@ -37,12 +37,12 @@ export class MetaMessenger implements Messenger {
     const r = this.ref(chatRef, "send");
     return r ? this.sendText(r, text) : null;
   }
-  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang): Promise<string | null> {
+  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang, step?: ProposalStep): Promise<string | null> {
     const r = this.ref(chatRef, "sendProposal");
     if (!r) return null;
     const { lead, ask } = proposalParts(text, BUTTON_TEXT_MAX);
     if (lead && (await this.sendText(r, lead)) === null) return null;
-    const buttons = proposalButtons(lang).map((b) => ({ type: "postback", title: b.label, payload: `cs:${b.id}:${setId}` }));
+    const buttons = proposalButtons(lang, step).map((b) => ({ type: "postback", title: b.label, payload: `cs:${b.id}:${setId}` }));
     const res = await this.post({ recipient: { id: r.id }, messaging_type: "RESPONSE", message: { attachment: { type: "template", payload: { template_type: "button", text: ask, buttons } } } }, "sendProposal");
     return res && typeof res.message_id === "string" ? res.message_id : null;
   }

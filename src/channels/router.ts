@@ -1,4 +1,4 @@
-import type { Messenger, SendOpts } from "../bot/messenger";
+import type { Messenger, ProposalStep, SendOpts } from "../bot/messenger";
 import type { Lang } from "../domain/types";
 import type { Store } from "../store/types";
 import { channelOf, isMetaChannel, maskRef, type Channel } from "./ref";
@@ -44,8 +44,8 @@ export class ChannelRouter implements Messenger {
     if (!p || !(await this.allowed(chatRef, p.ch, opts))) return null;
     return p.a.send(chatRef, text, opts);
   }
-  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang) {
-    return (await this.pick(chatRef)?.a.sendProposal(chatRef, text, setId, lang)) ?? null;
+  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang, step?: ProposalStep) {
+    return (await this.pick(chatRef)?.a.sendProposal(chatRef, text, setId, lang, step)) ?? null;
   }
   async conclude(chatRef: string, messageRef: string | null, full: string, short: string, opts?: SendOpts) {
     const p = this.pick(chatRef);

@@ -8,6 +8,7 @@ import { invertChanges, isIso, planChanges, type PlanContext } from "../domain/c
 import { isSoldOut, visibleItems } from "../domain/effective";
 import { categoryName, tr } from "../domain/format";
 import { closingToday, nextOpening, todayStatus } from "../domain/hours";
+import { jumpWarning, priceJumps } from "../domain/price-guard";
 import { renderPreview } from "../domain/preview";
 import { bulkPrices } from "../domain/pricing";
 import type { ChangeOp, ChangeSet, ChangeSource, Lang, Member, SiteState } from "../domain/types";
@@ -103,10 +104,15 @@ export function makeTools(d: AgentDeps) {
   const lang = d.member.lang;
   const site = () => d.store.getSite(d.venueId);
   const ctx = (): PlanContext => ({ newId: () => crypto.randomUUID(), now: d.now().toISOString() });
-  const previews = (s: SiteState, changes: ReturnType<typeof planChanges>) => ({
-    preview_bg: renderPreview(s, changes, "bg", s.venue.tz),
-    preview_en: renderPreview(s, changes, "en", s.venue.tz),
-  });
+  /** Price jumps open the preview with a warning block (undo restores a known price, so it skips the guard). */
+  const previews = (s: SiteState, changes: ReturnType<typeof planChanges>, guard = true) => {
+    const jumps = guard ? priceJumps(changes, s.items) : [];
+    const head = (l: Lang) => (jumps.length ? `${jumpWarning(jumps, l)}\n\n` : "");
+    return {
+      preview_bg: head("bg") + renderPreview(s, changes, "bg", s.venue.tz),
+      preview_en: head("en") + renderPreview(s, changes, "en", s.venue.tz),
+    };
+  };
   const mine = (p: { preview_bg: string; preview_en: string }) => (lang === "bg" ? p.preview_bg : p.preview_en);
 
   const getSet = async (id: string): Promise<ChangeSet> => {
@@ -263,7 +269,7 @@ export interface ToolKit {
   attempt: (fn: () => Promise<unknown>) => Promise<string>;
   site: () => Promise<SiteState>;
   ctx: () => PlanContext;
-  previews: (s: SiteState, changes: ReturnType<typeof planChanges>) => { preview_bg: string; preview_en: string };
+  previews: (s: SiteState, changes: ReturnType<typeof planChanges>, guard?: boolean) => { preview_bg: string; preview_en: string };
   mine: (p: { preview_bg: string; preview_en: string }) => string;
   propose: (input: z.infer<typeof ProposeSchema>, applyAt: string | null) => Promise<unknown>;
   getSet: (id: string) => Promise<ChangeSet>;
@@ -347,7 +353,7 @@ function extraTools(d: AgentDeps, k: ToolKit) {
         const s = await k.site();
         // Preview against the current state, so a reverted price reads "3,20 € → 2,90 €".
         const changes = invertChanges(target.changes);
-        const p = k.previews(s, changes);
+        const p = k.previews(s, changes, false);
         const cs = await d.store.createChangeSet({
           venue_id: d.venueId, chat_ref: d.chatRef, summary_bg: `Отмяна: ${target.summary_bg}`, summary_en: `Undo: ${target.summary_en}`, ...p,
           source: "undo", status: "proposed", undoes_id: target.id, changes,

@@ -1,16 +1,18 @@
 // src/bot/approvals.ts
 import { setCorrection } from "../agent/memory";
 import { syncLines } from "../destinations/sync";
+import { confirmQuestion, priceJumps } from "../domain/price-guard";
 import type { Lang } from "../domain/types";
 import type { Store } from "../store/types";
 import { formatDateTime } from "../time";
 import { copy } from "./copy";
 import type { Messenger } from "./messenger";
 
-export type Decision = "apply" | "change" | "cancel";
+/** `confirm` is the second tap after a price jump: apply without asking again. */
+export type Decision = "apply" | "change" | "cancel" | "confirm";
 
 export function parseCallback(data: string): { decision: Decision; setId: string } | null {
-  const m = /^cs:(apply|change|cancel):([A-Za-z0-9-]+)$/.exec(data);
+  const m = /^cs:(apply|change|cancel|confirm):([A-Za-z0-9-]+)$/.exec(data);
   return m ? { decision: m[1] as Decision, setId: m[2] } : null;
 }
 
@@ -26,6 +28,8 @@ export interface DecisionResult {
   reply?: string;
   /** Short callback-query answer. */
   toast?: string;
+  /** A price jumped: send this question with the confirm buttons instead of applying. */
+  confirm?: { text: string; lang: Lang };
 }
 
 /** Answer the callback first (the caller does), then run this, then conclude the proposal with `edit`. */
@@ -53,6 +57,10 @@ export async function handleDecision(d: DecisionDeps, chatRef: string, decision:
   if (decision === "cancel") {
     await d.store.updateChangeSet(cs.id, { status: "cancelled", decided_at: now.toISOString() });
     return { edit: { full: `${preview}\n\n${c.cancelled}`, short: c.cancelled }, toast: c.cancelled };
+  }
+  if (decision === "apply" && cs.source !== "undo") {
+    const jumps = priceJumps(cs.changes, (await d.store.getSite(cs.venue_id)).items);
+    if (jumps.length > 0) return { confirm: { text: confirmQuestion(jumps, lang), lang }, toast: "⚠️" };
   }
   if (cs.apply_at && Date.parse(cs.apply_at) > now.getTime()) {
     await d.store.updateChangeSet(cs.id, { status: "scheduled", decided_at: now.toISOString() });

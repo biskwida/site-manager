@@ -2,7 +2,7 @@
 import { seedDemo } from "@/src/seed/demo";
 import { InMemoryStore } from "@/src/store/memory";
 import type { Category, Item, Lang, Venue } from "@/src/domain/types";
-import type { Messenger, SendOpts } from "@/src/bot/messenger";
+import type { Messenger, ProposalStep, SendOpts } from "@/src/bot/messenger";
 
 export interface Demo {
   store: InMemoryStore;
@@ -26,7 +26,7 @@ export async function makeDemo(): Promise<Demo> {
 }
 
 export class FakeMessenger implements Messenger {
-  sent: { chatRef: string; text: string; setId?: string; lang?: Lang; messageRef: string; proactive?: boolean }[] = [];
+  sent: { chatRef: string; text: string; setId?: string; lang?: Lang; messageRef: string; proactive?: boolean; step?: ProposalStep }[] = [];
   concluded: { chatRef: string; messageRef: string | null; full: string; short: string; proactive?: boolean }[] = [];
   typed: string[] = [];
   private next = 100;
@@ -35,9 +35,9 @@ export class FakeMessenger implements Messenger {
     this.sent.push({ chatRef, text, messageRef, proactive: opts?.proactive });
     return messageRef;
   }
-  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang) {
+  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang, step?: ProposalStep) {
     const messageRef = String(this.next++);
-    this.sent.push({ chatRef, text, setId, lang, messageRef });
+    this.sent.push({ chatRef, text, setId, lang, messageRef, ...(step ? { step } : {}) });
     return messageRef;
   }
   async conclude(chatRef: string, messageRef: string | null, full: string, short: string, opts?: SendOpts) {

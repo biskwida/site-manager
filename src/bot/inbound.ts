@@ -81,6 +81,7 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
     // Telegram edits the proposal and removes the buttons; Meta sends the short status. Best-effort, never throws.
     if (r.edit) await d.messenger.conclude(m.chatRef, m.messageRef ?? null, r.edit.full, r.edit.short);
     if (r.reply) await say(r.reply);
+    if (r.confirm) await d.messenger.sendProposal(m.chatRef, r.confirm.text, parsed.setId, r.confirm.lang, "confirm");
     return;
   }
 

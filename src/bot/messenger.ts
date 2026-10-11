@@ -12,17 +12,23 @@ export interface SendOpts {
 export interface Messenger {
   /** Plain message; returns the message ref or null if sending failed (never throws). */
   send(chatRef: string, text: string, opts?: SendOpts): Promise<string | null>;
-  /** Preview with ✅ / ✏️ / ❌ buttons. */
-  sendProposal(chatRef: string, text: string, setId: string, lang: Lang): Promise<string | null>;
+  /** Preview with ✅ / ✏️ / ❌ buttons; `step: "confirm"` sends the second question after a price jump (✅ Yes, correct / ❌). */
+  sendProposal(chatRef: string, text: string, setId: string, lang: Lang, step?: ProposalStep): Promise<string | null>;
   /** Telegram: edits the proposal message to `full` and removes the buttons. Meta channels: send `short` as a new message. Best-effort. */
   conclude(chatRef: string, messageRef: string | null, full: string, short: string, opts?: SendOpts): Promise<void>;
   /** "typing…" indicator; `inReplyTo` is the inbound message ref (WhatsApp needs it). Best-effort. */
   typing(chatRef: string, inReplyTo?: string): Promise<void>;
 }
 
-/** The three proposal buttons, shared by every channel (labels ≤ 20 characters for Meta). */
-export function proposalButtons(lang: Lang): { id: "apply" | "change" | "cancel"; label: string }[] {
+export type ProposalStep = "propose" | "confirm";
+
+/** The proposal buttons, shared by every channel (labels ≤ 20 characters for Meta). */
+export function proposalButtons(lang: Lang, step: ProposalStep = "propose"): { id: "apply" | "change" | "cancel" | "confirm"; label: string }[] {
   const bg = lang === "bg";
+  if (step === "confirm") return [
+    { id: "confirm", label: bg ? "✅ Да, вярно е" : "✅ Yes, correct" },
+    { id: "cancel", label: bg ? "❌ Откажи" : "❌ Cancel" },
+  ];
   return [
     { id: "apply", label: bg ? "✅ Приложи" : "✅ Apply" },
     { id: "change", label: bg ? "✏️ Промени" : "✏️ Change" },
@@ -30,9 +36,9 @@ export function proposalButtons(lang: Lang): { id: "apply" | "change" | "cancel"
   ];
 }
 
-export function proposalKeyboard(setId: string, lang: Lang): InlineKeyboard {
+export function proposalKeyboard(setId: string, lang: Lang, step: ProposalStep = "propose"): InlineKeyboard {
   const kb = new InlineKeyboard();
-  for (const b of proposalButtons(lang)) kb.text(b.label, `cs:${b.id}:${setId}`);
+  for (const b of proposalButtons(lang, step)) kb.text(b.label, `cs:${b.id}:${setId}`);
   return kb;
 }
 
@@ -54,9 +60,9 @@ export class TelegramMessenger implements Messenger {
       return null;
     }
   }
-  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang) {
+  async sendProposal(chatRef: string, text: string, setId: string, lang: Lang, step?: ProposalStep) {
     try {
-      const m = await this.api.sendMessage(telegramChat(chatRef), text, { reply_markup: proposalKeyboard(setId, lang) });
+      const m = await this.api.sendMessage(telegramChat(chatRef), text, { reply_markup: proposalKeyboard(setId, lang, step) });
       return String(m.message_id);
     } catch (e) {
       console.error("[messenger] sendProposal failed:", e instanceof Error ? e.message : e);
