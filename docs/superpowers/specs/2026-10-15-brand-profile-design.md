@@ -54,9 +54,16 @@ The owner's rules from the same day still apply to everything the profile touche
 ### 3. Style and voice (src/brand/describe.ts)
 
 - One Claude call (agent model from config, effort "medium"), the pattern `wizard/extract.ts` already uses: the images as base64 blocks, the captions as text, one tool `describe_brand` with a strict schema.
-- Output: display type (`serif` or `sans`), mood (one line, BG and EN), what the feed shows (up to 5 subjects), caption voice (tone line BG and EN, up to 6 typical emojis, up to 5 usual hashtags, languages used), and the owner's summary (one or two lines, BG and EN).
+- Output: the lettering style of the logo and posts (for example "high-contrast fashion serif", "bold rounded sans", "handwritten") and the closest font from our list (below), mood (one line, BG and EN), what the feed shows (up to 5 subjects), caption voice (tone line BG and EN, up to 6 typical emojis, up to 5 usual hashtags, languages used), and the owner's summary (one or two lines, BG and EN).
 - The prompt tells the model the owner's rules: describe, don't invent facts; the summary may not promise anything.
 - Refusal or error: no profile; try again after 24 hours. Captions and images are never logged.
+
+### 3b. Lettering and logo (owner asked 15 October 2026: "can it also copy the style of the text, like Coffique's font")
+
+- **Fonts:** Claudia cannot copy a café's exact font: it cannot identify the font file from pictures, and the café's font is usually licensed. It picks the closest style from a curated list of open-licence Google Fonts. Bulgarian needs Cyrillic, so the list keeps only fonts with Latin and Cyrillic: high-contrast serifs (Noto Serif Display, Prata, Playfair Display, Cormorant Garamond), classic serif (Lora), clean sans (Golos Text, Montserrat, Manrope, Nunito, Rubik), condensed (Oswald), handwritten (Caveat, Bad Script, Marck Script, Lobster). Fonts without Cyrillic (Bodoni Moda, DM Serif Display, Abril Fatface, Bebas Neue) are allowed only for a café that posts in English only.
+- **Where:** the matched font goes on the headlines only (the dish name, the closing line); small text (badge, price pill, captions on chips) stays in a plain bold sans, because thin display fonts are hard to read small on a phone. Tested on Coffique: the logo-style font everywhere made the price and captions too thin.
+- **Logo:** the real logo beats any font. Sources in order: the logo already on the café's site (Claudia sites have a logo image), a file the owner sends once in chat ("this is our logo"), and last the Instagram profile picture, which is small (Coffique's is 150×150 on the public page), cropped to a circle and blurry when large, so it is used only small. Claudia cuts the logo onto a transparent background (dark letters on a plain background separate cleanly) and shows it on the closing card of a reel and as the venue mark on pictures.
+- **Coffique, measured:** the closest font to its logo is Noto Serif Display (thin hairlines, narrow letters; also Cyrillic); its site's logo file (1080×1080) gives a clean wordmark with the bean in the O.
 
 ### 4. The profile (domain type, stored on the venue)
 
@@ -65,7 +72,8 @@ interface BrandProfile {
   analyzed_at: string;            // ISO
   source: { username: string | null; posts: number };
   colours: { main: string; accent: string; feed: string[]; logo: string | null }; // lower-case #rrggbb
-  type: "serif" | "sans";
+  fonts: { display: FontKey; text: FontKey }; // display = headlines; text stays a plain, legible sans
+  logo_media_id: string | null;   // the café's logo as a transparent PNG, when we have a good one
   mood_bg: string; mood_en: string;
   subjects: string[];
   voice: { tone_bg: string; tone_en: string; emojis: string[]; hashtags: string[]; languages: Lang[] };
@@ -93,7 +101,7 @@ interface BrandProfile {
 ### 7. Using the profile
 
 - **Posts and stories (owner, 15 October 2026: "the reading of the social media should apply when creating stories and posts"):** every Instagram and Facebook post and story Claudia makes follows the profile.
-  - **Pictures, feed post (4:5) and story (9:16) alike:** `makeVisual` reads the venue's approved profile. When the owner named no colour, the backdrop is the profile's main colour instead of the photo's average, and the soft shape and price pill use the profile's colours (at most two). The dish name uses the profile's type (Prata for serif, Golos bold for sans). An owner's colour word still wins. Without a profile nothing changes.
+  - **Pictures, feed post (4:5) and story (9:16) alike:** `makeVisual` reads the venue's approved profile. When the owner named no colour, the backdrop is the profile's main colour instead of the photo's average, and the soft shape and price pill use the profile's colours (at most two). The dish name uses the profile's display font, small text stays plain, and the venue mark is the café's logo when the profile has one. An owner's colour word still wins. Without a profile nothing changes.
   - **Plain photos posted as they are** (social_post without make_visual): the photo is not recoloured; the caption follows the profile's voice.
 - **Captions (posts; stories have none):** the agent's context gets a short "brand voice" block from the profile (tone, typical emojis, up to three usual hashtags). The prompt rule for captions keeps the owner's rules: one language, general lines or menu facts only.
 - **Reels:** the profile holds `main`, `accent` and `type`, which is what the reel template takes; it is used when the reel feature is built.
@@ -117,5 +125,5 @@ interface BrandProfile {
 - `set_brand`: plan, apply, undo; source "auto" stays outside the limit; store contract test for the column.
 - Proposal flow: colour card sent, then the proposal; Meta 24-hour rule; `update_brand` and `analyze_brand` owner-only.
 - Tick: one venue per run, 30-day refresh, 24-hour rate limit, "changed" versus "same" refresh.
-- `makeVisual`: profile colour and type used for both the post and the story when no colour is named; owner's colour wins; no profile, no change.
+- `makeVisual`: profile colour, display font and logo used for both the post and the story when no colour is named; owner's colour wins; no profile, no change.
 - Prompt: rule numbering stays continuous; the brand voice block appears only with a profile.
