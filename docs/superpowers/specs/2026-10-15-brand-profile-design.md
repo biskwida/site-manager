@@ -11,7 +11,7 @@ Approved by the owner on 15 October 2026, in their words:
 3. **Confirming:** the owner gets a short summary in chat, like "Your feed is warm greige and espresso with a serif logo. Use this?", with ✅ or ✏️.
 4. **Using it:** Claudia saves the result and uses it for every picture, reel and caption, refreshing it monthly.
 
-The owner's rules from the same day still apply to everything the profile touches: at most two colours per reel or picture, one language per post, and only general lines or facts from the menu (no "today only", "fresh today" or other claims nobody confirmed).
+The owner's rules from the same day still apply to everything the profile touches: at most two colours per reel or picture, no reel ending on black, one language per post, and only general lines or facts from the menu (no "today only", "fresh today" or other claims nobody confirmed).
 
 **Success looks like:** a café connects Instagram; within a few minutes the owner gets one message with a colour card and a two-line summary; after ✅, the next picture Claudia makes uses the café's own colours and type, and the next caption sounds like the café's own captions. Nothing changes until the owner approves.
 
@@ -47,7 +47,7 @@ The owner's rules from the same day still apply to everything the profile touche
 
 - K-means (fixed seed, so results repeat) on the 12 small images, then merged into up to 6 feed colours with their share of pixels. The logo gets its own 3-colour k-means.
 - **Main colour:** the logo's main colour when it is a real colour (not near-white, not near-black); otherwise the most common feed colour with lightness 0.55–0.85.
-- **Accent:** the most common feed colour with lightness below 0.3; otherwise a deep shade of the main colour.
+- **Accent (the closing card of a reel, the second colour of a picture):** the most common feed colour with lightness 0.45–0.8 that differs clearly from the main colour (ΔE above 15), preferring warm tones; otherwise a deeper shade of the main colour. Never near-black: the owner does not want reels to end on black (15 October 2026).
 - Both are checked for contrast; text colour on each is picked by luminance, as the picture palette already does.
 - Also records brightness and warmth of the feed for the summary.
 
