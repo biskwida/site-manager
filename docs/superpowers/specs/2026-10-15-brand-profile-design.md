@@ -1,0 +1,119 @@
+# Brand profile from the café's Instagram: design
+
+Date: 15 October 2026. Branch `build/brand`. Prototype and evidence: `docs/research/2026-10-15-brand-reels.md` in the hackathon repo (Coffique's @coffiquebg analysed by hand, reels rendered in its colours).
+
+## What the owner asked for
+
+Approved by the owner on 15 October 2026, in their words:
+
+1. **Reading the feed:** when a café connects Instagram, Claudia reads its latest posts and captions through the connection the setup wizard already uses.
+2. **Analysing:** measuring the colours costs nothing. One AI look at the photos reads the style, and one pass reads the caption voice.
+3. **Confirming:** the owner gets a short summary in chat, like "Your feed is warm greige and espresso with a serif logo. Use this?", with ✅ or ✏️.
+4. **Using it:** Claudia saves the result and uses it for every picture, reel and caption, refreshing it monthly.
+
+The owner's rules from the same day still apply to everything the profile touches: at most two colours per reel or picture, one language per post, and only general lines or facts from the menu (no "today only", "fresh today" or other claims nobody confirmed).
+
+**Success looks like:** a café connects Instagram; within a few minutes the owner gets one message with a colour card and a two-line summary; after ✅, the next picture Claudia makes uses the café's own colours and type, and the next caption sounds like the café's own captions. Nothing changes until the owner approves.
+
+**Assumptions (not said by the owner; correct me in review):**
+- Only the owner gets the summary, on the chat they used last.
+- The monthly check asks again only when the feed's look has really changed.
+- The website's own colours (the theme) stay as they are; the profile is for Instagram content only.
+- Captions may reuse up to three of the café's usual hashtags.
+
+## Scope
+
+**In:** reading the connected account's latest posts and profile picture; colour measurement; one Claude call for style and caption voice; a colour card picture and the ✅ / ✏️ / ❌ proposal; storing the approved profile; using it in make_visual pictures and in caption writing; the monthly refresh; an owner command to analyse again; an owner command to adjust the profile.
+
+**Out (later):** the reel feature itself (the product has no reels yet; the profile already stores what the reel template needs); changing the website theme from the profile; reading Facebook; looking at other cafés.
+
+## Approaches considered
+
+1. **Colours measured in code, one Claude call for style and voice (chosen).** The colour codes come from pixels, so they are exact and repeatable; the model only describes what code cannot (type style, mood, caption voice) and writes the owner's summary. One call a month per café, about 12 small images.
+2. **Everything from one Claude call.** Simpler, but models are unreliable at exact colour codes and the result changes between runs.
+3. **Colours only, no AI.** Free, but no type style and no caption voice, which the owner asked for.
+
+## How it works
+
+### 1. Reading (src/brand/read.ts)
+
+- Uses the stored Instagram destination (the posting connection, `instagram_business_basic` is already in its scopes). No new permission.
+- Reads the 12 latest media items: images, the first image of carousels, and the cover (`thumbnail_url`) of videos and reels, since most café posts are reels. Up to 24 latest captions.
+- Reads `profile_picture_url` (usually the logo).
+- Downloads only from Instagram's CDN hosts (the existing `isInstagramCdnUrl` check and `downloadImage`), shrinks each image with sharp to 512 px for the model and 48×64 px for colour maths. Nothing is stored; images live only in memory for the run.
+- Fewer than 6 usable posts: stop, store nothing ("not enough posts yet").
+
+### 2. Colours (src/brand/colours.ts, pure)
+
+- K-means (fixed seed, so results repeat) on the 12 small images, then merged into up to 6 feed colours with their share of pixels. The logo gets its own 3-colour k-means.
+- **Main colour:** the logo's main colour when it is a real colour (not near-white, not near-black); otherwise the most common feed colour with lightness 0.55–0.85.
+- **Accent:** the most common feed colour with lightness below 0.3; otherwise a deep shade of the main colour.
+- Both are checked for contrast; text colour on each is picked by luminance, as the picture palette already does.
+- Also records brightness and warmth of the feed for the summary.
+
+### 3. Style and voice (src/brand/describe.ts)
+
+- One Claude call (agent model from config, effort "medium"), the pattern `wizard/extract.ts` already uses: the images as base64 blocks, the captions as text, one tool `describe_brand` with a strict schema.
+- Output: display type (`serif` or `sans`), mood (one line, BG and EN), what the feed shows (up to 5 subjects), caption voice (tone line BG and EN, up to 6 typical emojis, up to 5 usual hashtags, languages used), and the owner's summary (one or two lines, BG and EN).
+- The prompt tells the model the owner's rules: describe, don't invent facts; the summary may not promise anything.
+- Refusal or error: no profile; try again after 24 hours. Captions and images are never logged.
+
+### 4. The profile (domain type, stored on the venue)
+
+```ts
+interface BrandProfile {
+  analyzed_at: string;            // ISO
+  source: { username: string | null; posts: number };
+  colours: { main: string; accent: string; feed: string[]; logo: string | null }; // lower-case #rrggbb
+  type: "serif" | "sans";
+  mood_bg: string; mood_en: string;
+  subjects: string[];
+  voice: { tone_bg: string; tone_en: string; emojis: string[]; hashtags: string[]; languages: Lang[] };
+  summary_bg: string; summary_en: string;
+}
+```
+
+- New nullable `jsonb` column `venues.brand` (migration `supabase/migrations/2026-10-15-brand.sql`), in `Venue`, `VenuePatch`, both stores and the store contract tests. Server-only: never in the public feed.
+
+### 5. Confirming (a normal proposal)
+
+- A new change op `set_brand` (entity `venue`, the whole profile in `after`, the old one in `before`, so undo works like `set_theme`). Source `"auto"`, so it does not count toward the café's monthly change limit.
+- The message: first a **colour card** (1080×1080: the two colours as large blocks, the café's name in the chosen type, "Aa"), rendered by the existing `/api/visual` route as a new `brand_card` request so fonts and renderer stay in that one function. Then the proposal text with ✅ / ✏️ / ❌, for example: "Your feed is warm greige and espresso, with a serif logo. Use these colours and this style for your posts?"
+- Sent to the owner who wrote last (`last_seen_at`). Meta channels only within their 24-hour window; otherwise the proposal waits and the agent mentions it the next time the owner writes. Unanswered proposals expire like any other.
+- ✏️ then a message ("по-тъмен фон", "use our green", "без серифи") goes to a new owner-only tool `update_brand` that proposes an edited profile (main, accent, type) with a new colour card.
+- ❌ stores nothing.
+
+### 6. When it runs
+
+- **Right after connecting:** the Instagram callback stores the connection as today, then starts the analysis with Next's `after()` so the redirect stays fast.
+- **The tick (every 5 minutes):** at most one venue per run: Instagram connected and either no profile (and no open proposal holding a `set_brand` change) or a profile older than 30 days. A rate-limit key `brand:<venue>` allows one attempt per 24 hours, so failures do not repeat every 5 minutes.
+- **Monthly refresh:** if the new main or accent colour differs clearly from the stored one (CIE76 colour difference ΔE above 12, about where people start to see two different colours) or the type changed, it is proposed again; otherwise only `analyzed_at` moves forward, with no message.
+- **On request:** an owner-only tool `analyze_brand` ("анализирай инстаграма ми", "use my Instagram's colours") runs it now and proposes.
+
+### 7. Using the profile
+
+- **Pictures:** `makeVisual` reads the venue's approved profile. When the owner named no colour, the backdrop is the profile's main colour instead of the photo's average; the dish name uses the profile's type (Prata for serif, Golos bold for sans). An owner's colour word still wins. Without a profile nothing changes.
+- **Captions:** the agent's context gets a short "brand voice" block from the profile (tone, typical emojis, up to three usual hashtags). The prompt rule for captions keeps the owner's rules: one language, general lines or menu facts only.
+- **Reels:** the profile holds `main`, `accent` and `type`, which is what the reel template takes; it is used when the reel feature is built.
+- `get_site` shows whether a profile exists and when it was made, so the agent can answer "what colours do we use?".
+
+## Errors and limits
+
+| Case | What happens |
+|---|---|
+| Instagram not connected or token expired | Nothing; the tick skips the venue; the owner's command gets a one-line reason |
+| Fewer than 6 usable posts | No profile; command answer: "Not enough posts yet" |
+| Download or model failure | No profile; next try after 24 h |
+| Owner never answers | The proposal expires; the monthly refresh asks again only if the look changed |
+| Cost | One Claude call per café per month (about 12 images at 512 px), plus downloads |
+
+## Testing
+
+- `colours`: fixed images give the same palette every run; main/accent rules (logo colour used, near-white logo skipped, dark accent found, fallback shade); contrast choice.
+- `read`: fake Instagram responses: images, carousels, reels covers, non-CDN URLs refused, fewer than 6 posts.
+- `describe`: fake Anthropic client: valid tool call, refusal, missing tool call, invalid schema.
+- `set_brand`: plan, apply, undo; source "auto" stays outside the limit; store contract test for the column.
+- Proposal flow: colour card sent, then the proposal; Meta 24-hour rule; `update_brand` and `analyze_brand` owner-only.
+- Tick: one venue per run, 30-day refresh, 24-hour rate limit, "changed" versus "same" refresh.
+- `makeVisual`: profile colour and type used when no colour is named; owner's colour wins; no profile, no change.
+- Prompt: rule numbering stays continuous; the brand voice block appears only with a profile.
