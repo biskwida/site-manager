@@ -86,16 +86,16 @@ interface BrandProfile {
 ### 5. Confirming (a normal proposal)
 
 - A new change op `set_brand` (entity `venue`, the whole profile in `after`, the old one in `before`, so undo works like `set_theme`). Source `"auto"`, so it does not count toward the café's monthly change limit.
-- The message: first a **colour card** (1080×1080: the two colours as large blocks, the café's name in the chosen type, "Aa"), rendered by the existing `/api/visual` route as a new `brand_card` request so fonts and renderer stay in that one function. Then the proposal text with ✅ / ✏️ / ❌, for example: "Your feed is warm greige and espresso, with a serif logo. Use these colours and this style for your posts?"
+- The message: first a **colour card** (1080×1080: the two colours as large blocks, the café's logo or name in the chosen display font, "Aa"), rendered by the existing `/api/visual` route as a new `brand_card` request so fonts and renderer stay in that one function. Then the proposal text with ✅ / ✏️ / ❌, for example: "Your feed is warm greige and espresso, with a serif logo. Use these colours and this style for your posts?"
 - Sent to the owner who wrote last (`last_seen_at`). Meta channels only within their 24-hour window; otherwise the proposal waits and the agent mentions it the next time the owner writes. Unanswered proposals expire like any other.
-- ✏️ then a message ("по-тъмен фон", "use our green", "без серифи") goes to a new owner-only tool `update_brand` that proposes an edited profile (main, accent, type) with a new colour card.
+- ✏️ then a message ("по-тъмен фон", "use our green", "без серифи") goes to a new owner-only tool `update_brand` that proposes an edited profile (main, accent, display font) with a new colour card.
 - ❌ stores nothing.
 
 ### 6. When it runs
 
 - **Right after connecting:** the Instagram callback stores the connection as today, then starts the analysis with Next's `after()` so the redirect stays fast.
 - **The tick (every 5 minutes):** at most one venue per run: Instagram connected and either no profile (and no open proposal holding a `set_brand` change) or a profile older than 30 days. A rate-limit key `brand:<venue>` allows one attempt per 24 hours, so failures do not repeat every 5 minutes.
-- **Monthly refresh:** if the new main or accent colour differs clearly from the stored one (CIE76 colour difference ΔE above 12, about where people start to see two different colours) or the type changed, it is proposed again; otherwise only `analyzed_at` moves forward, with no message.
+- **Monthly refresh:** if the new main or accent colour differs clearly from the stored one (CIE76 colour difference ΔE above 12, about where people start to see two different colours) or the display font changed, it is proposed again; otherwise only `analyzed_at` moves forward, with no message.
 - **On request:** an owner-only tool `analyze_brand` ("анализирай инстаграма ми", "use my Instagram's colours") runs it now and proposes.
 
 ### 7. Using the profile
@@ -104,7 +104,7 @@ interface BrandProfile {
   - **Pictures, feed post (4:5) and story (9:16) alike:** `makeVisual` reads the venue's approved profile. When the owner named no colour, the backdrop is the profile's main colour instead of the photo's average, and the soft shape and price pill use the profile's colours (at most two). The dish name uses the profile's display font, small text stays plain, and the venue mark is the café's logo when the profile has one. An owner's colour word still wins. Without a profile nothing changes.
   - **Plain photos posted as they are** (social_post without make_visual): the photo is not recoloured; the caption follows the profile's voice.
 - **Captions (posts; stories have none):** the agent's context gets a short "brand voice" block from the profile (tone, typical emojis, up to three usual hashtags). The prompt rule for captions keeps the owner's rules: one language, general lines or menu facts only.
-- **Reels:** the profile holds `main`, `accent` and `type`, which is what the reel template takes; it is used when the reel feature is built.
+- **Reels:** the profile holds `main`, `accent`, `fonts` and the logo, which is what the reel template takes (the demo template already does: Coffique's English reel uses its colours, the matched headline font and its real logo on the closing card); it is used when the reel feature is built.
 - `get_site` shows whether a profile exists and when it was made, so the agent can answer "what colours do we use?".
 
 ## Errors and limits
