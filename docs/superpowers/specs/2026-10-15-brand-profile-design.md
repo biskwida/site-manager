@@ -9,7 +9,7 @@ Approved by the owner on 15 October 2026, in their words:
 1. **Reading the feed:** when a café connects Instagram, Claudia reads its latest posts and captions through the connection the setup wizard already uses.
 2. **Analysing:** measuring the colours costs nothing. One AI look at the photos reads the style, and one pass reads the caption voice.
 3. **Confirming:** the owner gets a short summary in chat, like "Your feed is warm greige and espresso with a serif logo. Use this?", with ✅ or ✏️.
-4. **Using it:** Claudia saves the result and uses it for every picture, reel and caption, refreshing it monthly.
+4. **Using it:** Claudia saves the result and uses it for every picture, reel and caption, refreshing it monthly. Added the same day: it applies when creating posts and stories.
 
 The owner's rules from the same day still apply to everything the profile touches: at most two colours per reel or picture, no reel ending on black, one language per post, and only general lines or facts from the menu (no "today only", "fresh today" or other claims nobody confirmed).
 
@@ -92,8 +92,10 @@ interface BrandProfile {
 
 ### 7. Using the profile
 
-- **Pictures:** `makeVisual` reads the venue's approved profile. When the owner named no colour, the backdrop is the profile's main colour instead of the photo's average; the dish name uses the profile's type (Prata for serif, Golos bold for sans). An owner's colour word still wins. Without a profile nothing changes.
-- **Captions:** the agent's context gets a short "brand voice" block from the profile (tone, typical emojis, up to three usual hashtags). The prompt rule for captions keeps the owner's rules: one language, general lines or menu facts only.
+- **Posts and stories (owner, 15 October 2026: "the reading of the social media should apply when creating stories and posts"):** every Instagram and Facebook post and story Claudia makes follows the profile.
+  - **Pictures, feed post (4:5) and story (9:16) alike:** `makeVisual` reads the venue's approved profile. When the owner named no colour, the backdrop is the profile's main colour instead of the photo's average, and the soft shape and price pill use the profile's colours (at most two). The dish name uses the profile's type (Prata for serif, Golos bold for sans). An owner's colour word still wins. Without a profile nothing changes.
+  - **Plain photos posted as they are** (social_post without make_visual): the photo is not recoloured; the caption follows the profile's voice.
+- **Captions (posts; stories have none):** the agent's context gets a short "brand voice" block from the profile (tone, typical emojis, up to three usual hashtags). The prompt rule for captions keeps the owner's rules: one language, general lines or menu facts only.
 - **Reels:** the profile holds `main`, `accent` and `type`, which is what the reel template takes; it is used when the reel feature is built.
 - `get_site` shows whether a profile exists and when it was made, so the agent can answer "what colours do we use?".
 
@@ -115,5 +117,5 @@ interface BrandProfile {
 - `set_brand`: plan, apply, undo; source "auto" stays outside the limit; store contract test for the column.
 - Proposal flow: colour card sent, then the proposal; Meta 24-hour rule; `update_brand` and `analyze_brand` owner-only.
 - Tick: one venue per run, 30-day refresh, 24-hour rate limit, "changed" versus "same" refresh.
-- `makeVisual`: profile colour and type used when no colour is named; owner's colour wins; no profile, no change.
+- `makeVisual`: profile colour and type used for both the post and the story when no colour is named; owner's colour wins; no profile, no change.
 - Prompt: rule numbering stays continuous; the brand voice block appears only with a profile.
