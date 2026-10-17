@@ -12,7 +12,7 @@
 
 **Tech Stack:** TypeScript, vitest, sharp 0.35 (raw pixel access), `@imgly/background-removal-node` 1.4.5 (existing), Next.js route `app/api/visual`.
 
-**Spec:** the owner's chat with Claudia on 17 October 2026 (6 screenshots) and the owner's answers ("Write a plan first"; shape: "Match the site").
+**Spec:** the owner's request "if I say make it like the rest, can it see what most of the menu items' backdrops are and propose the same?" (17 Oct; Task 2b), and the owner's chat with Claudia on 17 October 2026 (6 screenshots) and the owner's answers ("Write a plan first"; shape: "Match the site").
 - The request: "Can you remove the background make it white and change the picture of the cappuccino form the website with the processed one".
 - The owner's corrections: "I want it all white like the rest of the menu items on the site and I want the cappuccino centred"; "I don't want the background shadow and the circle I want all white background also you've captured a pice of the table on the left we want just the cup and it to be centerded".
 - What went wrong, from the screenshots and the code:
@@ -119,6 +119,56 @@ it("the route serves kind menu with the same secret check", async () => {});
   - Save with `store.saveMedia(venueId, jpeg, "image/jpeg")`.
 - [ ] **Step 4: Run.** Expected: PASS. Then run the full suite.
 - [ ] **Step 5: Commit** `git commit -m "Menu photo: the object alone, centred on a white square"`
+
+---
+
+### Task 2b: "Make it like the rest": match the menu's house style
+
+**Owner, 17 Oct 2026:** "if I say make it like the rest can it see what most of the menu items backdrops are and propose the same?"
+
+**Files:**
+- Create: `src/visual/house-style.ts`
+- Modify: `src/visual/service.ts` (`makeMenuPhoto` takes the style), `src/visual/menu-photo.ts` (background colour and fill as inputs)
+- Test: `test/visual-house-style.test.ts`, `test/visual-menu-photo.test.ts`
+
+**Interfaces:**
+- Produces: `houseStyle(photos: Uint8Array[]): Promise<{ background: string; fill: number; matched: number; of: number } | null>`.
+  - `photos` are the venue's current item photos (every item with an `image_media_id`, at most 30, read through the existing `read`).
+  - For each photo, sample the outer 4% ring of pixels. The photo has a plain backdrop when the ring's per-channel standard deviation is ≤ 12; that backdrop is the ring's median colour.
+  - Plain backdrops within ΔE (CIE76) 10 of each other form one group.
+  - The largest group wins when it holds at least 2 photos and at least half of the photos read. `background` is that group's median `#rrggbb`. `fill` is the median share of the photo's longer side taken by the object, read from the non-backdrop bounding box and clamped to 0.5..0.85.
+  - Otherwise the result is `null`: too few photos, or busy or mixed backdrops.
+- `renderMenuPhoto(cutoutPng, { background = "#ffffff", fill })`:
+  - with `fill`, the fit box becomes `fill × 1200` wide and at most 660 high;
+  - without it, use Task 2's 912×660.
+- `makeMenuPhoto(d, { venueId, mediaId, style: "match" | "white" })`:
+  - `"match"` uses `houseStyle` and falls back to white when it is `null`;
+  - the result says which was used: `{ media_id, url, style: { background, matched, of } | "white", reason?: "no_photos" | "mixed" }`.
+
+- [ ] **Step 1: Failing tests**
+
+```ts
+it("finds the shared backdrop of most item photos", async () => { /* 3 photos with a #f4efe6 ring and a dark centre object + 1 busy photo → background ≈ #f4efe6, matched 3 of 4 */ });
+it("returns null when the backdrops disagree", async () => { /* #ffffff, #222222, #c8e6d0 → null */ });
+it("returns null with fewer than 2 photos", async () => {});
+it("reads the object size from the others", async () => { /* objects filling ~60% → fill ≈ 0.6 */ });
+it("a matched menu photo uses that background and size", async () => { /* corners ≈ #f4efe6; object width ≈ 0.6 × 1200 */ });
+it("falls back to white and says why", async () => { /* no item photos → style "white", reason "no_photos" */ });
+```
+
+- [ ] **Step 2: Run** `npx vitest run test/visual-house-style.test.ts test/visual-menu-photo.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Implement** with sharp raw pixels (no new dependency). The ΔE uses the sRGB → Lab conversion in a small helper next to `src/visual/palette.ts`, reusing what is there if it already converts.
+- [ ] **Step 4: Run.** Expected: PASS, then the full suite.
+- [ ] **Step 5: Commit** `git commit -m "Menu photo matches the menu's house style: the backdrop and size most item photos share"`
+
+**Task 3 changes accordingly:**
+- `make_menu_photo` takes `style: "match" | "white"`.
+  - Default `"match"` when the owner says "like the rest", "като другите" or "same as the menu".
+  - `"white"` when they say "white" or "бял фон".
+- The tool's result tells the agent what it found, and the agent says it in one line:
+  - "Used the cream backdrop 3 of your 4 menu photos share."
+  - "Your other items have no photos, so I used white."
+  - "Your menu photos have different backdrops, so I used white."
 
 ---
 
