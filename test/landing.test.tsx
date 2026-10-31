@@ -81,7 +81,7 @@ describe("/ renders the landing for everyone", () => {
   it("uses the landing's prices", async () => {
     const t = text(await page({ lang: "en" }));
     for (const p of ["19 €", "39 €", "49 €", "199 €"]) expect(t).toContain(p);
-    expect(t).toContain("Your business online");
+    expect(t).toContain("Your website and social media, run from one chat.");
   });
 
   it("has no Talk to us line without NEXT_PUBLIC_CONTACT_EMAIL, and shows the address as selectable text with it", async () => {
@@ -149,7 +149,7 @@ describe("landing links", () => {
     expect(hrefs(await page({ lang: "bg" }))).toContain("/start?lang=bg");
     expect(hrefs(await page({ lang: "en" }))).toContain("/start?lang=en");
     expect(text(await page({ lang: "bg" }))).toContain(copy.bg.nav.start);
-    expect(copy.bg.nav.start).toBe("Започнете безплатно");
+    expect(copy.bg.nav.start).toBe("Започни безплатно");
     expect(copy.en.nav.start).toBe("Start free");
   });
 

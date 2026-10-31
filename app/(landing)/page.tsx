@@ -11,18 +11,19 @@ import { getSessionUser } from "@/src/server/session";
 export const metadata: Metadata = {
   metadataBase: new URL(`https://${resolveAppHost(process.env)}`),
   title: "Claudia",
-  description: "Your business online, run from one chat. Send a message, a voice note or a photo; Claudia shows the change, you tap once, and it's live.",
+  description: "Your website and social media, run from one chat. A voice note updates your website; a phone photo becomes a picture worth posting, with caption and hashtags, posted after you approve. No tech or social media skills needed.",
+  icons: { icon: [{ url: "/landing/icon.svg", type: "image/svg+xml" }], apple: "/landing/apple-icon.png" },
   openGraph: {
     title: "Claudia",
-    description: "Your business online, run from one chat.",
-    images: [{ url: "/landing/poster.jpg", width: 1920, height: 1080 }],
+    description: "Your website and social media, run from one chat.",
+    images: [{ url: "/landing/poster.jpg", width: 1600, height: 900 }],
   },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fbfaf8" },
-    { media: "(prefers-color-scheme: dark)", color: "#1b1917" },
+    { media: "(prefers-color-scheme: light)", color: "#fcf9fd" },
+    { media: "(prefers-color-scheme: dark)", color: "#141015" },
   ],
 };
 

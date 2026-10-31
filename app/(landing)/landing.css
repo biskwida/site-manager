@@ -1,7 +1,7 @@
 /*
   getclaudia.app landing page (route group app/(landing)). Imported only by app/(landing)/layout.tsx.
 
-  Claudia: one warm accent (terracotta) on neutrals tinted toward the same hue. Shape rule: interactive elements are pills,
+  Claudia: one accent (plum, the logo colour #7b2d8e; lilac #c79be0 in dark mode) on neutrals tinted toward the same hue. Shape rule: interactive elements are pills,
   media and panels are 20px.
 
   Scoping: the app's own pages (wizard, dashboard, venue sites) share globals.css with different tokens, so nothing here may
@@ -18,17 +18,17 @@
 .lp,
 html:has(.lp) {
   color-scheme: light dark;
-  --lp-bg: oklch(98.6% 0.005 60);
-  --lp-bg-2: oklch(96.2% 0.009 60);
-  --lp-ink: oklch(23% 0.022 50);
-  --lp-ink-2: oklch(44% 0.02 50);
-  --lp-ink-3: oklch(60% 0.016 50);
-  --lp-line: oklch(89% 0.012 60);
-  --lp-accent: oklch(62% 0.17 45);
-  --lp-accent-hover: oklch(57% 0.17 45);
-  --lp-accent-ink: oklch(99% 0.004 60);
-  --lp-accent-soft: oklch(94.5% 0.045 50);
-  --lp-shadow: oklch(35% 0.04 45);
+  --lp-bg: oklch(98.6% 0.005 320);
+  --lp-bg-2: oklch(96.2% 0.009 320);
+  --lp-ink: oklch(23% 0.022 318);
+  --lp-ink-2: oklch(44% 0.02 318);
+  --lp-ink-3: oklch(60% 0.016 318);
+  --lp-line: oklch(89% 0.012 320);
+  --lp-accent: oklch(45.3% 0.164 319);
+  --lp-accent-hover: oklch(40% 0.15 319);
+  --lp-accent-ink: oklch(98.1% 0.008 319);
+  --lp-accent-soft: oklch(94.5% 0.035 318);
+  --lp-shadow: oklch(30% 0.05 319);
   --lp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 .lp {
@@ -39,17 +39,17 @@ html:has(.lp) {
 @media (prefers-color-scheme: dark) {
   .lp,
   html:has(.lp) {
-    --lp-bg: oklch(18% 0.012 50);
-    --lp-bg-2: oklch(22% 0.014 50);
-    --lp-ink: oklch(95% 0.006 60);
-    --lp-ink-2: oklch(76% 0.01 60);
-    --lp-ink-3: oklch(62% 0.012 60);
-    --lp-line: oklch(30% 0.014 50);
-    --lp-accent: oklch(72% 0.15 48);
-    --lp-accent-hover: oklch(77% 0.14 48);
-    --lp-accent-ink: oklch(18% 0.03 45);
-    --lp-accent-soft: oklch(28% 0.05 45);
-    --lp-shadow: oklch(5% 0.02 45);
+    --lp-bg: oklch(18% 0.012 315);
+    --lp-bg-2: oklch(22% 0.014 315);
+    --lp-ink: oklch(95% 0.006 318);
+    --lp-ink-2: oklch(76% 0.01 318);
+    --lp-ink-3: oklch(62% 0.012 318);
+    --lp-line: oklch(30% 0.014 315);
+    --lp-accent: oklch(75.4% 0.107 313);
+    --lp-accent-hover: oklch(80% 0.095 313);
+    --lp-accent-ink: oklch(17.8% 0.029 315);
+    --lp-accent-soft: oklch(28% 0.05 315);
+    --lp-shadow: oklch(5% 0.02 315);
   }
 }
 
