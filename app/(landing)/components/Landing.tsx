@@ -325,15 +325,15 @@ function ChatPanel({ t, lang }: { t: Copy; lang: Lang }) {
           aria-pressed={on}
           aria-controls="chat-phone"
           onClick={() => pick(i)}
-          className={`group flex w-full items-start gap-4 rounded-[20px] px-4 py-3 transition-colors hover:bg-lp-bg/60 ${side === "left" ? "flex-row-reverse text-right" : "text-left"}`}
+          className={`group flex w-full items-start gap-4 rounded-[20px] px-3 py-3 transition-colors hover:bg-lp-bg/60 ${side === "left" ? "flex-row-reverse text-right" : "text-left"}`}
         >
           <span aria-hidden="true" className="mt-2.5 flex shrink-0 items-center">
             {side === "right" ? <span className={`size-3 rounded-full transition-colors ${on ? "bg-lp-accent" : "bg-lp-line"}`} /> : null}
-            <span className={`h-px w-8 transition-colors xl:w-12 ${on ? "bg-lp-accent" : "bg-lp-line"}`} />
+            <span className={`h-px w-6 transition-colors xl:w-10 ${on ? "bg-lp-accent" : "bg-lp-line"}`} />
             {side === "left" ? <span className={`size-3 rounded-full transition-colors ${on ? "bg-lp-accent" : "bg-lp-line"}`} /> : null}
           </span>
           <span className="min-w-0">
-            <span className={`block text-xl font-semibold leading-snug transition-colors ${on ? "text-lp-accent" : "text-lp-ink"}`}>
+            <span className={`block text-lg font-semibold leading-snug transition-colors xl:text-xl ${on ? "text-lp-accent" : "text-lp-ink"}`}>
               <span className="tabular-nums">{i + 1}</span> · {it.t}
             </span>
             <span className="mt-1 block text-[16px] leading-relaxed text-lp-ink-2">{it.d}</span>
@@ -346,7 +346,7 @@ function ChatPanel({ t, lang }: { t: Copy; lang: Lang }) {
   return (
     <section id="how" ref={section} className="py-12 md:py-20">
       <Container>
-        <div className="rounded-[36px] bg-lp-accent-soft px-5 py-12 sm:px-10 md:py-16 lg:px-12 xl:px-16">
+        <div className="rounded-[36px] bg-lp-accent-soft px-5 py-12 sm:px-10 md:py-16 lg:px-8 xl:px-10">
           <Reveal className="mx-auto max-w-[760px] text-center">
             <p className="text-[13px] font-bold uppercase tracking-[0.12em] text-lp-accent">{c.eyebrow}</p>
             <h2 className="lp-display mx-auto mt-4 max-w-[18ch] text-balance text-[40px] sm:text-[52px] md:text-[60px]">{c.h}</h2>
@@ -355,7 +355,7 @@ function ChatPanel({ t, lang }: { t: Copy; lang: Lang }) {
 
           {/* Phones and tablets: a scrollable row of pills, then the active job's line. */}
           <div className="mt-10 lg:hidden">
-            <ul aria-label={c.features} className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-2 sm:-mx-10 sm:px-10 sm:justify-center sm:flex-wrap">
+            <ul aria-label={c.features} className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-10 sm:px-10 sm:justify-center sm:flex-wrap">
               {c.items.map((it, i) => {
                 const on = i === active;
                 return (
@@ -377,7 +377,7 @@ function ChatPanel({ t, lang }: { t: Copy; lang: Lang }) {
             <p aria-live="polite" className="mx-auto mt-4 max-w-[40ch] text-center text-[16px] leading-relaxed text-lp-ink-2">{item.d}</p>
           </div>
 
-          <div className="mt-8 grid items-center gap-8 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_340px_minmax(0,1fr)] lg:gap-6 xl:gap-10">
+          <div className="mt-8 grid items-center gap-8 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_340px_minmax(0,1fr)] lg:gap-4 xl:gap-8">
             <ul aria-label={c.features} className="hidden gap-6 lg:grid">{[0, 1, 2].map((i) => label(i, "left"))}</ul>
             <div className="flex flex-col items-center">
               <div id="chat-phone" className="aspect-[340/690] w-[min(340px,100%)] rounded-[52px] bg-[#101214] p-3 lp-media-shadow">
