@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, SpeakerHigh, Trophy, Storefront, Check } from "@phosphor-icons/react";
@@ -276,86 +275,136 @@ function Compare({ t }: { t: Copy }) {
 }
 
 /**
- * "Everything happens in the chat": the five jobs on the left, the chat itself in a phone in the middle (a muted loop, delivered
- * separately as /landing/chat-loop.mp4 and chat-loop-bg.mp4 with chat-loop-poster.jpg) and three real result frames on the right.
- * Under 1024px it stacks: text, phone, frames.
+ * "Everything happens in the chat": the phone in the centre plays one short clip per job (public/landing/clip-<key>[-bg].mp4, poster
+ * clip-<key>[-bg].jpg, delivered separately; until then the poster or the dark screen shows). The labels around it (three left, two
+ * right; a scrollable row of pills under 1024px) switch the clip. While the section is in view and nobody has clicked, the next job
+ * starts when the clip ends; a click loops that clip and stops the tour. Out of view, the clip pauses.
  */
 function ChatPanel({ t, lang }: { t: Copy; lang: Lang }) {
   const c = t.chat;
+  const reduce = useReducedMotion();
+  const section = useRef<HTMLElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [active, setActive] = useState(0);
+  const [picked, setPicked] = useState(false);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = section.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.35 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    v.muted = true;
+    if (inView && !reduce) v.play().catch(() => undefined);
+    else v.pause();
+  }, [inView, reduce, active, lang]);
+
+  const pick = (i: number) => {
+    setPicked(true);
+    setActive(i);
+  };
+  const next = () => {
+    if (!picked) setActive((i) => (i + 1) % c.items.length);
+  };
+  const suffix = lang === "bg" ? "-bg" : "";
+  const item = c.items[active];
+
+  const label = (i: number, side: "left" | "right") => {
+    const it = c.items[i];
+    const on = i === active;
+    return (
+      <li key={it.key}>
+        <button
+          type="button"
+          aria-pressed={on}
+          aria-controls="chat-phone"
+          onClick={() => pick(i)}
+          className={`group flex w-full items-start gap-4 rounded-[20px] px-4 py-3 transition-colors hover:bg-lp-bg/60 ${side === "left" ? "flex-row-reverse text-right" : "text-left"}`}
+        >
+          <span aria-hidden="true" className="mt-2.5 flex shrink-0 items-center">
+            {side === "right" ? <span className={`size-3 rounded-full transition-colors ${on ? "bg-lp-accent" : "bg-lp-line"}`} /> : null}
+            <span className={`h-px w-8 transition-colors xl:w-12 ${on ? "bg-lp-accent" : "bg-lp-line"}`} />
+            {side === "left" ? <span className={`size-3 rounded-full transition-colors ${on ? "bg-lp-accent" : "bg-lp-line"}`} /> : null}
+          </span>
+          <span className="min-w-0">
+            <span className={`block text-xl font-semibold leading-snug transition-colors ${on ? "text-lp-accent" : "text-lp-ink"}`}>
+              <span className="tabular-nums">{i + 1}</span> · {it.t}
+            </span>
+            <span className="mt-1 block text-[16px] leading-relaxed text-lp-ink-2">{it.d}</span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+
   return (
-    <section id="how" className="py-12 md:py-20">
+    <section id="how" ref={section} className="py-12 md:py-20">
       <Container>
-        <div className="grid items-center gap-12 rounded-[36px] bg-lp-accent-soft px-5 py-12 sm:px-10 md:py-16 lg:grid-cols-[minmax(0,1fr)_340px_260px] lg:gap-10 lg:px-12 xl:gap-14 xl:px-16">
-          <div>
-            <Reveal>
-              <p className="text-[13px] font-bold uppercase tracking-[0.12em] text-lp-accent">{c.eyebrow}</p>
-              <h2 className="lp-display mt-4 max-w-[14ch] text-balance text-[40px] sm:text-[52px] lg:text-[48px] xl:text-[56px]">{c.h}</h2>
-              <p className="mt-5 max-w-[44ch] text-lg leading-relaxed text-lp-ink-2">{c.lead}</p>
-            </Reveal>
-            <ol className="mt-9 grid gap-5">
-              {c.items.map((it, i) => (
-                <Reveal key={it.t} delay={0.04 * i}>
-                  <li className="flex gap-4">
-                    <span aria-hidden="true" className="lp-display grid size-9 shrink-0 place-items-center rounded-[10px] bg-lp-accent text-[20px] leading-none text-lp-accent-ink">{i + 1}</span>
-                    <div className="pt-0.5">
-                      <h3 className="text-lg font-semibold leading-snug">{it.t}</h3>
-                      <p className="mt-0.5 max-w-[40ch] text-[16px] leading-relaxed text-lp-ink-2">{it.d}</p>
-                    </div>
-                  </li>
-                </Reveal>
-              ))}
-            </ol>
-          </div>
-          <Reveal delay={0.08} className="justify-self-center">
-            <ChatPhone lang={lang} label={c.phone} />
+        <div className="rounded-[36px] bg-lp-accent-soft px-5 py-12 sm:px-10 md:py-16 lg:px-12 xl:px-16">
+          <Reveal className="mx-auto max-w-[760px] text-center">
+            <p className="text-[13px] font-bold uppercase tracking-[0.12em] text-lp-accent">{c.eyebrow}</p>
+            <h2 className="lp-display mx-auto mt-4 max-w-[18ch] text-balance text-[40px] sm:text-[52px] md:text-[60px]">{c.h}</h2>
+            <p className="mx-auto mt-5 max-w-[52ch] text-lg leading-relaxed text-lp-ink-2">{c.lead}</p>
           </Reveal>
-          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1">
-            {c.frames.map((f, i) => (
-              <Reveal key={f.key} delay={0.12 + i * 0.06}>
-                <Image
-                  src={`/landing/frames/${lang}/${f.key}.jpg`}
-                  alt={f.alt}
-                  width={1600}
-                  height={900}
-                  sizes="(min-width: 1024px) 260px, (min-width: 640px) 33vw, 100vw"
-                  className="w-full rounded-[var(--radius-media)] border border-lp-line bg-lp-bg"
+
+          {/* Phones and tablets: a scrollable row of pills, then the active job's line. */}
+          <div className="mt-10 lg:hidden">
+            <ul aria-label={c.features} className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-2 sm:-mx-10 sm:px-10 sm:justify-center sm:flex-wrap">
+              {c.items.map((it, i) => {
+                const on = i === active;
+                return (
+                  <li key={it.key} className="shrink-0 snap-start">
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      aria-controls="chat-phone"
+                      onClick={() => pick(i)}
+                      className={`lp-btn min-h-11 gap-2 border-[1.5px] px-4 text-[15px] ${on ? "border-lp-accent bg-lp-bg text-lp-accent" : "border-lp-line bg-transparent text-lp-ink"}`}
+                    >
+                      <span aria-hidden="true" className={`size-2.5 rounded-full ${on ? "bg-lp-accent" : "bg-lp-line"}`} />
+                      {i + 1} · {it.t}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p aria-live="polite" className="mx-auto mt-4 max-w-[40ch] text-center text-[16px] leading-relaxed text-lp-ink-2">{item.d}</p>
+          </div>
+
+          <div className="mt-8 grid items-center gap-8 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_340px_minmax(0,1fr)] lg:gap-6 xl:gap-10">
+            <ul aria-label={c.features} className="hidden gap-6 lg:grid">{[0, 1, 2].map((i) => label(i, "left"))}</ul>
+            <div className="flex flex-col items-center">
+              <div id="chat-phone" className="aspect-[340/690] w-[min(340px,100%)] rounded-[52px] bg-[#101214] p-3 lp-media-shadow">
+                <video
+                  key={`${lang}-${item.key}`}
+                  ref={video}
+                  className="block size-full rounded-[40px] bg-[#101214] object-cover"
+                  src={`/landing/clip-${item.key}${suffix}.mp4`}
+                  poster={`/landing/clip-${item.key}${suffix}.jpg`}
+                  aria-label={`${c.phone}: ${item.t}`}
+                  playsInline
+                  muted
+                  loop={picked}
+                  preload="metadata"
+                  onEnded={next}
                 />
-              </Reveal>
-            ))}
+              </div>
+              <p className="mt-6 text-center text-[15px] font-semibold text-lp-ink">
+                <Check size={16} weight="bold" className="mr-1.5 inline-block align-[-2px] text-lp-accent" />
+                {c.tick}
+              </p>
+            </div>
+            <ul aria-label={c.features} className="hidden gap-6 lg:grid">{[3, 4].map((i) => label(i, "right"))}</ul>
           </div>
         </div>
       </Container>
     </section>
-  );
-}
-
-/** The phone: a muted, looping chat recording. Paused (poster only) under reduced motion. */
-function ChatPhone({ lang, label }: { lang: Lang; label: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const reduce = useReducedMotion();
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    v.muted = true;
-    if (reduce) v.pause();
-    else v.play().catch(() => undefined);
-  }, [reduce, lang]);
-  return (
-    <div className="aspect-[340/690] w-[min(340px,100%)] rounded-[52px] bg-[#101214] p-3 lp-media-shadow">
-      <video
-        key={lang}
-        ref={ref}
-        className="block size-full rounded-[40px] bg-[#101214] object-cover"
-        src={lang === "bg" ? "/landing/chat-loop-bg.mp4" : "/landing/chat-loop.mp4"}
-        poster="/landing/chat-loop-poster.jpg"
-        aria-label={label}
-        autoPlay
-        playsInline
-        loop
-        muted
-        preload="metadata"
-      />
-    </div>
   );
 }
 
