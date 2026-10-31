@@ -51,7 +51,7 @@ export function LoginForm({ lang, next, rememberLang, initialError }: { lang: Pa
 
   if (phase === "sent") {
     return (
-      <div role="status" className="rounded-2xl border border-[var(--cl-line)] bg-[var(--cl-card)] p-6">
+      <div role="status" className="rounded-[20px] border border-[var(--cl-line)] bg-[var(--cl-card)] p-6">
         <h2 ref={sentRef} tabIndex={-1} className="font-display text-2xl outline-none">{t.sentTitle}</h2>
         <p className="mt-3 text-[var(--cl-ink-2)]">{t.sentBody.replace("{email}", () => email.trim())}</p>
         <button type="button" onClick={() => setPhase("idle")} className="mt-5 min-h-11 text-[var(--cl-accent)] underline underline-offset-4 hover:text-[var(--cl-accent-hover)]">{t.another}</button>
@@ -60,7 +60,7 @@ export function LoginForm({ lang, next, rememberLang, initialError }: { lang: Pa
   }
 
   return (
-    <div className="rounded-2xl border border-[var(--cl-line)] bg-[var(--cl-card)] p-6">
+    <div className="rounded-[20px] border border-[var(--cl-line)] bg-[var(--cl-card)] p-6">
       <form onSubmit={sendLink} noValidate={false}>
         <label htmlFor="login-email" className="block text-sm font-medium">{t.emailLabel}</label>
         <input
@@ -80,7 +80,7 @@ export function LoginForm({ lang, next, rememberLang, initialError }: { lang: Pa
         <button
           type="submit"
           disabled={phase === "sending"}
-          className="mt-4 min-h-12 w-full rounded-xl bg-[var(--cl-accent)] px-5 text-base font-medium text-white transition-colors hover:bg-[var(--cl-accent-hover)] disabled:opacity-70"
+          className="mt-4 min-h-12 w-full rounded-full bg-[var(--cl-accent)] px-5 text-base font-semibold text-white transition-colors hover:bg-[var(--cl-accent-hover)] disabled:opacity-70"
         >
           {phase === "sending" ? t.sending : t.submit}
         </button>
@@ -93,7 +93,7 @@ export function LoginForm({ lang, next, rememberLang, initialError }: { lang: Pa
       <button
         type="button"
         onClick={google}
-        className="min-h-12 w-full rounded-xl border border-[var(--cl-line)] bg-white px-5 text-base font-medium text-[var(--cl-ink)] transition-colors hover:bg-[var(--cl-accent-soft)]"
+        className="min-h-12 w-full rounded-full border border-[var(--cl-line)] bg-white px-5 text-base font-medium text-[var(--cl-ink)] transition-colors hover:bg-[var(--cl-accent-soft)]"
       >
         {t.google}
       </button>

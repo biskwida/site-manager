@@ -108,7 +108,7 @@ export function StartVenueForm({ path, lang, backHref, fetcher = defaultFetch, g
           <input id="f-instagram" name="instagram" maxLength={80} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={bad("instagram")} aria-describedby={describe("instagram", true)} className={inputCls} />
           <FieldError k="instagram" message={fields.instagram} />
         </label>
-        {path === "own" ? <p className="rounded-xl border border-dashed border-[var(--cl-line)] p-4 text-sm text-[var(--cl-ink-2)]">{t["form.menuNote"]}</p> : null}
+        {path === "own" ? <p className="rounded-[20px] border border-dashed border-[var(--cl-line)] p-4 text-sm text-[var(--cl-ink-2)]">{t["form.menuNote"]}</p> : null}
         <div className="flex flex-wrap gap-3">
           <button type="submit" disabled={busy} className={btnPrimary}>{busy ? t["form.submitting"] : t["form.submit"]}</button>
           <a href={backHref} className={btnGhost}>{t.back}</a>

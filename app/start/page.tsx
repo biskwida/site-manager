@@ -36,7 +36,7 @@ export default async function Page({ searchParams }: PageProps<"/start">) {
             </p>
           </>
         ) : (
-          <p role="status" className="rounded-2xl border border-[var(--cl-line)] bg-[var(--cl-card)] p-6 text-[var(--cl-ink-2)]">{t["start.unavailable"]}</p>
+          <p role="status" className="rounded-[20px] border border-[var(--cl-line)] bg-[var(--cl-card)] p-6 text-[var(--cl-ink-2)]">{t["start.unavailable"]}</p>
         )}
       </div>
     </AccountShell>

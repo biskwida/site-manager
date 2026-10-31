@@ -71,7 +71,7 @@ export default async function Page({ searchParams }: PageProps<"/start/choose">)
       <ul className="mt-6 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
         {ordered.map((c) => (
           <li key={c.id}>
-            <a href={c.href} className="grid h-full gap-2.5 rounded-2xl border border-[var(--cl-line)] bg-[var(--cl-card)] p-5 transition-colors hover:border-[var(--cl-accent)] focus-visible:border-[var(--cl-accent)]" {...(c.note ? { "aria-describedby": "a-note" } : {})}>
+            <a href={c.href} className="grid h-full gap-2.5 rounded-[20px] border border-[var(--cl-line)] bg-[var(--cl-card)] p-5 transition-colors hover:border-[var(--cl-accent)] focus-visible:border-[var(--cl-accent)]" {...(c.note ? { "aria-describedby": "a-note" } : {})}>
               <span className="grid size-11 place-items-center rounded-xl bg-[var(--cl-accent-soft)]">
                 <svg viewBox="0 0 24 24" className="size-6 fill-none stroke-[var(--cl-accent)]" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[c.id]}</svg>
               </span>
