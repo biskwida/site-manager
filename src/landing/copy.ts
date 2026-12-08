@@ -54,7 +54,7 @@ export const copy = {
       vat: "Prices exclude VAT.",
     },
     closing: { h: "Your site, ready tonight.", sub: "Twenty minutes from your phone. After that, you just text." },
-    footer: { place: "Claudia, Sofia", telegram: "Telegram bot", coffique: "See it live at Coffique", privacy: "Privacy", deletion: "Data deletion" },
+    footer: { place: "Claudia · Halfmoon Solutions EOOD, Sofia", telegram: "Telegram bot", coffique: "See it live at Coffique", privacy: "Privacy", deletion: "Data deletion" },
   },
   bg: {
     nav: { how: "Как работи", pricing: "Цени", start: "Започнете безплатно", login: "Вход", dashboard: "Табло", contact: "Пишете ни", lang: "EN", langLabel: "Switch to English" },
@@ -101,7 +101,7 @@ export const copy = {
       vat: "Цените са без ДДС.",
     },
     closing: { h: "Сайтът ти, готов довечера.", sub: "Двайсет минути от телефона. След това само пишеш." },
-    footer: { place: "Клаудия, София", telegram: "Telegram бот", coffique: "Виж го на живо в Coffique", privacy: "Поверителност", deletion: "Изтриване на данни" },
+    footer: { place: "Клаудия · Халфмун Солюшънс ЕООД, София", telegram: "Telegram бот", coffique: "Виж го на живо в Coffique", privacy: "Поверителност", deletion: "Изтриване на данни" },
   },
 };
 
