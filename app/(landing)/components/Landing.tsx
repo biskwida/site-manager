@@ -399,6 +399,7 @@ function Footer({ t }: { t: Copy }) {
           <a href={COFFIQUE_URL} className="transition-colors hover:text-lp-ink">{t.footer.coffique}</a>
           <a href={TELEGRAM_URL} className="transition-colors hover:text-lp-ink">{t.footer.telegram}</a>
           <Link href="/privacy" className="transition-colors hover:text-lp-ink">{t.footer.privacy}</Link>
+          <Link href="/terms" className="transition-colors hover:text-lp-ink">{t.footer.terms}</Link>
           <Link href="/data-deletion" className="transition-colors hover:text-lp-ink">{t.footer.deletion}</Link>
         </div>
       </Container>

@@ -43,6 +43,9 @@ const bg = {
   "already": "Вече имате абонамент. Променете плана, картата или отказа от „Управление на плащането“.",
   "error.generic": "Не успяхме да отворим плащането. Опитайте пак след малко.",
   "stripe.note": "Плащанията минават през Stripe",
+  "terms.before": "Като продължите, приемате ",
+  "terms.link": "Общите условия",
+  "terms.after": ".",
   "stripe.test": "тестов режим",
   back: "Към таблото",
 } as const;
@@ -89,6 +92,9 @@ const en: Record<BillingKey, string> = {
   "already": "You already have a subscription. Change the plan, the card or cancel from Manage billing.",
   "error.generic": "We could not open the payment page. Please try again in a moment.",
   "stripe.note": "Payments by Stripe",
+  "terms.before": "By continuing you accept the ",
+  "terms.link": "Terms of service",
+  "terms.after": ".",
   "stripe.test": "test mode",
   back: "Back to your dashboard",
 };

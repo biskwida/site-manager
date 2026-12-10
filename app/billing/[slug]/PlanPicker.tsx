@@ -163,6 +163,9 @@ export function PlanPicker(p: PlanPickerProps) {
               <button type="submit" disabled={busy} className={btnPrimary}>{busy ? t["cta.busy"] : t.cta}</button>
             </div>
             <p className="text-sm text-[var(--cl-ink-2)]">
+              {t["terms.before"]}<a href={`/terms?lang=${lang}`} target="_blank" rel="noopener" className="underline underline-offset-4">{t["terms.link"]}</a>{t["terms.after"]}
+            </p>
+            <p className="text-sm text-[var(--cl-ink-2)]">
               {t["stripe.note"]}
               {p.testMode ? <> · <span className={pillCls}>{t["stripe.test"]}</span></> : null}
             </p>

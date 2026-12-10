@@ -308,7 +308,7 @@ Cron: `vercel.json` runs `/api/tick` every 5 minutes (`*/5 * * * *`; the team is
 ## Daily backups
 
 Every night from 04:00 in the venue's zone (`BACKUP_HOUR`), the cron tick copies each live venue's site to a separate S3-compatible
-bucket (`BACKUP_S3_*`, Cloudflare R2 by default): menu, categories, texts, hours, holidays, announcements, theme, photo rows **and the
+bucket outside the main database (`BACKUP_S3_*`: a second Supabase project's Storage through its S3 endpoint, or Cloudflare R2): menu, categories, texts, hours, holidays, announcements, theme, photo rows **and the
 photo files**. The newest 3 are kept (`BACKUP_KEEP`); the 4th deletes the oldest. The index lives in `venue_backups`; the files are
 `venues/<venue id>/<day>.json` and `media/<storage path>` in the bucket. Up to 25 venues per tick (every 5 minutes), so 300 venues are done
 within an hour. A failed venue is retried at the next tick.
@@ -322,7 +322,7 @@ comment settings are never touched.
 - **Claudia's team:** `/ops/backups` (accounts in `OPS_EMAILS`): every venue, venues without a recent backup first, "Back up now" and
   "Put back". The venue's owners get a chat message when the team restores.
 
-**Setup:** create the bucket and an API token (see `.env.example`), set the `BACKUP_S3_*` variables and `OPS_EMAILS` in Vercel, and apply
+**Setup:** create the second Supabase project, its private bucket and an S3 access key (see `.env.example`), set the `BACKUP_S3_*` variables and `OPS_EMAILS` in Vercel, and apply
 `npm run db:apply -- supabase/migrations/2026-12-10-venue-backups.sql`. `npm run db:backup` (a full copy of the whole database to a local
 folder) still exists for operator use.
 
