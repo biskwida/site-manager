@@ -258,7 +258,7 @@ create index if not exists change_sets_applied_idx on public.change_sets (venue_
 -- Comment replies (2026-10-15): proposals made by the comment poller / reply_to_comments. Re-created so an existing database learns the new source.
 alter table public.change_sets drop constraint if exists change_sets_source_check;
 alter table public.change_sets add constraint change_sets_source_check
-  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment'));
+  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore'));
 -- One proposal message per owner chat for comment sets: { "<chat_ref>": "<message_ref>" }.
 alter table public.change_sets add column if not exists proposal_refs jsonb;
 
@@ -379,3 +379,18 @@ create table if not exists public.billing_events (
   type text not null,
   received_at timestamptz not null default now()
 );
+
+-- Daily backups (2026-12-10, src/backup/): one row per venue and local day, the index of a snapshot file kept in the separate backup
+-- bucket (BACKUP_S3_*). The newest 3 are kept. A restore is a change set with source 'restore' (undoable like any other).
+-- Server-only (policies.sql). Apply only this: npm run db:apply -- supabase/migrations/2026-12-10-venue-backups.sql
+create table if not exists public.venue_backups (
+  id uuid primary key default gen_random_uuid(),
+  venue_id uuid not null references public.venues(id) on delete cascade,
+  day date not null,
+  taken_at timestamptz not null,
+  object_key text not null,
+  size_bytes bigint not null default 0,
+  counts jsonb not null default '{}'::jsonb,
+  unique (venue_id, day)
+);
+create index if not exists venue_backups_day_idx on public.venue_backups (day desc, venue_id);

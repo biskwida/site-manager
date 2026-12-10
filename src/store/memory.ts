@@ -3,7 +3,7 @@ import type { BillingConfig } from "../billing/entitlements";
 import { applyChanges } from "../domain/changes";
 import { COMMENT_LIMIT_DEFAULT, countsTowardLimit } from "../domain/limits";
 import type { Category, ChangeSet, ChatLang, Conversation, DeployInfo, DeployStatus, Item, Media, Member, Role, SiteMode, SiteState, SiteTextKey, TrialReminder, Venue, VenueStatus } from "../domain/types";
-import { DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
+import { type BackupRecord, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
 import { limitBlocks } from "./usage";
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -771,5 +771,40 @@ export class InMemoryStore implements Store {
       claimed.push(inv.venue_id);
     }
     return claimed;
+  }
+
+  // --- Daily backups (appended 2026-12-10) ---
+  backups = new Map<string, BackupRecord>();
+  async recordBackup(r: Omit<BackupRecord, "id">) {
+    this.site(r.venue_id);
+    const prev = [...this.backups.values()].find((b) => b.venue_id === r.venue_id && b.day === r.day);
+    const row: BackupRecord = { ...clone(r), id: prev?.id ?? crypto.randomUUID() };
+    this.backups.set(row.id, row);
+    return clone(row);
+  }
+  async listBackups(venueId: string) {
+    return [...this.backups.values()].filter((b) => b.venue_id === venueId).sort((a, b) => b.day.localeCompare(a.day)).map(clone);
+  }
+  async getBackup(id: string) {
+    const b = this.backups.get(id);
+    return b ? clone(b) : null;
+  }
+  async deleteBackupRecord(id: string) {
+    this.backups.delete(id);
+  }
+  async latestBackupDays() {
+    const out = new Map<string, string>();
+    for (const b of this.backups.values()) if ((out.get(b.venue_id) ?? "") < b.day) out.set(b.venue_id, b.day);
+    return out;
+  }
+  async readMediaObject(storagePath: string) {
+    const bytes = this.files.get(storagePath);
+    if (!bytes) return null;
+    const ext = storagePath.split(".").pop() ?? "";
+    const contentType = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/jpeg";
+    return { bytes: new Uint8Array(bytes), contentType };
+  }
+  async writeMediaObject(storagePath: string, bytes: Uint8Array) {
+    this.files.set(storagePath, new Uint8Array(bytes));
   }
 }

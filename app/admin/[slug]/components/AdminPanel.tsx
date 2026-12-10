@@ -5,6 +5,7 @@ import { formatDateTime } from "@/src/time";
 import { AccountBanner } from "./AccountBanner";
 import { SessionExpired } from "./SessionExpired";
 import { AppsCard } from "./AppsCard";
+import { BackupsCard } from "./BackupsCard";
 import { BillingCard } from "./BillingCard";
 import { CommentsCard } from "./CommentsCard";
 import { Empty, Section } from "./bits";
@@ -62,6 +63,7 @@ export function AdminPanel({ slug, adminKey, initial, showAccountBanner = false,
           )}
         </Section>
         <LogList sets={o.log} tz={tz} decide={decide} usage={o.changes_this_month} />
+        {o.backups && o.site_mode !== "none" && <BackupsCard backups={o.backups} post={post} tz={tz} keep={o.backups_keep} />}
         <AppsCard apps={o.connected_apps ?? []} post={post} />
         <WordPressCard overview={o.wordpress ?? null} slug={slug} adminKey={adminKey} baseUrl={o.public_url.replace(new RegExp(`/${slug}$`), "")} tz={tz} />
         {/* A feature outside the plan is shown, not hidden: a locked card with the upgrade link (billing on only). */}

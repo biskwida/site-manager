@@ -6,7 +6,7 @@ import { commentModeLabel, commentPreviewLines } from "./comment-preview";
 import { categoryName, formatPrice, itemName, keep, quote, tr, weekdayLabel } from "./format";
 import { socialPreviewLines } from "./social-preview";
 import { wpPreviewLines } from "./wp-preview";
-import { MONO_TEXT_KEYS, WEEKDAYS, type Change, type Item, type Lang, type Row, type SiteState, type TextKey, type Theme, type WeekHours } from "./types";
+import { MONO_TEXT_KEYS, WEEKDAYS, type Category, type Change, type Item, type Lang, type Row, type SiteState, type TextKey, type Theme, type WeekHours } from "./types";
 
 const FIELD: Record<string, { bg: string; en: string }> = {
   name_bg: { bg: "име (BG)", en: "name (BG)" },
@@ -17,6 +17,8 @@ const FIELD: Record<string, { bg: string; en: string }> = {
   allergens: { bg: "алергени", en: "allergens" },
   category_id: { bg: "категория", en: "category" },
   position: { bg: "позиция", en: "position" },
+  is_special: { bg: "специално днес", en: "today's special" },
+  special_expires_at: { bg: "специално до", en: "special until" },
 };
 const TEXT_LABEL: Record<string, { bg: string; en: string }> = {
   welcome: { bg: "Приветствие", en: "Welcome text" },
@@ -74,6 +76,26 @@ function fieldValue(key: string, v: unknown, s: SiteState, lang: Lang): string {
     return c ? keep(categoryName(c, lang)) : String(v);
   }
   return quote(keep(String(v)), lang);
+}
+
+/** A backup restore's own rows (src/backup/snapshot.ts): a category, a photo row or the venue's name. */
+function restoreLine(c: Change, s: SiteState, lang: Lang): string {
+  const a = c.after ?? {};
+  const b = c.before ?? {};
+  if (c.entity === "category") {
+    const row = (c.after && "name_bg" in c.after ? c.after : c.before && "name_bg" in c.before ? c.before : s.categories.find((x) => x.id === c.entity_id)) as Category | undefined;
+    const label = row ? quote(keep(categoryName(row, lang)), lang) : "?";
+    if (c.after === null || a.active === false) return `• ${tr(lang, "Скрива категория", "Hides the category")} ${label}`;
+    if (c.before === null || a.active === true) return `• ${tr(lang, "Връща категория", "Brings back the category")} ${label}`;
+    return `• ${tr(lang, "Категория", "Category")} ${label}: ${tr(lang, "име и подредба като в копието", "name and order as in the backup")}`;
+  }
+  if (c.entity === "media") {
+    if (c.before === null) return tr(lang, "• Връща снимка", "• Brings back a photo");
+    if (c.after === null) return tr(lang, "• Премахва снимка", "• Removes a photo");
+    return tr(lang, "• Подрежда галерията", "• Reorders the gallery");
+  }
+  if ("name" in a) return `• ${tr(lang, "Име", "Name")}: ${quote(keep(String(b.name ?? "")), lang)} → ${quote(keep(String(a.name ?? "")), lang)}`;
+  return tr(lang, "• Връща данни от резервното копие", "• Puts back data from the backup");
 }
 
 function holidayAddLine(h: Row, lang: Lang): string {
@@ -229,6 +251,9 @@ export function renderPreview(s: SiteState, changes: Change[], lang: Lang, tz: s
         break;
       case "boost_plan":
         lines.push(...boostPreviewLines(c, lang));
+        break;
+      case "restore":
+        lines.push(restoreLine(c, s, lang));
         break;
       case "set_comment_mode": {
         const label = (row: Row) => commentModeLabel(row.comment_mode, row.comment_digest_hour, lang);

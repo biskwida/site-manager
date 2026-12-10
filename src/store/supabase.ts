@@ -7,7 +7,7 @@ import type { Announcement, BusinessType, Category, Change, ChangeSet, ChatLang,
 import type { Place } from "../geo/osm";
 import type { WizardDraft } from "../wizard/schema";
 import { legacyTelegramId } from "../channels/ref";
-import { DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type SyncStatus, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type DeletionStatus, type CommentStatus, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
+import { type BackupRecord, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type SyncStatus, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type DeletionStatus, type CommentStatus, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
 import { limitBlocks } from "./usage";
 
 type Row = Record<string, unknown>;
@@ -937,6 +937,44 @@ export class SupabaseStore implements Store {
     const claimed = await must(this.db.from("account_invites").update({ claimed_at: new Date().toISOString() }).eq("email", e).is("claimed_at", null).in("venue_id", ids).select("venue_id"), "claimAccountInvites mark");
     return claimed.map((r) => r.venue_id as string);
   }
+
+  // --- Daily backups (appended 2026-12-10) ---
+  async recordBackup(r: Omit<BackupRecord, "id">) {
+    return toBackup(await must(this.db.from("venue_backups").upsert(r, { onConflict: "venue_id,day" }).select("*").single(), "recordBackup"));
+  }
+  async listBackups(venueId: string) {
+    if (badVenue(venueId)) return [];
+    return (await must(this.db.from("venue_backups").select("*").eq("venue_id", venueId).order("day", { ascending: false }), "listBackups")).map(toBackup);
+  }
+  async getBackup(id: string) {
+    if (badVenue(id)) return null;
+    const { data, error } = await this.db.from("venue_backups").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(`getBackup: ${error.message}`);
+    return data ? toBackup(data) : null;
+  }
+  async deleteBackupRecord(id: string) {
+    const { error } = await this.db.from("venue_backups").delete().eq("id", id);
+    if (error) throw new Error(`deleteBackupRecord: ${error.message}`);
+  }
+  async latestBackupDays() {
+    const out = new Map<string, string>();
+    // Ordered newest day first: the first row seen per venue is its newest. A few rows per venue (backups are pruned to 3).
+    for (let page = 0; page < 100; page++) {
+      const rows = await must(this.db.from("venue_backups").select("venue_id, day").order("day", { ascending: false }).order("venue_id").range(page * 1000, page * 1000 + 999), "latestBackupDays");
+      for (const r of rows) if (!out.has(r.venue_id as string)) out.set(r.venue_id as string, String(r.day));
+      if (rows.length < 1000) break;
+    }
+    return out;
+  }
+  async readMediaObject(storagePath: string) {
+    const { data, error } = await this.db.storage.from("media").download(storagePath);
+    if (error || !data) return null;
+    return { bytes: new Uint8Array(await data.arrayBuffer()), contentType: data.type || "application/octet-stream" };
+  }
+  async writeMediaObject(storagePath: string, bytes: Uint8Array, contentType: string) {
+    const { error } = await this.db.storage.from("media").upload(storagePath, bytes, { contentType, upsert: true });
+    if (error) throw new Error(`writeMediaObject: ${error.message}`);
+  }
 }
 
 export function toDeletionRequest(r: Row): DataDeletionRequest {
@@ -1010,5 +1048,14 @@ export function toComment(r: Row): SocialComment {
     held_at: isoOrNull(r.held_at),
     rating: r.rating == null ? null : num(r.rating),
     review_updated_at: isoOrNull(r.review_updated_at),
+  };
+}
+
+// --- Daily backups (appended 2026-12-10) ---
+export function toBackup(r: Row): BackupRecord {
+  const c = (r.counts ?? {}) as Partial<BackupRecord["counts"]>;
+  return {
+    id: str(r.id), venue_id: str(r.venue_id), day: String(r.day), taken_at: iso(r.taken_at), object_key: str(r.object_key), size_bytes: num(r.size_bytes ?? 0),
+    counts: { items: num(c.items ?? 0), categories: num(c.categories ?? 0), photos: num(c.photos ?? 0) },
   };
 }
