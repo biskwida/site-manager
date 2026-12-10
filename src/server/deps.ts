@@ -37,6 +37,8 @@ import { socialConnections } from "../agent/social-tools";
 import { httpVisualClient } from "../visual/client";
 import { billingConfigOf } from "../billing/entitlements";
 import type { TrialBilling } from "../billing/reminders";
+import { MemoryBlobStore, S3BlobStore } from "../backup/blob";
+import type { BackupDeps } from "../backup/run";
 import { sendEmail } from "./email";
 import { memoryOwnerEmails, supabaseOwnerEmails } from "./owner-emails";
 
@@ -66,6 +68,8 @@ export interface ServerDeps {
   comments: { draft: DraftFn } | null;
   /** The free trial's end and reminders for the tick; null while BILLING_ENABLED is off. */
   billing: TrialBilling | null;
+  /** Daily backups (src/backup/run.ts): the separate bucket (BACKUP_S3_*; in memory offline); null = backups are off. */
+  backups: BackupDeps | null;
   /**
    * FakeDeployer in memory mode; VercelDeployer when VERCEL_TOKEN is set; null otherwise (production without a token):
    * no venue projects are created and every site is served from the hosted /<slug>.
@@ -212,7 +216,9 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   }
 
   const outbound: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
-  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, billing, fetch: outbound };
+  const blobs = config.backupS3 ? new S3BlobStore(config.backupS3) : isMemory ? new MemoryBlobStore() : null;
+  const backups: BackupDeps | null = blobs ? { store: store2, blobs, keep: config.backupKeep, hour: config.backupHour } : null;
+  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, billing, backups, fetch: outbound };
 }
 
 // On globalThis, not a module variable: `next dev` (HMR, separate route bundles) then shares one in-memory store between pages and API routes.

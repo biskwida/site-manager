@@ -32,7 +32,7 @@ export default async function Page(props: PageProps<"/admin/[slug]">) {
       <LangProvider defaultLang="bg"><InvalidKey /></LangProvider>
     );
   }
-  const overview = await adminOverview(deps.store, venue, new Date(), deps.config.publicBaseUrl, { hosted: deps.deployer === null, social: socialAvailability(deps.config, deps.destinationSecretKey), google: googleAvailability(deps.config, deps.destinationSecretKey) });
+  const overview = await adminOverview(deps.store, venue, new Date(), deps.config.publicBaseUrl, { hosted: deps.deployer === null, social: socialAvailability(deps.config, deps.destinationSecretKey), google: googleAvailability(deps.config, deps.destinationSecretKey), backups: deps.backups ? { keep: deps.backups.keep ?? 3 } : false });
   // Until an owner account is linked, offer "log in with your email next time".
   // A failing lookup hides the banner: the legacy page never breaks over it.
   const hasAccount = await deps.store.hasOwnerAccount(venue.id).catch(() => true);

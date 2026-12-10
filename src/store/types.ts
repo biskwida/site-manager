@@ -578,3 +578,32 @@ export interface Store {
    */
   claimTrialReminder(venueId: string, kind: TrialReminder): Promise<boolean>;
 }
+
+// --- Daily backups (appended 2026-12-10; supabase/migrations/2026-12-10-venue-backups.sql, src/backup/) ---
+/** One daily backup of a venue: the file itself lives in the backup bucket (src/backup/blob.ts), this row is its index entry. */
+export interface BackupRecord {
+  id: string;
+  venue_id: string;
+  /** YYYY-MM-DD in the venue's zone; one backup per venue and day. */
+  day: string;
+  taken_at: string;
+  /** Key of the snapshot JSON in the backup bucket. */
+  object_key: string;
+  size_bytes: number;
+  counts: { items: number; categories: number; photos: number };
+}
+// Declaration merging: the Store interface above gains the backup methods.
+export interface Store {
+  /** Writes the index row of a backup; a second backup of the same venue and day replaces the first one's row. */
+  recordBackup(r: Omit<BackupRecord, "id">): Promise<BackupRecord>;
+  /** The venue's backups, newest day first. */
+  listBackups(venueId: string): Promise<BackupRecord[]>;
+  getBackup(id: string): Promise<BackupRecord | null>;
+  deleteBackupRecord(id: string): Promise<void>;
+  /** Every venue's newest backup day (venue id → YYYY-MM-DD); venues never backed up are absent. */
+  latestBackupDays(): Promise<Map<string, string>>;
+  /** The bytes of a stored photo (media bucket path); null when the file is gone. */
+  readMediaObject(storagePath: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
+  /** Puts a photo file back at its path (overwriting), for a restore whose photo row was deleted with its file. */
+  writeMediaObject(storagePath: string, bytes: Uint8Array, contentType: string): Promise<void>;
+}

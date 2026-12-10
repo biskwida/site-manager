@@ -18,6 +18,7 @@ import { runCommentDigests } from "./social/comments-digest";
 import { planIncludes } from "./billing/entitlements";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
 import { pollVenueReviews } from "./social/reviews-poll";
+import { runDailyBackups, type BackupDeps } from "./backup/run";
 import { notifyGoogleBroken, notifyGoogleHoursFailed } from "./social/google-notices";
 
 export interface TickDeps {
@@ -34,6 +35,8 @@ export interface TickDeps {
   comments?: { draft: DraftFn } | null;
   /** Billing (BILLING_ENABLED on): the free trial's end and its reminders. null/undefined = billing is off, the tick does none of it. */
   billing?: TrialBilling | null;
+  /** Daily backups (BACKUP_S3_* set); null/undefined = no backups are taken. */
+  backups?: BackupDeps | null;
   /** The app's public base URL (PUBLIC_BASE_URL), for the dashboard link of the Google notices; absent = those notices are not sent. */
   baseUrl?: string;
 }
@@ -63,6 +66,10 @@ export interface TickReport {
   trials_paused?: string[];
   /** Trial reminders sent this tick (billing on only). */
   trial_reminders?: number;
+  /** Venue ids backed up this tick (global tick only). */
+  backed_up?: string[];
+  /** Venue ids whose backup failed this tick (retried at the next tick). */
+  backup_failed?: string[];
 }
 
 const HOUR = 3_600_000;
@@ -280,6 +287,16 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
       } catch (e) {
         console.error("[tick] comment purge failed:", e instanceof Error ? e.name : "error");
       }
+    }
+  }
+  // 11. Daily site backups (2026-12-10, src/backup/run.ts): global tick only, from the backup hour in each venue's zone, a batch per tick.
+  if (!d.venueId && d.backups) {
+    try {
+      const r = await runDailyBackups(d.backups, d.now);
+      if (r.backed_up.length) report.backed_up = r.backed_up;
+      if (r.failed.length) report.backup_failed = r.failed;
+    } catch (e) {
+      console.error("[tick] backups failed:", e instanceof Error ? e.message : "error");
     }
   }
   return report;

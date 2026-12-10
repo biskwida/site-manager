@@ -318,7 +318,8 @@ export type Row = Record<string, unknown>;
  */
 export interface Change {
   position: number;
-  op: OpName | WpOpName | SocialOpName | BoostOpName;
+  /** "restore": a row of a backup restore (src/backup/snapshot.ts) that no chat op writes (a category, a photo row, the venue name). */
+  op: OpName | WpOpName | SocialOpName | BoostOpName | "restore";
   entity: Entity;
   entity_id: string;
   before: Row | null;
@@ -326,7 +327,7 @@ export interface Change {
 }
 
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment";
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {

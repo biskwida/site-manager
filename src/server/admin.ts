@@ -11,7 +11,7 @@ import type { Feature } from "../billing/plans";
 import { canBuyWebsiteLater, hasStoredSubscription, socialWebsiteNote, trialDaysLeft, websiteAllowed } from "../billing/plans";
 import type { Deployer, DeployInput, DomainInstructions } from "../deploy/types";
 import { normalizeDomain } from "../deploy/vercel-domains";
-import type { DestinationStatus, Store, SyncStatus } from "../store/types";
+import type { BackupRecord, DestinationStatus, Store, SyncStatus } from "../store/types";
 import { formatDateTime } from "../time";
 import { changeUsage, type ChangeUsage } from "../store/usage";
 import { accentAfterTemplateSwitch } from "../wizard/schema";
@@ -58,6 +58,17 @@ export interface AdminOverview {
   comments?: CommentsOverview;
   /** The plan and trial card (billing, 2026-10-19). Present only when billing is on. */
   billing?: BillingOverview;
+  /** "Backups" card (2026-12-10): the venue's daily backups, newest first. Absent when this server takes no backups (no BACKUP_S3_*). */
+  backups?: BackupOverview[];
+  /** How many backups are kept (BACKUP_KEEP). */
+  backups_keep?: number;
+}
+
+export interface BackupOverview {
+  id: string;
+  day: string;
+  taken_at: string;
+  counts: BackupRecord["counts"];
 }
 
 export interface BillingOverview {
@@ -102,7 +113,7 @@ function billingOverview(venue: Venue, now: Date, usage: ChangeUsage): BillingOv
 /** How many proposed sets the generic pending list shows. */
 const PENDING_MAX = 20;
 
-export async function adminOverview(store: Store, venue: Venue, now: Date, baseUrl = "", opts: { hosted?: boolean; social?: { facebook: boolean; instagram: boolean }; google?: boolean; billing?: boolean } = {}): Promise<AdminOverview> {
+export async function adminOverview(store: Store, venue: Venue, now: Date, baseUrl = "", opts: { hosted?: boolean; social?: { facebook: boolean; instagram: boolean }; google?: boolean; billing?: boolean; backups?: boolean | { keep: number } } = {}): Promise<AdminOverview> {
   const [pending, scheduled, log, site, members] = await Promise.all([
     // Comment sets are decided in the Comments card or the chat only: fetched wider, then left out of the generic list.
     store.listChangeSets(venue.id, { status: ["proposed"], limit: 200 }),
@@ -143,6 +154,7 @@ export async function adminOverview(store: Store, venue: Venue, now: Date, baseU
     changes_this_month: changesThisMonth(usage),
     comments: await commentsOverview(store, venue, now),
     ...(opts.billing ? { billing: billingOverview(venue, now, usage) } : {}),
+    ...(opts.backups ? { backups: (await store.listBackups(venue.id)).map((b) => ({ id: b.id, day: b.day, taken_at: b.taken_at, counts: b.counts })), backups_keep: typeof opts.backups === "object" ? opts.backups.keep : 3 } : {}),
   };
 }
 
