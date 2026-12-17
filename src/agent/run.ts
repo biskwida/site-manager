@@ -9,7 +9,7 @@ import { nowText } from "../time";
 import { appendMemory, loadMemory, NO_REPLY } from "./memory";
 import { commentsOfSet } from "../social/comments-propose";
 import { isCommentReplySet } from "./comment-tools";
-import { PHOTO_NO_CAPTION, SYSTEM_PROMPT, userMessage, type CorrectionComment } from "./prompt";
+import { PHOTO_NO_CAPTION, SYSTEM_PROMPT, userMessage, type CorrectionComment, type CorrectionIdea } from "./prompt";
 import { makeTools, type AgentDeps } from "./tools";
 
 export interface ImageInput {
@@ -47,9 +47,10 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   const lang = baseLang(deps.member.lang);
   const held = memory.waiting;
   const correctionComments = memory.correctionFor ? await correctionCommentsOf(deps, memory.correctionFor) : undefined;
+  const correctionIdea = memory.correctionFor ? await correctionIdeaOf(deps, memory.correctionFor) : undefined;
   const text = userMessage({
     venueName: venue.name, slug: venue.slug, nowText: nowText(now, venue.tz), lang: deps.member.lang, role: deps.member.role,
-    memory: memory.text, correctionFor: memory.correctionFor, correctionComments, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
+    memory: memory.text, correctionFor: memory.correctionFor, correctionComments, correctionIdea, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
   });
   const content = [
     ...(await heldPhotoUrls(deps, held)).map((url) => ({ type: "image" as const, source: { type: "url" as const, url } })),
@@ -138,6 +139,15 @@ async function correctionCommentsOf(deps: AgentDeps, setId: string): Promise<Cor
     const action = row.action === "hide" || row.action === "delete" ? row.action : null;
     return [{ id: stored?.id ?? ch.entity_id, network: String(row.network ?? ""), author: String(row.author_name ?? ""), text: String(row.comment_text ?? ""), draft: typeof row.reply_text === "string" ? row.reply_text : null, action }];
   });
+}
+
+/** ✏️ on a weekly post idea: its picture, targets and caption, so the owner can say only what changes. Undefined for any other set. */
+async function correctionIdeaOf(deps: AgentDeps, setId: string): Promise<CorrectionIdea | undefined> {
+  const cs = await deps.store.getChangeSet(setId).catch(() => null);
+  if (!cs || cs.venue_id !== deps.venueId || cs.status !== "proposed" || cs.source !== "idea") return undefined;
+  const row = cs.changes.find((c) => c.op === "social_post")?.after as Record<string, unknown> | null | undefined;
+  if (!row || typeof row.media_id !== "string") return undefined;
+  return { mediaId: row.media_id, targets: Array.isArray(row.targets) ? row.targets.map(String) : [], caption: String(row.caption ?? ""), applyAt: cs.apply_at ?? null };
 }
 
 /** Every proposal still waiting in this chat (earlier ones first, then this turn's in the order they were made), for the memory line. */

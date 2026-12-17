@@ -35,6 +35,8 @@ export function venue(over: Partial<Venue> = {}): Venue {
     comment_limit: 300,
     last_comment_digest_at: null,
     ai_label: false,
+    post_ideas: true,
+    last_post_ideas_at: null,
     tz: TZ,
     default_lang: "bg",
     theme: { accent: "#2f6b4f" },

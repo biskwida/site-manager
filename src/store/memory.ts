@@ -75,6 +75,8 @@ export class InMemoryStore implements Store {
       comment_limit: v.comment_limit === undefined ? COMMENT_LIMIT_DEFAULT : v.comment_limit,
       last_comment_digest_at: null,
       ai_label: v.ai_label ?? false,
+      post_ideas: v.post_ideas ?? true,
+      last_post_ideas_at: null,
       tz: v.tz ?? "Europe/Sofia",
       default_lang: v.default_lang ?? "bg",
       theme: clone(v.theme ?? { accent: "#2f6b4f" }),

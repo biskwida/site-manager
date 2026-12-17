@@ -30,6 +30,8 @@ import { resolveSecretKey } from "../destinations/secrets";
 import { withDestinationSync } from "../destinations/store-hook";
 import type { SyncDeps } from "../destinations/sync";
 import { draftReply, type DraftFn } from "../social/comments-draft";
+import { writeIdeas, type IdeasFn } from "../social/post-ideas/ideas";
+import type { CardProps } from "../visual/card";
 import { makeLiveComments } from "../social/comments-poll";
 import { connectWordPress, wordPressClientFor } from "../destinations/connect";
 import { instagramAccess } from "../agent/boost-tools";
@@ -66,6 +68,8 @@ export interface ServerDeps {
   sync: SyncDeps | null;
   /** Comment reply drafting for the tick; null when integrations are off. */
   comments: { draft: DraftFn } | null;
+  /** Weekly post ideas for the tick; null without an API key or integrations. */
+  postIdeas: { ideas: IdeasFn; render: (p: CardProps) => Promise<Uint8Array> } | null;
   /** The free trial's end and reminders for the tick; null while BILLING_ENABLED is off. */
   billing: TrialBilling | null;
   /** Daily backups (src/backup/run.ts): the separate bucket (BACKUP_S3_*; in memory offline); null = backups are off. */
@@ -142,6 +146,11 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const classifyLang = anthropic ? makeLangClassifier(anthropic, config.langClassifyModel) : null;
   // Without an API key draftReply answers with the neutral fallback line, so the owner still gets a proposal to edit.
   const comments = sync ? { draft: (ctx: Parameters<DraftFn>[0]) => draftReply(anthropic, { model: config.commentDraftModel, classify: classifyLang }, ctx) } : null;
+  // Weekly post ideas need the model (no fallback text: a week without a usable answer is skipped) and the social integrations.
+  // The renderer (next/og, fonts) is loaded only when the tick draws a card.
+  const postIdeas = sync && anthropic
+    ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p) }
+    : null;
   const transcribe =
     o.transcribe !== undefined ? o.transcribe : config.sttApiKey ? makeTranscriber({ apiKey: config.sttApiKey, baseUrl: config.sttBaseUrl, model: config.sttModel }) : null;
   // The fake deployer is for offline mode only: in production it would hand owners https://<slug>.example.test.
@@ -218,7 +227,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const outbound: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
   const blobs = config.backupS3 ? new S3BlobStore(config.backupS3) : isMemory ? new MemoryBlobStore() : null;
   const backups: BackupDeps | null = blobs ? { store: store2, blobs, keep: config.backupKeep, hour: config.backupHour } : null;
-  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, billing, backups, fetch: outbound };
+  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, postIdeas, billing, backups, fetch: outbound };
 }
 
 // On globalThis, not a module variable: `next dev` (HMR, separate route bundles) then shares one in-memory store between pages and API routes.

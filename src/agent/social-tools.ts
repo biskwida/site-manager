@@ -39,6 +39,10 @@ export const SocialPostSchema = z.object({
   targets: z.array(z.enum(SOCIAL_TARGETS as [SocialTarget, ...SocialTarget[]])).min(1).max(4).describe('Where to publish: facebook_post, facebook_story, instagram_post, instagram_story. "само стори", "като стори", "story only" or a story asked for without a post → only *_story; "само пост", "в профила", "във фийда", "post only" → only *_post; "и стори, и пост", "both" → both. A named network ("в инстаграм", "във фейсбук") → only that network. When the owner names neither story nor post: the feed post, on every connected network unless one is named. "прати стори само в инстаграм" → ["instagram_story"].'),
 });
 
+export const SetPostIdeasSchema = z.object({
+  on: z.boolean().describe('false for "спри идеите", "без идеи за публикации", "stop post ideas"; true to turn them back on'),
+});
+
 /**
  * Which networks the venue has connected (an errored connection still counts: its next push tells the owner). Facebook and
  * Instagram are for posting and comments; Google only for reviews (the comment tools), never for social_post.
@@ -138,5 +142,16 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         return { change_set_id: cs.id, status: "proposed", preview: k.mine(p), next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
       }),
   });
-  return [post];
+  const ideas = betaZodTool({
+    name: "set_post_ideas",
+    description: "Turn the weekly post ideas on or off: every Monday morning Claudia sends 2–3 ready posts that are not about selling (holidays and name days, tips, light or funny posts, questions), each with ✅ / ✏️ / ❌. Takes effect at once; nothing is proposed.",
+    inputSchema: SetPostIdeasSchema,
+    run: (input) =>
+      k.attempt(async () => {
+        if (d.member.role !== "owner") throw new Error("Only the owner decides about the weekly post ideas; tell the owner to send this.");
+        await d.store.updateVenue(d.venueId, { post_ideas: input.on });
+        return { post_ideas: input.on ? "on" : "off", next: input.on ? "Tell the owner in one short sentence that post ideas come every Monday morning." : "Tell the owner in one short sentence that there will be no more post ideas, and that they can turn them back on any time." };
+      }),
+  });
+  return [post, ideas];
 }

@@ -12,7 +12,8 @@ import { limitReachedLine, usageLine } from "./bot/limit";
 import { channelOf, isMetaChannel } from "./channels/ref";
 import { formatDateTime } from "./time";
 import { COMMENT_POST_WINDOW_MS, pollVenueComments, purgeOldComments } from "./social/comments-poll";
-import { COMMENT_PROPOSAL_TTL_MS, COMMENT_SET_MAX_ROWS, commentsOfSet, proposalTargets, proposalTtlHours, proposeForComments } from "./social/comments-propose";
+import { runPostIdeas, type PostIdeasDeps } from "./social/post-ideas/run";
+import { COMMENT_SET_MAX_ROWS, commentsOfSet, proposalTargets, proposalTtlHours, proposalTtlMs, proposeForComments } from "./social/comments-propose";
 import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
 import { planIncludes } from "./billing/entitlements";
@@ -37,6 +38,8 @@ export interface TickDeps {
   billing?: TrialBilling | null;
   /** Daily backups (BACKUP_S3_* set); null/undefined = no backups are taken. */
   backups?: BackupDeps | null;
+  /** Weekly post ideas (src/social/post-ideas): the model call and the card renderer; null/undefined = no ideas are sent. */
+  postIdeas?: Pick<PostIdeasDeps, "ideas" | "render"> | null;
   /** The app's public base URL (PUBLIC_BASE_URL), for the dashboard link of the Google notices; absent = those notices are not sent. */
   baseUrl?: string;
 }
@@ -70,6 +73,8 @@ export interface TickReport {
   backed_up?: string[];
   /** Venue ids whose backup failed this tick (retried at the next tick). */
   backup_failed?: string[];
+  /** Venue ids that got their weekly post ideas this tick (global tick only). */
+  post_ideas?: string[];
 }
 
 const HOUR = 3_600_000;
@@ -89,11 +94,11 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   const now = d.now.toISOString();
   const report: TickReport = { applied: [], auto: [], reminded: [], expired: [], deployed: [], deployFailed: [], cleaned: [], limited: [] };
 
-  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets 24 h, and
+  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets and post ideas 24 h, and
   //    every owner who got a comment set's buttons is told; its comments become expired.
   const cutoff = new Date(d.now.getTime() - PROPOSAL_TTL_MS).toISOString();
   for (const cs of await d.store.listProposedBefore(cutoff, d.venueId)) {
-    if (cs.source === "comment" && Date.parse(cs.created_at) > d.now.getTime() - COMMENT_PROPOSAL_TTL_MS) continue;
+    if (Date.parse(cs.created_at) > d.now.getTime() - proposalTtlMs(cs.source)) continue;
     // Conditional: a tap that confirmed the set between the list and this write wins.
     if ((await d.store.expireChangeSet(cs.id, now)) !== "expired") continue;
     report.expired.push(cs.id);
@@ -297,6 +302,16 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
       if (r.failed.length) report.backup_failed = r.failed;
     } catch (e) {
       console.error("[tick] backups failed:", e instanceof Error ? e.message : "error");
+    }
+  }
+  // 12. Weekly post ideas (2026-12-17, src/social/post-ideas/run.ts): global tick only, Monday morning in each venue's zone,
+  //     a few venues per tick. Each idea is a proposal; nothing is posted before the owner's ✅.
+  if (!d.venueId && d.postIdeas && d.messenger) {
+    try {
+      const r = await runPostIdeas({ store: d.store, messenger: d.messenger, now: d.now, ideas: d.postIdeas.ideas, render: d.postIdeas.render, billing: d.billing?.config ?? null, log: d.sync?.log });
+      if (r.sent.length) report.post_ideas = r.sent;
+    } catch (e) {
+      console.error("[tick] post ideas failed:", e instanceof Error ? e.name : "error");
     }
   }
   return report;

@@ -140,6 +140,10 @@ export interface Venue extends VenueBilling {
   last_comment_digest_at: string | null;
   /** Restyled pictures are labelled as AI-made: a note in the caption and Instagram's is_ai_generated. Server-only; null in the DB = off. */
   ai_label: boolean;
+  /** Weekly post ideas (src/social/post-ideas): false = the owner turned them off. Server-only; null in the DB = on. */
+  post_ideas: boolean;
+  /** ISO of the last weekly post ideas (one per local week). Server-only. */
+  last_post_ideas_at: string | null;
   tz: string;
   default_lang: Lang;
   theme: Theme;
@@ -327,7 +331,8 @@ export interface Change {
 }
 
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore";
+/** "idea": a weekly post idea Claudia proposed on her own (src/social/post-ideas). */
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {

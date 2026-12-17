@@ -195,9 +195,11 @@ export function makeTools(deps: AgentDeps) {
 
   /** Proposals from earlier messages block new ones: the one the owner pressed ✏️ on is replaced, any other refuses. This message's own proposals never block. */
   const ensureNoPending = async () => {
-    // Comment proposals (source "comment") never block a menu change and are never blocked by one.
-    const earlier = (await d.store.listChangeSets(d.venueId, { status: ["proposed"], limit: 50 })).filter((cs) => cs.chat_ref === d.chatRef && cs.source !== "comment" && !turnSets.has(cs.id));
-    const corrected = d.correctionFor ? earlier.find((cs) => cs.id === d.correctionFor) : undefined;
+    // Comment proposals (source "comment") and weekly post ideas (source "idea") never block a menu change and are never blocked by one.
+    const waiting = (await d.store.listChangeSets(d.venueId, { status: ["proposed"], limit: 50 })).filter((cs) => cs.chat_ref === d.chatRef && cs.source !== "comment" && !turnSets.has(cs.id));
+    const earlier = waiting.filter((cs) => cs.source !== "idea");
+    // ✏️ on a post idea: the corrected post replaces the idea, like any other corrected proposal.
+    const corrected = d.correctionFor ? waiting.find((cs) => cs.id === d.correctionFor) : undefined;
     const pending = earlier.find((cs) => cs !== corrected);
     if (!pending) {
       if (corrected) await cancelPending(corrected, tr(lang, "✏️ Заменено с ново предложение.", "✏️ Replaced by a new proposal."));
