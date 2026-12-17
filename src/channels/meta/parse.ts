@@ -2,6 +2,7 @@
 // Meta webhook JSON (object = page | instagram | whatsapp_business_account) → InboundMessage[]. Never throws; unknown shapes are skipped with a one-line log of their keys.
 import type { InboundMessage } from "../../bot/inbound";
 import { makeRef, maskRef, type Channel } from "../ref";
+import { MAX_VIDEO_BYTES } from "../../bot/media";
 import type { MediaFetch } from "./graph";
 
 type J = Record<string, unknown>;
@@ -55,6 +56,8 @@ function pageEvent(channel: Channel, ev: J | null, fetchUrl: MediaFetch): Inboun
     const media = (a: J) => { const url = str(obj(a.payload)?.url); return url ? { download: () => fetchUrl(url) } : null; };
     const image = att.find((a) => a.type === "image");
     if (image) { const m = media(image); return m ? { chatRef, kind: "photo", text, media: m, messageRef: eventId, eventId } : null; }
+    const video = att.find((a) => a.type === "video");
+    if (video) { const url = str(obj(video.payload)?.url); const m = url ? { download: () => fetchUrl(url, MAX_VIDEO_BYTES) } : null; return m ? { chatRef, kind: "video", text, media: m, messageRef: eventId, eventId } : null; }
     const audio = att.find((a) => a.type === "audio");
     if (audio) { const m = media(audio); return m ? { chatRef, kind: "voice", media: m, messageRef: eventId, eventId } : null; }
     if (att.length) { console.log(`[meta] unsupported attachment ${String(att[0].type)} from ${maskRef(chatRef)}`); return null; }
@@ -86,6 +89,7 @@ function waMessage(m: J | null, waDownload: MediaFetch): InboundMessage | null {
   switch (m.type) {
     case "text": { const body = str(obj(m.text)?.body); return body ? { ...base, kind: "text", text: body } : null; }
     case "image": { const md = media("image"); return md ? { ...base, kind: "photo", text: str(obj(m.image)?.caption) ?? "", media: md } : null; }
+    case "video": { const vid = str(obj(m.video)?.id); const md = vid ? { download: () => waDownload(vid, MAX_VIDEO_BYTES) } : null; return md ? { ...base, kind: "video", text: str(obj(m.video)?.caption) ?? "", media: md } : null; }
     case "audio": { const md = media("audio"); return md ? { ...base, kind: "voice", media: md } : null; }
     case "interactive": { const bid = str(obj(obj(m.interactive)?.button_reply)?.id); return bid ? { ...base, kind: "button", text: bid } : null; }
     case "button": { const p = str(obj(m.button)?.payload); return p ? { ...base, kind: "button", text: p } : null; }

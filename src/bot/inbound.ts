@@ -1,7 +1,7 @@
 // src/bot/inbound.ts
 // Channel-agnostic owner messages. Telegram (bot.ts) and the Meta webhook (server/meta.ts) both translate into InboundMessage and call handleInbound.
 import { followsAgentReply, holdPhoto } from "../agent/memory";
-import { PHOTO_NO_CAPTION } from "../agent/prompt";
+import { PHOTO_NO_CAPTION, VIDEO_NO_CAPTION } from "../agent/prompt";
 import type { ImageInput } from "../agent/run";
 import { channelOf, isMetaChannel, maskRef, type Channel } from "../channels/ref";
 import { baseLang, countLatinWords, countWords, detectScriptLang, isLatinText, isMarkerlessCyrillic, keep } from "../domain/format";
@@ -10,7 +10,7 @@ import { handleDecision, parseCallback } from "./approvals";
 import type { BotDeps } from "./bot";
 import { copy } from "./copy";
 import { dashboardLink, publicUrl } from "./links";
-import { imageMediaType, MAX_IMAGE_BYTES } from "./media";
+import { imageMediaType, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, videoMediaType } from "./media";
 import { memberViews, openInviteViews } from "./members";
 import { audioContentType } from "./voice";
 
@@ -19,7 +19,7 @@ export interface InboundMedia {
 }
 export interface InboundMessage {
   chatRef: string;
-  kind: "text" | "voice" | "photo" | "button";
+  kind: "text" | "voice" | "photo" | "video" | "button";
   /** Body, caption, or button data ("cs:apply:<id>"). */
   text?: string;
   /** Telegram's language_code as a conversation language ("pt-BR" → "pt", bot.ts); absent on Meta. */
@@ -191,6 +191,10 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   }
   if (m.kind === "photo") {
     await handlePhoto(d, member, m);
+    return;
+  }
+  if (m.kind === "video") {
+    await handleVideo(d, member, m);
     return;
   }
   if (m.kind === "voice") await handleVoice(d, member, m);
@@ -374,6 +378,38 @@ async function handlePhoto(d: BotDeps, stored: Member, m: InboundMessage) {
     }
   }
   d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: caption || PHOTO_NO_CAPTION, source: "photo", image, mediaId: media.id, replyTo: m.messageRef });
+  await d.messenger.typing(member.chat_ref, m.messageRef);
+}
+
+/**
+ * A video (2026-12-17): stored as venue media (MP4 or MOV, at most MAX_VIDEO_BYTES) and handed to the agent by its media_id, for a
+ * Reel or a video story through social_post. Claude cannot watch it, so the turn carries no image; a video without a caption
+ * still starts a turn ("(video, no caption)"), and the agent asks what to do with it.
+ */
+async function handleVideo(d: BotDeps, stored: Member, m: InboundMessage) {
+  const caption = (m.text ?? "").trim();
+  const member = await followWords(d, stored, caption, m);
+  const c = copy(baseLang(member.lang));
+  let bytes: Uint8Array;
+  let type: "video/mp4" | "video/quicktime" | null;
+  try {
+    if (!m.media) throw new Error("no media");
+    const dl = await m.media.download();
+    if (dl.bytes.byteLength > MAX_VIDEO_BYTES) throw new Error(`file too large (${dl.bytes.byteLength} bytes)`);
+    bytes = dl.bytes;
+    type = videoMediaType(dl.contentType, dl.name ?? "");
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[bot] video download failed: ${msg}`);
+    await d.messenger.send(member.chat_ref, /too large/.test(msg) ? c.videoTooBig : c.videoFailed);
+    return;
+  }
+  if (!type) {
+    await d.messenger.send(member.chat_ref, c.videoUnsupported);
+    return;
+  }
+  const media = await d.store.saveMedia(member.venue_id, bytes, type);
+  d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: caption || VIDEO_NO_CAPTION, source: "video", mediaId: media.id, replyTo: m.messageRef });
   await d.messenger.typing(member.chat_ref, m.messageRef);
 }
 

@@ -261,7 +261,7 @@ create index if not exists change_sets_applied_idx on public.change_sets (venue_
 -- Comment replies (2026-10-15): proposals made by the comment poller / reply_to_comments. Re-created so an existing database learns the new source.
 alter table public.change_sets drop constraint if exists change_sets_source_check;
 alter table public.change_sets add constraint change_sets_source_check
-  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'idea'));
+  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'idea', 'video'));
 -- One proposal message per owner chat for comment sets: { "<chat_ref>": "<message_ref>" }.
 alter table public.change_sets add column if not exists proposal_refs jsonb;
 

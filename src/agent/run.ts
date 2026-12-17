@@ -18,7 +18,7 @@ export interface ImageInput {
 }
 export interface TurnInput {
   text: string;
-  source: Extract<ChangeSource, "text" | "voice" | "photo">;
+  source: Extract<ChangeSource, "text" | "voice" | "photo" | "video">;
   image?: ImageInput;
   mediaId?: string;
   /** The owner's inbound message id (WhatsApp ties its typing indicator to it). */
@@ -67,7 +67,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
     const run = t.run as (...args: unknown[]) => ReturnType<typeof t.run>;
     return { ...t, run: ((...args: unknown[]) => { progress.step(t.name); return run(...args); }) as typeof t.run };
   });
-  const tag = input.source === "voice" ? "[voice] " : input.source === "photo" ? `[photo media_id: ${input.mediaId ?? "?"}] ` : "";
+  const tag = input.source === "voice" ? "[voice] " : input.source === "photo" ? `[photo media_id: ${input.mediaId ?? "?"}] ` : input.source === "video" ? `[video media_id: ${input.mediaId ?? "?"}] ` : "";
   const about = held.length ? `[about the photos above: media_id ${held.join(", ")}] ` : "";
   const ownerLine = `${tag}${about}${input.text}`.trim();
 

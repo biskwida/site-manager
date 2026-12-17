@@ -90,9 +90,9 @@ begin
   end loop;
 end $$;
 
--- 4. Storage: public bucket for venue images (uploads happen with the service-role key).
+-- 4. Storage: public bucket for venue images and the owners' videos for Reels and stories (uploads happen with the service-role key).
 insert into storage.buckets (id, name, public, allowed_mime_types, file_size_limit)
-values ('media', 'media', true, array['image/jpeg', 'image/png', 'image/webp', 'image/gif'], 5242880)
+values ('media', 'media', true, array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime'], 52428800)
 on conflict (id) do update set public = true, allowed_mime_types = excluded.allowed_mime_types, file_size_limit = excluded.file_size_limit;
 
 notify pgrst, 'reload schema';

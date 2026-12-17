@@ -183,7 +183,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     startRun: (r) => o.defer(() => handleRun(r)),
     transcribe,
     classifyLang,
-    download: (filePath) => downloadTelegramFile(config.telegramToken, filePath),
+    download: (filePath, maxBytes) => downloadTelegramFile(config.telegramToken, filePath, fetch, maxBytes),
     connect: sync ? (venueId, siteUrl, code) => connectWordPress({ store: s, secretKey: destinationSecretKey, allowLocal: isMemory }, venueId, siteUrl, code) : undefined,
     // Without a deployer the hosted /<slug> is the site: nothing to publish, so no hook (and no "publishing" line).
     onOwnerJoined: deployer ? startDeploy : undefined,
@@ -198,8 +198,8 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const router = new ChannelRouter({ store: store2, now: () => new Date(), adapters });
   const messenger = withTranslation(router, { store: store2, translate: anthropic ? makeTranslator(anthropic, config.translateModel, store2) : null });
   botDeps.messenger = messenger;
-  const waDownload: MediaFetch = (mediaId) => downloadWhatsAppMedia(config.whatsappToken ?? "", mediaId);
-  const fetchUrl: MediaFetch = (url) => downloadUrl(url);
+  const waDownload: MediaFetch = (mediaId, maxBytes) => downloadWhatsAppMedia(config.whatsappToken ?? "", mediaId, fetch, maxBytes);
+  const fetchUrl: MediaFetch = (url, maxBytes) => downloadUrl(url, fetch, {}, maxBytes);
 
   // The picture service runs as its own function (/api/visual) on this same deployment, reached with the tick secret.
   const visual = config.tickSecret ? httpVisualClient({ baseUrl: config.publicBaseUrl, secret: config.tickSecret, fetch: o.fetch, restyle: config.geminiApiKey !== null }) : null;

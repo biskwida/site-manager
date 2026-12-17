@@ -252,7 +252,7 @@ export function newInviteCode(): string {
 }
 
 export function extensionFor(contentType: string): string {
-  return { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[contentType] ?? "bin";
+  return { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "video/mp4": "mp4", "video/quicktime": "mov" }[contentType] ?? "bin";
 }
 
 // --- Destinations (integrations track, appended 2026-10-10) ---

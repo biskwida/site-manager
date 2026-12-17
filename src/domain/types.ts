@@ -331,8 +331,8 @@ export interface Change {
 }
 
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
-/** "idea": a weekly post idea Claudia proposed on her own (src/social/post-ideas). */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea";
+/** "video": a turn started by a video the owner sent. "idea": a weekly post idea Claudia proposed on her own (src/social/post-ideas). */
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea" | "video";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {
@@ -424,6 +424,8 @@ export interface SocialPostRow {
   story_image_url?: string;
   /** True only for a restyled picture (storage path under `/restyle/`) of a venue with `ai_label` on: Instagram then gets `is_ai_generated: true`, and the caption already carries the "made with AI" suffix. Absent otherwise. */
   ai_generated?: boolean;
+  /** A video the owner sent (2026-12-17): `image_url` is the video's address; Instagram gets a Reel (post) or a video story, Facebook a video post. Absent for photos. */
+  video?: boolean;
 }
 /** Entities that live outside our database (the owner's WordPress site, Facebook, Instagram): applied as no-ops, written by destination pushes. */
 export function isExternalEntity(e: string): e is WpEntity | SocialEntity {
