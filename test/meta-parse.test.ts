@@ -41,6 +41,7 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
       ["fb:500", "button", "cs:apply:abc", "", "m5"],
       ["fb:501", "text", "", "ABCD2345", "m6"],
       ["fb:502", "text", "", "WXYZ6789", "502:7"],
+      ["fb:500", "video", "", "", "m10"],
     ]);
     expect(await out[1].media!.download()).toMatchObject({ contentType: "url:https://cdn/x.jpg" });
   });

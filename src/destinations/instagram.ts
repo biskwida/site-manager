@@ -37,7 +37,7 @@ async function containerStatus(ig: GraphClient, container: string): Promise<{ co
 }
 
 function containerFailed(s: { code: string; text: string }): MetaApiError {
-  return new MetaApiError(400, "sm_ig_container", `Instagram could not process the photo (${s.code}${s.text ? `: ${s.text}` : ""}).`, { retry: false });
+  return new MetaApiError(400, "sm_ig_container", `Instagram could not process the photo or video (${s.code}${s.text ? `: ${s.text}` : ""}).`, { retry: false });
 }
 
 /** Polls until FINISHED (or PUBLISHED, when an earlier attempt's publish went through). */
@@ -48,7 +48,7 @@ async function waitReady(ig: GraphClient, container: string, sleep: (ms: number)
     if (s.code === "ERROR" || s.code === "EXPIRED") throw containerFailed(s);
     await sleep(IG_POLL_MS);
   }
-  throw new MetaApiError(0, "sm_ig_processing", "Instagram is still processing the photo.", { retry: true });
+  throw new MetaApiError(0, "sm_ig_processing", "Instagram is still processing the photo or video.", { retry: true });
 }
 
 async function permalink(ig: GraphClient, id: string): Promise<string | null> {
@@ -144,7 +144,12 @@ export const instagramAdapter: DestinationAdapter = {
             // The file the owner saw in the proposal (publishedUrl, shared with the preview): the feed post its padded copy, the story Claudia's 9:16 copy.
             const imageUrl = publishedUrl(row, target);
             const ai = row.ai_generated ? { is_ai_generated: true } : {}; // the venue's AI label is on and this is a restyled picture
-            const body = target === "instagram_post" ? { image_url: imageUrl, ...(row.caption ? { caption: row.caption } : {}), ...ai } : { image_url: imageUrl, media_type: "STORIES", ...ai };
+            // A video (2026-12-17): a Reel shown in the feed too, or a video story. Processing takes longer than a photo's: when the
+            // polls below run out, the sync retries later and asks this same container again (checkpointed), so nothing posts twice.
+            const caption = row.caption ? { caption: row.caption } : {};
+            const body = row.video
+              ? (target === "instagram_post" ? { media_type: "REELS", video_url: imageUrl, share_to_feed: true, ...caption } : { media_type: "STORIES", video_url: imageUrl })
+              : (target === "instagram_post" ? { image_url: imageUrl, ...caption, ...ai } : { image_url: imageUrl, media_type: "STORIES", ...ai });
             container = String((await ig.post<{ id: string }>(`/${igId}/media`, body)).id);
             entries.set(key, { target, media_id: c.entity_id, state: "attempted", id: null, permalink: null, container, attempted_at: ctx.now.toISOString() });
             await ctx.checkpoint?.(current());

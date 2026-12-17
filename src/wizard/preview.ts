@@ -28,6 +28,8 @@ export function buildPreviewState(d: WizardDraft, media: Media[], now: Date): Si
     comment_limit: 300,
     last_comment_digest_at: null,
     ai_label: false,
+    post_ideas: true,
+    last_post_ideas_at: null,
     tz: "Europe/Sofia",
     default_lang: d.default_lang,
     theme: { accent: d.theme.accent },

@@ -39,6 +39,10 @@ export const SocialPostSchema = z.object({
   targets: z.array(z.enum(SOCIAL_TARGETS as [SocialTarget, ...SocialTarget[]])).min(1).max(4).describe('Where to publish: facebook_post, facebook_story, instagram_post, instagram_story. "само стори", "като стори", "story only" or a story asked for without a post → only *_story; "само пост", "в профила", "във фийда", "post only" → only *_post; "и стори, и пост", "both" → both. A named network ("в инстаграм", "във фейсбук") → only that network. When the owner names neither story nor post: the feed post, on every connected network unless one is named. "прати стори само в инстаграм" → ["instagram_story"].'),
 });
 
+export const SetPostIdeasSchema = z.object({
+  on: z.boolean().describe('false for "спри идеите", "без идеи за публикации", "stop post ideas"; true to turn them back on'),
+});
+
 /**
  * Which networks the venue has connected (an errored connection still counts: its next push tells the owner). Facebook and
  * Instagram are for posting and comments; Google only for reviews (the comment tools), never for social_post.
@@ -51,6 +55,11 @@ export async function socialConnections(store: Store, venueId: string): Promise<
 /** The caption suffix for a restyled picture when the venue turned the AI label on. */
 const AI_LABEL = { bg: " · създадено с AI", en: " · made with AI" } as const;
 
+/** A video the owner sent (MP4 or MOV, src/bot/inbound.ts), by its stored file name or URL. */
+export function isVideo(m: { storage_path: string; public_url: string }): boolean {
+  return /\.(mp4|mov)$/i.test(m.storage_path) || /\.(mp4|mov)(\?|$)/i.test(m.public_url);
+}
+
 /** A JPEG by its stored file name or URL (Telegram photos are JPEG; Instagram accepts nothing else). */
 function isJpeg(m: { storage_path: string; public_url: string }): boolean {
   return /\.jpe?g$/i.test(m.storage_path) || /\.jpe?g(\?|$)/i.test(m.public_url);
@@ -62,7 +71,7 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
 
   const post = betaZodTool({
     name: "social_post",
-    description: "Propose publishing a photo the owner sent to the venue's own Facebook Page and/or Instagram account, as a feed post and/or a story, with the given caption. Published only after the owner taps ✅; undo deletes Facebook posts, Instagram posts must be deleted by hand.",
+    description: "Propose publishing a photo or video the owner sent to the venue's own Facebook Page and/or Instagram account, as a feed post and/or a story, with the given caption. A video becomes a Reel on Instagram (instagram_post), a video post on Facebook (facebook_post) or an Instagram video story (instagram_story); Facebook video stories are not supported. Published only after the owner taps ✅; undo deletes Facebook posts, Instagram posts must be deleted by hand.",
     inputSchema: SocialPostSchema,
     run: (input) =>
       k.attempt(async () => {
@@ -79,11 +88,13 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         if (!m || m.venue_id !== d.venueId) throw new Error(`media_id "${input.media_id}" not found for this venue; use the id of a photo you received.`);
         if (!/^https:\/\//.test(m.public_url)) throw new Error("This photo has no public https address, so Facebook and Instagram cannot fetch it (offline storage). Tell the owner posting works on the hosted site.");
         // The owner's "label my AI pictures" choice (off unless set): a restyled picture gets the suffix in the owner's language, in code, never by the agent.
-        const labelled = (await d.store.getVenue(d.venueId)).ai_label === true && m.storage_path.includes("/restyle/");
+        const video = isVideo(m);
+        if (video && targets.includes("facebook_story")) throw new Error("Facebook video stories are not supported yet: nothing was proposed. Offer the owner an Instagram story (instagram_story) or a Facebook video post (facebook_post) instead.");
+        const labelled = !video && (await d.store.getVenue(d.venueId)).ai_label === true && m.storage_path.includes("/restyle/");
         const typed = input.caption.trim();
         // A caption the agent already ended with the label (either language) is left as it is, so the label is never doubled.
         const caption = typed + (labelled && !Object.values(AI_LABEL).some((l) => typed.endsWith(l)) ? AI_LABEL[k.lang] : "");
-        if (targets.some((t) => t.startsWith("instagram_")) && !isJpeg(m)) throw new Error("Instagram accepts only JPEG photos and this one is not a JPEG. Ask the owner to send it as a regular photo (not as a file), or post it to Facebook only.");
+        if (!video && targets.some((t) => t.startsWith("instagram_")) && !isJpeg(m)) throw new Error("Instagram accepts only JPEG photos and this one is not a JPEG. Ask the owner to send it as a regular photo (not as a file), or post it to Facebook only.");
         if (targets.includes("instagram_post")) {
           if (Array.from(caption).length > IG_CAPTION_MAX) throw new Error(`The caption is longer than Instagram's 2,200 characters; shorten it.`);
           if ((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > IG_HASHTAGS_MAX) throw new Error("Instagram allows at most 30 hashtags in a caption; remove some.");
@@ -93,9 +104,10 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         await k.ensureWithinLimit();
         await k.ensureNoPending();
         const s = await k.site();
-        const row: SocialPostRow = { media_id: m.id, image_url: m.public_url, caption, targets, ...(labelled ? { ai_generated: true } : {}) };
+        const row: SocialPostRow = { media_id: m.id, image_url: m.public_url, caption, targets, ...(labelled ? { ai_generated: true } : {}), ...(video ? { video: true } : {}) };
         const stories = targets.some((t) => t.endsWith("_story"));
-        if (targets.includes("instagram_post") || stories) {
+        // A video is published as it is (Instagram checks its length and shape when it processes it): no padded or 9:16 copy.
+        if (!video && (targets.includes("instagram_post") || stories)) {
           // Read once: the Instagram feed shape and the story picture both come from these bytes.
           const bytes = await readPhoto(d.fetch ?? fetch, m.public_url);
           if (bytes === "too_large") throw new Error("This photo is larger than 8 MB, Instagram's limit; ask the owner to send it again as a regular photo (not as a file) or a smaller one.");
@@ -138,5 +150,16 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         return { change_set_id: cs.id, status: "proposed", preview: k.mine(p), next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
       }),
   });
-  return [post];
+  const ideas = betaZodTool({
+    name: "set_post_ideas",
+    description: "Turn the weekly post ideas on or off: every Monday morning Claudia sends 2–3 ready posts that are not about selling (holidays and name days, tips, light or funny posts, questions), each with ✅ / ✏️ / ❌. Takes effect at once; nothing is proposed.",
+    inputSchema: SetPostIdeasSchema,
+    run: (input) =>
+      k.attempt(async () => {
+        if (d.member.role !== "owner") throw new Error("Only the owner decides about the weekly post ideas; tell the owner to send this.");
+        await d.store.updateVenue(d.venueId, { post_ideas: input.on });
+        return { post_ideas: input.on ? "on" : "off", next: input.on ? "Tell the owner in one short sentence that post ideas come every Monday morning." : "Tell the owner in one short sentence that there will be no more post ideas, and that they can turn them back on any time." };
+      }),
+  });
+  return [post, ideas];
 }

@@ -68,7 +68,7 @@ export function fallbackReply(venue: Pick<Venue, "phone">, lang: Lang): string {
 }
 
 /** The first balanced {...} in `text` (braces inside JSON strings ignored), or null. */
-function firstObject(text: string): string | null {
+export function firstObject(text: string): string | null {
   const start = text.indexOf("{");
   if (start < 0) return null;
   let depth = 0;

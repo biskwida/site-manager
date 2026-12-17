@@ -32,6 +32,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/**": ["./templates/shell/**/*", "./src/templates/**/*", "./src/domain/**/*", "./src/time.ts", "./src/i18n/**/*"],
     // The picture service reads its fonts and the background-removal model from disk.
+    // The tick draws the weekly post ideas' cards (src/visual/card.tsx) with the same fonts.
+    "/api/tick": ["./src/visual/fonts/**/*"],
     "/api/visual": ["./src/visual/fonts/**/*", ...SMALL_MODEL_FILES, "./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/**/*"],
   },
   // Keep the model out of every other function, and keep only what the picture service needs: Linux x64 binaries and

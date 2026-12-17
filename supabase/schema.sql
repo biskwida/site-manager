@@ -103,6 +103,9 @@ alter table public.venues add constraint venues_comment_limit_check check (comme
 alter table public.venues add column if not exists last_comment_digest_at timestamptz;
 -- AI label (2026-10-24): label restyled pictures as AI-made (caption note + Instagram's is_ai_generated). Owner-only, never granted to anon; null = off.
 alter table public.venues add column if not exists ai_label boolean;
+-- Weekly post ideas (2026-12-17): false = off, null = on; one batch per local week. Owner-only, never granted to anon.
+alter table public.venues add column if not exists post_ideas boolean;
+alter table public.venues add column if not exists last_post_ideas_at timestamptz;
 alter table public.venues drop constraint if exists venues_template_check;
 alter table public.venues add constraint venues_template_check check (template in ('classic', 'nocturne', 'lumen', 'furna', 'mehana', 'kvartal'));
 alter table public.venues drop constraint if exists venues_business_type_check;
@@ -258,7 +261,7 @@ create index if not exists change_sets_applied_idx on public.change_sets (venue_
 -- Comment replies (2026-10-15): proposals made by the comment poller / reply_to_comments. Re-created so an existing database learns the new source.
 alter table public.change_sets drop constraint if exists change_sets_source_check;
 alter table public.change_sets add constraint change_sets_source_check
-  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore'));
+  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'idea', 'video'));
 -- One proposal message per owner chat for comment sets: { "<chat_ref>": "<message_ref>" }.
 alter table public.change_sets add column if not exists proposal_refs jsonb;
 

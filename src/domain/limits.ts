@@ -48,7 +48,7 @@ export const COMMENT_LIMIT_DEFAULT = 300;
  * ad plan), keeps its source and is exempt.
  */
 export function countsTowardLimit(source: ChangeSource, rows?: readonly Pick<Change, "op">[]): boolean {
-  if (source === "undo" || source === "auto" || source === "comment" || source === "restore") return false;
+  if (source === "undo" || source === "auto" || source === "comment" || source === "restore" || source === "idea") return false;
   if (!rows || rows.length === 0) return true;
   return !(rows.every((r) => r.op === "set_comment_mode") || rows.every((r) => r.op === "boost_plan"));
 }
