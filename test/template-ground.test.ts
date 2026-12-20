@@ -125,6 +125,7 @@ const SPECS: { id: TemplateId; page: string; pairs: [string, string][] }[] = [
     id: "furna", page: "--fu-bg",
     pairs: [["--fu-ink", "--fu-bg"], ["--fu-ink-2", "--fu-bg"], ["--fu-soft", "--fu-bg"], ["--fu-soft", "--fu-tile"], ["--fu-soft", "--fu-butter"], ["--fu-fine", "--fu-bg"], ["--fu-open", "--fu-bg"], ["--fu-later", "--fu-bg"], ["--fu-closed", "--fu-bg"], ["--fu-accent-text", "--fu-bg"], ["--fu-on-accent", "--fu-accent-text"], ["--fu-bg", "--fu-ink"]],
   },
+  { id: "crema", page: "--cr-bg", pairs: [["--cr-ink", "--cr-bg"], ["--cr-ink", "--cr-bg-2"], ["--cr-ink-soft", "--cr-bg"], ["--cr-ink-soft", "--cr-bg-2"], ["--cr-ink-mute", "--cr-bg"], ["--cr-ink-mute", "--cr-bg-2"], ["--cr-accent-text", "--cr-bg"], ["--cr-accent-text", "--cr-bg-2"], ["--cr-accent-text", "--cr-accent-soft"], ["--cr-bg", "--cr-ink"]] },
   {
     id: "mehana", page: "--me-paper",
     pairs: [["--me-ink", "--me-paper"], ["--me-ink", "--me-paper-2"], ["--me-ink-soft", "--me-paper"], ["--me-ink-soft", "--me-paper-2"], ["--me-red", "--me-paper"], ["--me-on-dark", "--me-dark"], ["--me-on-ochre", "#c9902f"]],

@@ -104,7 +104,7 @@ alter table public.venues add column if not exists last_comment_digest_at timest
 -- AI label (2026-10-24): label restyled pictures as AI-made (caption note + Instagram's is_ai_generated). Owner-only, never granted to anon; null = off.
 alter table public.venues add column if not exists ai_label boolean;
 alter table public.venues drop constraint if exists venues_template_check;
-alter table public.venues add constraint venues_template_check check (template in ('classic', 'nocturne', 'lumen', 'furna', 'mehana', 'kvartal'));
+alter table public.venues add constraint venues_template_check check (template in ('classic', 'nocturne', 'lumen', 'furna', 'mehana', 'kvartal', 'crema'));
 alter table public.venues drop constraint if exists venues_business_type_check;
 alter table public.venues add constraint venues_business_type_check check (business_type in ('cafe', 'bar', 'restaurant'));
 alter table public.venues drop constraint if exists venues_status_check;

@@ -34,9 +34,9 @@ export interface Holiday {
   note_en: string;
 }
 
-export type TemplateId = "classic" | "nocturne" | "lumen" | "furna" | "mehana" | "kvartal";
+export type TemplateId = "classic" | "nocturne" | "lumen" | "furna" | "mehana" | "kvartal" | "crema";
 // Newest designs first: this order drives the wizard chooser, the Look step and the dashboard template menu.
-export const TEMPLATE_IDS: readonly TemplateId[] = ["furna", "mehana", "kvartal", "classic", "nocturne", "lumen"];
+export const TEMPLATE_IDS: readonly TemplateId[] = ["crema", "furna", "mehana", "kvartal", "classic", "nocturne", "lumen"];
 export type BusinessType = "cafe" | "bar" | "restaurant";
 export const BUSINESS_TYPES: readonly BusinessType[] = ["cafe", "bar", "restaurant"];
 export type VenueStatus = "draft" | "live";

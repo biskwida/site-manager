@@ -37,6 +37,7 @@ export const TEMPLATE_ACCENT_DEFAULTS: Record<TemplateId, string> = {
   furna: "#b8432a",
   mehana: "#6e1f1b",
   kvartal: "#c23a1c",
+  crema: "#1e6e4b",
 };
 
 /**

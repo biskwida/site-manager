@@ -27,7 +27,7 @@ The same sequence runs offline, without a phone or keys: `npm run e2e`.
 
 ## Creating a site with the wizard
 
-Anyone can create a venue site at `/new` (linked from the landing). The owner picks one of six templates, each shown live with the demo café:
+Anyone can create a venue site at `/new` (linked from the landing). The owner picks one of seven templates, each shown live with the demo café:
 
 - `classic`: warm, editorial pages on cream paper (cafés, restaurants).
 - `nocturne`: dark and bold, for bars and evening venues.
@@ -35,6 +35,7 @@ Anyone can create a venue site at `/new` (linked from the landing). The owner pi
 - `furna`: warm and homely, with each tray from the oven by the hour, for bakeries and breakfast places.
 - `mehana`: wine red, an embroidery border and the menu course by course, for taverns and Bulgarian kitchens.
 - `kvartal`: Swiss grid, huge type and a numbered menu, for brunch by day and cocktails by night.
+- `crema`: cream paper, espresso ink, a floating glass bar and big photos, for specialty coffee and bakeries.
 
 The owner then fills seven steps with the chosen template rendering their data on the right: Basics (name, web address, main language, contact), Look (accent colour, logo, cover), Hours, Menu (type it, or upload photos or a PDF of the current menu and let Claude read it into a review list you accept row by row), Texts (both languages; "Write for me" drafts all of them from a few facts), Photos (gallery), Review. "Create my site" makes the venue live in our database and shows a one-use Telegram code with a QR (`https://t.me/<bot>?start=<code>`; with more apps enabled, one link per app, see [Channels](#channels-telegram-messenger-instagram-whatsapp)). Pressing Start in Telegram links the owner's chat as the owner and, when `VERCEL_TOKEN` is set, starts the deploy: a new Vercel project named after the slug, built from the thin template shell, polled until READY; the bot then messages "your site is live" with the URL and the done page shows it. The deploy finishes without anyone watching: after Start (and after a template switch) the server polls the deployment every 10 s for up to 4 minutes inside `after()`, and the 5-minute cron, the done page and the dashboard (both nudge `POST /api/tick?key=`) cover anything slower. A chat that is already linked (to the demo café, say) can redeem the new code: the bot answers "You now manage <name>." and the chat moves to the new venue. Coming back to `/new` in the same browser offers "Continue your draft"; the Look step switches templates without starting over (an accent still on the old template's default follows the new template's default; the dashboard's template switch does the same), and a failed publish has a "Try again" button on the dashboard. From that moment the Telegram agent manages the content; the deployed site reads `/api/site/<slug>` every 10 s (server) and 5 s (client), so a price change from Telegram is visible on it in seconds. Content never needs a new deployment; only a template switch redeploys.
 
@@ -92,7 +93,7 @@ Owner's phone ── Telegram ──► POST /api/telegram (Next route, webhook 
                          agent/     Anthropic tool runner, prompt, tools, memory
                          domain/    change ops apply/invert, preview, allergens, hours, pricing
                          bot/       commands, media, voice, approval buttons, bot copy
-                         templates/ classic, nocturne, lumen, furna, mehana, kvartal (shared with the deployed sites)
+                         templates/ classic, nocturne, lumen, furna, mehana, kvartal, crema (shared with the deployed sites)
                          wizard/    draft schema, menu extraction, text drafting
                          deploy/    Vercel deployer (+ fake), file manifest of the thin site shell
                          store/     Store interface: Supabase (prod) + memory (tests, offline mode)

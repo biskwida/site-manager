@@ -62,7 +62,7 @@ describe("src/templates import boundary", () => {
 });
 
 describe("template fonts", () => {
-  // The app routes import all six templates; preloading every face would make each page fetch ~30 font files up front.
+  // The app routes import every template; preloading every face would make each page fetch ~30 font files up front.
   it("every next/font/google call opts out of preloading and keeps display: swap", () => {
     const dirs = readdirSync(TEMPLATES).filter((d) => d !== "shared" && statSync(join(TEMPLATES, d)).isDirectory());
     expect(dirs.length).toBeGreaterThanOrEqual(6);
