@@ -2,6 +2,7 @@
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Messenger } from "../bot/messenger";
+import { publicUrl } from "../bot/links";
 import type { WordPressClient } from "../destinations/wordpress-client";
 import { isHoursChange } from "../destinations/google";
 import type { GoogleConfig } from "../destinations/google-api";
@@ -319,7 +320,7 @@ export function makeTools(deps: AgentDeps) {
           now_iso: now.toISOString(),
           owner_lang: d.member.lang, // the owner's own language ("de"), the one the agent writes in; `lang` is only the base of the fixed texts
           member_role: d.member.role,
-          public_url: `${d.baseUrl}/${s.venue.slug}`,
+          public_url: publicUrl(d.baseUrl, s.venue.slug),
           pending_proposal: pending ? { id: pending.id, summary: lang === "bg" ? pending.summary_bg : pending.summary_en, apply_at: pending.apply_at } : null,
           destinations: google
             ? [{ kind: "google" as const, title: gc.title ?? "", connected: google.status === "connected", ...(conflict ? { hours_conflict: true as const, google_hours: formatGooglePeriods(gc.google_hours!, "en") } : {}) }]

@@ -57,3 +57,17 @@ Before you start, run `npm run slugs:check` (it is also in section A). It lists 
 7. **Rollback.** Unset `LEGACY_HOSTS` and redeploy. Every host then behaves as before. If the domain itself moves back to the old project, also reset `PUBLIC_BASE_URL` and `APP_HOST` (to the old host, or unset `APP_HOST`) and point the Meta redirect URIs, the Supabase Site URL and Redirect URLs and the Stripe webhook URL back at the host that serves the app.
 
 The old host stays as an alias forever: old `/admin/<slug>?key=` links, chat invites and every `/api/*` path keep working there.
+
+## G. Venue sites on subdomains (`<slug>.getclaudia.app`)
+
+Off until `SITES_DOMAIN` is set. Do it after section D (the apex already serves the app).
+
+1. **Wildcard domain.** In the `site-manager` project's Domains, add `*.getclaudia.app`. It needs Vercel DNS (getclaudia.app already uses it). Explicit DNS records (`send`, `rsend`, `resend._domainkey`, the ImprovMX MX and SPF records) win over the wildcard, so mail is not affected. The wizard refuses the slugs `www`, `mail`, `send` and `rsend` for the same reason.
+2. **Switch on.** Set `SITES_DOMAIN=getclaudia.app` in the production env and redeploy. From then on:
+   - `proxy.ts` serves `https://<slug>.getclaudia.app/` from `/<slug>` and `/menu` from `/<slug>/menu` (a rewrite: the address bar keeps the subdomain). The templates' own `/<slug>/menu` links work there as they are.
+   - Owner pages never open on a venue subdomain (`/dashboard` there is a 404); they stay on `getclaudia.app`.
+   - Every link Claudia hands out (chat welcome, `/new` wizard hint and done page, dashboard "your site") uses the subdomain.
+   - Old links keep working: `getclaudia.app/<slug>` and `site-manager-lovat.vercel.app/<slug>` still serve the site, so printed QR codes stay valid.
+3. **Per-site Vercel projects.** With `VERCEL_TOKEN` set, a venue whose own Vercel deploy is ready still reports that deploy's address (custom domains live there). Leave `VERCEL_TOKEN` unset to make the subdomain the only address of new sites.
+4. **Verify.** `https://<an existing slug>.getclaudia.app/` shows that venue's site; `https://nope-nope.getclaudia.app/` is a 404; `https://getclaudia.app/` is still the landing page.
+5. **Rollback.** Unset `SITES_DOMAIN` and redeploy. Subdomains then show the landing page; every `/<slug>` link works as before.
