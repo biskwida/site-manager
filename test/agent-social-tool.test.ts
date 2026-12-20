@@ -146,24 +146,26 @@ describe("social_post", () => {
     expect(r.error).toMatch(/facebook_post, facebook_story/);
   });
 
-  it("enforces Instagram's caption limits (2,200 characters, 30 hashtags) only when an Instagram post is targeted", async () => {
+  it("enforces Instagram's caption limits (2,200 characters, 5 hashtags) only when an Instagram post is targeted", async () => {
     const { tools, photo, store } = await setup();
     const long = "а".repeat(2201);
     expect((await call(tools, "social_post", input(photo.id, { caption: long }))).error).toMatch(/2,200/);
-    const tags = Array.from({ length: 31 }, (_, i) => `#таг${i}`).join(" ");
-    expect((await call(tools, "social_post", input(photo.id, { caption: tags }))).error).toMatch(/30 hashtags/);
+    const five = await call(tools, "social_post", input(photo.id, { caption: Array.from({ length: 5 }, (_, i) => `#таг${i}`).join(" ") }));
+    expect(five.status).toBe("proposed");
+    await store.updateChangeSet(five.change_set_id as string, { status: "cancelled" });
+    const tags = Array.from({ length: 6 }, (_, i) => `#таг${i}`).join(" ");
+    expect((await call(tools, "social_post", input(photo.id, { caption: tags }))).error).toMatch(/at most 5 hashtags/);
     const r = await call(tools, "social_post", input(photo.id, { caption: tags, targets: ["facebook_post", "instagram_story"] }));
     expect(r.status).toBe("proposed");
     await store.updateChangeSet(r.change_set_id as string, { status: "cancelled" });
   });
 
-  describe("the AI label (off by default)", () => {
+  describe("the AI label (always on for restyled pictures)", () => {
     const row = async (store: { getChangeSet(id: string): Promise<{ changes: { after: unknown }[] }> }, r: Record<string, unknown>) => (await store.getChangeSet(r.change_set_id as string)).changes[0].after as SocialPostRow;
     const restyled = (t: Awaited<ReturnType<typeof setup>>) => t.store.saveMedia(t.venue.id, JPEG, "image/jpeg", { name: "restyle/src/1.jpg" });
 
-    it("label on + restyled picture: the caption ends with the label in the owner's language and the row says ai_generated", async () => {
+    it("a restyled picture: the caption ends with the label in the owner's language and the row says ai_generated", async () => {
       const t = await setup();
-      await t.store.updateVenue(t.venue.id, { ai_label: true });
       const m = await restyled(t);
       const r = await call(t.tools, "social_post", input(m.id, { caption: "Нова чаша  " }));
       expect(r.status).toBe("proposed");
@@ -174,7 +176,6 @@ describe("social_post", () => {
 
     it("a caption that already ends with the label (either language) is left as it is", async () => {
       const t = await setup();
-      await t.store.updateVenue(t.venue.id, { ai_label: true });
       const m = await restyled(t);
       for (const caption of ["Нова чаша · създадено с AI", "New cup · made with AI  "]) {
         const r = await call(t.tools, "social_post", input(m.id, { caption }));
@@ -187,7 +188,6 @@ describe("social_post", () => {
 
     it("the label follows the conversation language: English and any other non-Bulgarian language get ' · made with AI'", async () => {
       const t = await setup();
-      await t.store.updateVenue(t.venue.id, { ai_label: true });
       const m = await restyled(t);
       for (const lang of ["en", "de"]) {
         const tools = makeTools({ ...t.deps, member: { ...t.deps.member, lang } });
@@ -197,14 +197,18 @@ describe("social_post", () => {
       }
     });
 
-    it("label on + an ordinary photo, or label off + a restyled picture: the row is exactly what it was (no ai_generated key)", async () => {
+    it("the venue's old ai_label flag set to off does not remove the label from a restyled picture", async () => {
       const t = await setup();
+      await t.store.updateVenue(t.venue.id, { ai_label: false });
       const m = await restyled(t);
-      const off = await call(t.tools, "social_post", input(m.id));
-      const offRow = await row(t.store, off);
-      expect(offRow.caption).toBe("Днешното предложение: тиквена супа 🎃 #кафе");
-      expect(offRow).not.toHaveProperty("ai_generated");
-      await t.store.updateChangeSet(off.change_set_id as string, { status: "cancelled" });
+      const r = await call(t.tools, "social_post", input(m.id));
+      const after = await row(t.store, r);
+      expect(after.caption).toBe("Днешното предложение: тиквена супа 🎃 #кафе · създадено с AI");
+      expect(after.ai_generated).toBe(true);
+    });
+
+    it("an ordinary photo: the row is exactly what it was (no label, no ai_generated key)", async () => {
+      const t = await setup();
       await t.store.updateVenue(t.venue.id, { ai_label: true });
       const plain = await call(t.tools, "social_post", input(t.photo.id));
       const plainRow = await row(t.store, plain);
@@ -212,14 +216,10 @@ describe("social_post", () => {
       expect(plainRow).not.toHaveProperty("ai_generated");
     });
 
-    it("Instagram's 2,200 limit counts the label: 2,195 characters pass without it and are refused with it", async () => {
+    it("Instagram's 2,200 limit counts the label: 2,195 characters pass on an ordinary photo and are refused on a restyled one", async () => {
       const t = await setup();
       const m = await restyled(t);
       const caption = "а".repeat(2195);
-      const ok = await call(t.tools, "social_post", input(m.id, { caption }));
-      expect(ok.status).toBe("proposed");
-      await t.store.updateChangeSet(ok.change_set_id as string, { status: "cancelled" });
-      await t.store.updateVenue(t.venue.id, { ai_label: true });
       expect((await call(t.tools, "social_post", input(m.id, { caption }))).error).toMatch(/2,200/);
       expect((await call(t.tools, "social_post", input(t.photo.id, { caption }))).status).toBe("proposed"); // an ordinary photo takes no label
     });

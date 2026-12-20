@@ -13,7 +13,8 @@ import { igFeedImage, storyImage } from "./social-image";
 import { proposalText, type ToolDeps, type ToolKit } from "./tools";
 
 export const IG_CAPTION_MAX = 2200;
-export const IG_HASHTAGS_MAX = 30;
+/** Instagram has allowed at most 5 hashtags per post since December 2025 (it was 30). */
+export const IG_HASHTAGS_MAX = 5;
 export const IG_MENTIONS_MAX = 20;
 /** Instagram's image size limit; the photo is read once at proposal time to check its shape and make the story picture. */
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -35,7 +36,7 @@ export const SocialPostSchema = z.object({
   summary_bg: z.string().min(1).describe("One line in Bulgarian, e.g. „Публикация: днешното предложение“"),
   summary_en: z.string().min(1).describe("The same line in English"),
   media_id: z.string().min(1).describe("The media_id of the photo the owner sent"),
-  caption: z.string().describe("The post text, exactly as it will appear (hashtags included). In the owner's current language (the Owner language line) unless the owner asks for another language or gives the text. Stories show no caption."),
+  caption: z.string().describe("The post text, exactly as it will appear (hashtags included, at most 5). In the owner's current language (the Owner language line) unless the owner asks for another language or gives the text. Stories show no caption."),
   targets: z.array(z.enum(SOCIAL_TARGETS as [SocialTarget, ...SocialTarget[]])).min(1).max(4).describe('Where to publish: facebook_post, facebook_story, instagram_post, instagram_story. "само стори", "като стори", "story only" or a story asked for without a post → only *_story; "само пост", "в профила", "във фийда", "post only" → only *_post; "и стори, и пост", "both" → both. A named network ("в инстаграм", "във фейсбук") → only that network. When the owner names neither story nor post: the feed post, on every connected network unless one is named. "прати стори само в инстаграм" → ["instagram_story"].'),
 });
 
@@ -48,7 +49,7 @@ export async function socialConnections(store: Store, venueId: string): Promise<
   return { facebook: kinds.has("facebook"), instagram: kinds.has("instagram"), google: kinds.has("google") };
 }
 
-/** The caption suffix for a restyled picture when the venue turned the AI label on. */
+/** The caption suffix every restyled (AI-made) picture carries, on every network. */
 const AI_LABEL = { bg: " · създадено с AI", en: " · made with AI" } as const;
 
 /** A JPEG by its stored file name or URL (Telegram photos are JPEG; Instagram accepts nothing else). */
@@ -78,15 +79,17 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         const m = await d.store.getMedia(input.media_id);
         if (!m || m.venue_id !== d.venueId) throw new Error(`media_id "${input.media_id}" not found for this venue; use the id of a photo you received.`);
         if (!/^https:\/\//.test(m.public_url)) throw new Error("This photo has no public https address, so Facebook and Instagram cannot fetch it (offline storage). Tell the owner posting works on the hosted site.");
-        // The owner's "label my AI pictures" choice (off unless set): a restyled picture gets the suffix in the owner's language, in code, never by the agent.
-        const labelled = (await d.store.getVenue(d.venueId)).ai_label === true && m.storage_path.includes("/restyle/");
+        // A restyled picture is AI-made, so it is always labelled: the suffix in the owner's language (in code, never by the agent) and
+        // Instagram's own AI label. Meta cuts reach for unlabelled realistic AI images (Dec 2026) and EU AI Act art. 50(4) requires the label.
+        // No setting turns this off; the venue's old ai_label flag is no longer read here.
+        const labelled = m.storage_path.includes("/restyle/");
         const typed = input.caption.trim();
         // A caption the agent already ended with the label (either language) is left as it is, so the label is never doubled.
         const caption = typed + (labelled && !Object.values(AI_LABEL).some((l) => typed.endsWith(l)) ? AI_LABEL[k.lang] : "");
         if (targets.some((t) => t.startsWith("instagram_")) && !isJpeg(m)) throw new Error("Instagram accepts only JPEG photos and this one is not a JPEG. Ask the owner to send it as a regular photo (not as a file), or post it to Facebook only.");
         if (targets.includes("instagram_post")) {
           if (Array.from(caption).length > IG_CAPTION_MAX) throw new Error(`The caption is longer than Instagram's 2,200 characters; shorten it.`);
-          if ((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > IG_HASHTAGS_MAX) throw new Error("Instagram allows at most 30 hashtags in a caption; remove some.");
+          if ((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > IG_HASHTAGS_MAX) throw new Error(`Instagram allows at most ${IG_HASHTAGS_MAX} hashtags in a caption; keep the ${IG_HASHTAGS_MAX} most relevant and remove the rest.`);
           if ((caption.match(/(^|[^\w@])@[A-Za-z0-9._]{1,30}/g) ?? []).length > IG_MENTIONS_MAX) throw new Error("Instagram allows at most 20 @-mentions in a caption; remove some.");
         }
         await k.ensureEntitled("social");
