@@ -29,6 +29,8 @@ import { LANG_STORAGE_KEY, langCookie, persistLang, resolveClientLang } from "@/
 import { DICTS } from "@/src/i18n/dicts";
 import { makeServerDeps, type ServerDeps } from "@/src/server/deps";
 
+/** The hero title as text (its second half is a plum <span>). */
+const H1 = { en: copy.en.hero.h1a + copy.en.hero.h1b, bg: copy.bg.hero.h1a + copy.bg.hero.h1b };
 const env0 = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
 const g = globalThis as { __siteManagerDeps?: Promise<ServerDeps> | null };
 beforeEach(() => {
@@ -52,15 +54,15 @@ const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) =>
 describe("/ renders the landing for everyone", () => {
   it("shows the hero in Bulgarian and in English, signed out, without redirecting", async () => {
     const bg = text(await page({ lang: "bg" }));
-    expect(bg).toContain(copy.bg.hero.h1);
-    expect(bg).not.toContain(copy.en.hero.h1);
+    expect(bg).toContain(H1.bg);
+    expect(bg).not.toContain(H1.en);
     const en = text(await page({ lang: "en" }));
-    expect(en).toContain(copy.en.hero.h1);
+    expect(en).toContain(H1.en);
   });
 
   it("does not redirect a signed-in visitor either", async () => {
     sessionUser.mockResolvedValue({ id: "u1", email: "o@example.com" });
-    await expect(page({ lang: "en" })).resolves.toContain(copy.en.hero.h1);
+    await expect(page({ lang: "en" })).resolves.toContain(H1.en);
   });
 
   it("shows the trial line next to the main call to action", async () => {
@@ -81,7 +83,8 @@ describe("/ renders the landing for everyone", () => {
   it("uses the landing's prices", async () => {
     const t = text(await page({ lang: "en" }));
     for (const p of ["19 €", "39 €", "49 €", "199 €"]) expect(t).toContain(p);
-    expect(t).toContain("Your business online");
+    expect(t).toContain("Run it all from one chat.");
+    expect(t).toContain("Claudia helps your business grow.");
   });
 
   it("has no Talk to us line without NEXT_PUBLIC_CONTACT_EMAIL, and shows the address as selectable text with it", async () => {
@@ -99,14 +102,14 @@ describe("/ renders the landing for everyone", () => {
 describe("landing language", () => {
   it("falls back to English for a browser that is neither Bulgarian nor English, and without any header", async () => {
     header.acceptLanguage = "de-DE,de;q=0.9,fr;q=0.5";
-    expect(text(await page())).toContain(copy.en.hero.h1);
+    expect(text(await page())).toContain(H1.en);
     header.acceptLanguage = null;
-    expect(text(await page())).toContain(copy.en.hero.h1);
+    expect(text(await page())).toContain(H1.en);
   });
   it("still follows a Bulgarian browser, and ?lang= beats the header", async () => {
     header.acceptLanguage = "bg-BG,bg;q=0.9,en;q=0.5";
-    expect(text(await page())).toContain(copy.bg.hero.h1);
-    expect(text(await page({ lang: "en" }))).toContain(copy.en.hero.h1);
+    expect(text(await page())).toContain(H1.bg);
+    expect(text(await page({ lang: "en" }))).toContain(H1.en);
   });
   it("announces the page language on its own wrapper before hydration", async () => {
     expect(await page({ lang: "en" })).toMatch(/<div lang="en"/);
@@ -149,8 +152,8 @@ describe("landing links", () => {
     expect(hrefs(await page({ lang: "bg" }))).toContain("/start?lang=bg");
     expect(hrefs(await page({ lang: "en" }))).toContain("/start?lang=en");
     expect(text(await page({ lang: "bg" }))).toContain(copy.bg.nav.start);
-    expect(copy.bg.nav.start).toBe("Започнете безплатно");
-    expect(copy.en.nav.start).toBe("Start free");
+    expect(copy.bg.nav.start).toBe("Пробвай Клаудия");
+    expect(copy.en.nav.start).toBe("Try Claudia");
   });
 
   it("sends every plan button to /start?plan=…", async () => {
@@ -206,10 +209,11 @@ describe("landing metadata", () => {
 });
 
 describe("landing logo", () => {
-  it("shows the Claudia logo in the nav as one labelled picture, linked to the top", () => {
+  it("shows the Claudia logo in the nav as one labelled picture, linked to the top, and the reversed logo on the closing panel", () => {
     const html = renderToStaticMarkup(<Landing initialLang="en" signedIn={false} contactEmail={null} requiresCard={false} />);
     expect(html).toMatch(/<a href="#top"[^>]*><svg[^>]*role="img"[^>]*aria-label="Claudia"/);
-    expect(html.match(/aria-label="Claudia"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Claudia"/g)).toHaveLength(2);
+    expect(html).toContain("cl-logo-reversed");
   });
 });
 
