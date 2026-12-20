@@ -199,7 +199,17 @@ describe("landing links", () => {
 describe("landing metadata", () => {
   it("sets the title and Open Graph data on this page", () => {
     expect(metadata.title).toBe("Claudia");
-    expect((metadata.openGraph?.images as { url: string }[])[0].url).toBe("/landing/poster.jpg");
+    // The link preview is the brand picture (logo and slogan, 1200 × 630), not a video frame.
+    expect((metadata.openGraph?.images as { url: string }[])[0]).toMatchObject({ url: "/landing/og.png", width: 1200, height: 630 });
+    expect(readFileSync("public/landing/og.png").subarray(1, 4).toString("latin1")).toBe("PNG");
+  });
+});
+
+describe("landing logo", () => {
+  it("shows the Claudia logo in the nav as one labelled picture, linked to the top", () => {
+    const html = renderToStaticMarkup(<Landing initialLang="en" signedIn={false} contactEmail={null} requiresCard={false} />);
+    expect(html).toMatch(/<a href="#top"[^>]*><svg[^>]*role="img"[^>]*aria-label="Claudia"/);
+    expect(html.match(/aria-label="Claudia"/g)).toHaveLength(1);
   });
 });
 

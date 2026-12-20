@@ -1,8 +1,10 @@
 /*
   getclaudia.app landing page (route group app/(landing)). Imported only by app/(landing)/layout.tsx.
 
-  Claudia: one warm accent (terracotta) on neutrals tinted toward the same hue. Shape rule: interactive elements are pills,
-  media and panels are 20px.
+  Claudia, H1 brand guide: Velvet Plum #684479 for the logo, primary buttons and brand panels, Orchid Mist #D9C5E2 for soft
+  panels, Warm Ivory #F7F2E9 for the page, Plum Charcoal #352C3A for text, border #E6DDE8. One typeface, Geologica.
+  The guide defines the light look only; the dark colours are derived from it (the same hues, Orchid Mist as the accent, plum
+  kept for brand panels). Shape rule: interactive elements are pills, media and panels are 20px.
 
   Scoping: the app's own pages (wizard, dashboard, venue sites) share globals.css with different tokens, so nothing here may
   touch :root, html or body. Every token is a custom property on the .lp wrapper (rendered by the layout), every utility token is
@@ -18,17 +20,21 @@
 .lp,
 html:has(.lp) {
   color-scheme: light dark;
-  --lp-bg: oklch(98.6% 0.005 60);
-  --lp-bg-2: oklch(96.2% 0.009 60);
-  --lp-ink: oklch(23% 0.022 50);
-  --lp-ink-2: oklch(44% 0.02 50);
-  --lp-ink-3: oklch(60% 0.016 50);
-  --lp-line: oklch(89% 0.012 60);
-  --lp-accent: oklch(62% 0.17 45);
-  --lp-accent-hover: oklch(57% 0.17 45);
-  --lp-accent-ink: oklch(99% 0.004 60);
-  --lp-accent-soft: oklch(94.5% 0.045 50);
-  --lp-shadow: oklch(35% 0.04 45);
+  --lp-bg: #f7f2e9;
+  --lp-bg-2: #ffffff;
+  --lp-ink: #352c3a;
+  --lp-ink-2: #5e5466;
+  --lp-ink-3: #6f6577;
+  --lp-line: #e6dde8;
+  --lp-accent: #684479;
+  --lp-accent-hover: #553665;
+  --lp-accent-active: #4b2d59;
+  --lp-accent-ink: #ffffff;
+  --lp-accent-soft: #d9c5e2;
+  --lp-panel: #684479;
+  --lp-panel-ink: #ffffff;
+  --lp-panel-ink-2: #e9ddf0;
+  --lp-shadow: #352c3a;
   --lp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 .lp {
@@ -39,17 +45,18 @@ html:has(.lp) {
 @media (prefers-color-scheme: dark) {
   .lp,
   html:has(.lp) {
-    --lp-bg: oklch(18% 0.012 50);
-    --lp-bg-2: oklch(22% 0.014 50);
-    --lp-ink: oklch(95% 0.006 60);
-    --lp-ink-2: oklch(76% 0.01 60);
-    --lp-ink-3: oklch(62% 0.012 60);
-    --lp-line: oklch(30% 0.014 50);
-    --lp-accent: oklch(72% 0.15 48);
-    --lp-accent-hover: oklch(77% 0.14 48);
-    --lp-accent-ink: oklch(18% 0.03 45);
-    --lp-accent-soft: oklch(28% 0.05 45);
-    --lp-shadow: oklch(5% 0.02 45);
+    --lp-bg: #1c1720;
+    --lp-bg-2: #262029;
+    --lp-ink: #f7f2e9;
+    --lp-ink-2: #c9bfd0;
+    --lp-ink-3: #a297ab;
+    --lp-line: #3a3140;
+    --lp-accent: #d9c5e2;
+    --lp-accent-hover: #e9ddf0;
+    --lp-accent-active: #c9b2d4;
+    --lp-accent-ink: #352c3a;
+    --lp-accent-soft: #3a2c44;
+    --lp-shadow: #0e0b10;
   }
 }
 
@@ -64,6 +71,9 @@ html:has(.lp) {
   --color-lp-accent-hover: var(--lp-accent-hover);
   --color-lp-accent-ink: var(--lp-accent-ink);
   --color-lp-accent-soft: var(--lp-accent-soft);
+  --color-lp-panel: var(--lp-panel);
+  --color-lp-panel-ink: var(--lp-panel-ink);
+  --color-lp-panel-ink-2: var(--lp-panel-ink-2);
 }
 
 /* The wrapper paints the page, over the app's body background and its faint body::before grain. */
@@ -98,11 +108,11 @@ body:has(.lp)::before {
   }
 }
 
+/* Titles: Geologica 600, the same family as the text (the guide uses one typeface). */
 .lp .lp-display {
-  font-family: var(--font-lp-display), var(--font-lp-body), system-ui, sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 0.98;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
 }
 
 /* Pressable: feedback on the press itself, exit faster than enter. */
@@ -133,17 +143,41 @@ body:has(.lp)::before {
 .lp .lp-btn-primary:hover {
   background: var(--lp-accent-hover);
 }
+.lp .lp-btn-primary:active {
+  background: var(--lp-accent-active);
+}
+/* The guide's border colour is too light to carry a button on its own, so the outline button uses the accent. */
 .lp .lp-btn-ghost {
-  color: var(--lp-ink);
-  border: 1.5px solid var(--lp-line);
+  color: var(--lp-accent);
+  border: 1.5px solid var(--lp-accent);
   background: transparent;
 }
 .lp .lp-btn-ghost:hover {
-  border-color: var(--lp-ink-3);
+  background: color-mix(in oklch, var(--lp-accent) 10%, transparent);
+}
+/* On a plum panel the colours swap: white button with plum text. */
+.lp .lp-btn-on-panel {
+  background: var(--lp-panel-ink);
+  color: var(--lp-panel);
+}
+.lp .lp-btn-on-panel:hover {
+  background: var(--lp-panel-ink-2);
 }
 .lp :where(.lp-btn, a, button):focus-visible {
   outline: 3px solid var(--lp-accent);
   outline-offset: 3px;
+}
+.lp .lp-on-panel :where(.lp-btn, a, button):focus-visible {
+  outline-color: var(--lp-panel-ink);
+}
+/* On the dark page the logo is the reversed outline version. */
+@media (prefers-color-scheme: dark) {
+  .lp .cl-logo .cl-logo-bubble {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 6;
+    stroke-linejoin: round;
+  }
 }
 
 .lp .lp-media-shadow {

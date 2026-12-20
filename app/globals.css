@@ -67,6 +67,13 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
   background-image: radial-gradient(1200px 600px at 85% -10%, color-mix(in oklab, var(--accent, #2f6b4f) 9%, transparent), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgb(183 121 31 / 0.06), transparent 60%); }
 :focus-visible { outline: 3px solid var(--accent, #2f6b4f); outline-offset: 3px; }
+/* The Claudia logo keeps its own colours whatever the page's tokens are: Velvet Plum bubble, white letters and tick.
+   `reversed` is the white outline version for plum and dark backgrounds. */
+.cl-logo { overflow: visible; }
+.cl-logo-bubble { fill: #684479; }
+.cl-logo-letters { fill: #fff; }
+.cl-logo-tick { stroke: #fff; }
+.cl-logo-reversed .cl-logo-bubble { fill: none; stroke: #fff; stroke-width: 6; stroke-linejoin: round; }
 /* Wizard text fields draw their own focus ring on the field shell; the global outline would double it. */
 .sm-field:focus-visible { outline: none; }
 /* Wizard chrome: brand tokens and faces. Template previews live in their own iframe documents (FrameDoc), so nothing here reaches them. */
