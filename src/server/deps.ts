@@ -39,8 +39,12 @@ import { billingConfigOf } from "../billing/entitlements";
 import type { TrialBilling } from "../billing/reminders";
 import { MemoryBlobStore, S3BlobStore } from "../backup/blob";
 import type { BackupDeps } from "../backup/run";
+import { buildSite } from "../builder/build";
+import { BUILD_TEMPLATE } from "../builder/flow";
+import { afterVenueCreated } from "./after-venue-created";
 import { sendEmail } from "./email";
 import { memoryOwnerEmails, supabaseOwnerEmails } from "./owner-emails";
+import { createDraft } from "./wizard";
 
 export interface ServerDeps {
   config: Config;
@@ -178,6 +182,22 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     connect: sync ? (venueId, siteUrl, code) => connectWordPress({ store: s, secretKey: destinationSecretKey, allowLocal: isMemory }, venueId, siteUrl, code) : undefined,
     // Without a deployer the hosted /<slug> is the site: nothing to publish, so no hook (and no "publishing" line).
     onOwnerJoined: deployer ? startDeploy : undefined,
+    // A site built in the chat (src/builder). The build runs after the webhook answered and reads the messenger when it runs.
+    builder: config.chatBuilderEnabled
+      ? {
+          createDraft: async (now) => (await createDraft(store2, BUILD_TEMPLATE, now)).venue,
+          startBuild: (venueId, chatRef) =>
+            o.defer(() =>
+              buildSite(
+                { store: store2, messenger, client: anthropic, model: config.agentModel, baseUrl: config.publicBaseUrl, now: () => new Date(), afterCreated: (venue) => afterVenueCreated(venue, { store: store2, config }) },
+                venueId,
+                chatRef,
+              ),
+            ),
+          maxPerDay: config.maxSitesPerDay,
+          askPart: config.chatBuilderAskPart,
+        }
+      : undefined,
   };
   const bot = createBot(botDeps);
   const adapters: Partial<Record<Channel, Messenger>> = { tg: new TelegramMessenger(bot.api) };

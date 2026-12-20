@@ -48,11 +48,11 @@ export type SiteMode = "claudia" | "own" | "none";
 export const SITE_MODES: readonly SiteMode[] = ["claudia", "own", "none"];
 /**
  * How the venue was made. operator = by us (venue:create, the demo, seeds; the default, and every venue before this column), wizard =
- * published from the website wizard, start = created by the owner on /start (paths B and C). Self-serve own sites ("start") never redirect
- * visitors off our domain (see ownSiteRedirect).
+ * published from the website wizard, start = created by the owner on /start (paths B and C), chat = built by the owner in the chat
+ * (src/builder). Self-serve own sites ("start") never redirect visitors off our domain (see ownSiteRedirect).
  */
-export type CreatedVia = "operator" | "wizard" | "start";
-export const CREATED_VIA: readonly CreatedVia[] = ["operator", "wizard", "start"];
+export type CreatedVia = "operator" | "wizard" | "start" | "chat";
+export const CREATED_VIA: readonly CreatedVia[] = ["operator", "wizard", "start", "chat"];
 
 /** Billing plans (2026-10-19): admin = website changes, social = social media, comments and boosts, both = everything. */
 export type Plan = "admin" | "social" | "both";

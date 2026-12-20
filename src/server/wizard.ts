@@ -260,19 +260,24 @@ export async function updateDraft(store: Store, venue: Venue, patch: Partial<Wiz
  *     dishes, order, hidden flags, prices and sold-out marks.);
  *   - nobody is newly linked as an owner, the owner invite is skipped when an owner is already in the chat, an existing WordPress
  *     connection is marked disconnected (changes must stop syncing to the old site), and `created_via` is left as it was.
+ *
+ * A site built in the chat (`opts.chat`, src/builder/build.ts) publishes like a wizard draft, with three differences: it may have no
+ * dishes yet (the owner adds them by chat), `created_via` is "chat", and no owner code is made when the owner is already in the chat
+ * (they answered the questions there). The chat state (`wizard_draft.chat`) goes away with the draft.
  */
-export async function publishDraft(store: Store, venue: Venue, now: Date, opts: { userId?: string | null } = {}): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
+export async function publishDraft(store: Store, venue: Venue, now: Date, opts: { userId?: string | null; chat?: boolean } = {}): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
   if (!isOpenDraft(venue)) throw ALREADY_PUBLISHED(venue.slug);
   const addon = venue.status !== "draft";
+  const chat = opts.chat === true && !addon;
   const d = { ...(venue.wizard_draft ?? emptyDraft(venue.template)), ...(addon ? { slug: venue.slug } : {}) };
-  const v = validateForPublish(d);
+  const v = validateForPublish(d, { allowEmptyMenu: chat });
   if (!v.ok) throw INVALID(v.errors);
   await assertSlugFree(store, d.slug, venue.id);
   const nowIso = now.toISOString();
   // R24: one publisher at a time; a crashed publish releases itself after PUBLISH_CLAIM_TTL_MS, a failed one right away (below).
   if (!(await store.claimPublish(venue.id, nowIso))) throw PUBLISH_IN_PROGRESS();
   try {
-    return await publishClaimed(store, venue, d, now, opts.userId ?? null);
+    return await publishClaimed(store, venue, d, now, opts.userId ?? null, chat);
   } catch (e) {
     await store.releasePublish(venue.id).catch(() => {});
     throw e;
@@ -344,7 +349,7 @@ async function restoreMenu(store: Store, venueId: string, snap: MenuSnapshot): P
   for (const t of snap.site.texts) await store.setSiteText(venueId, t.key, t.text_bg, t.text_en);
 }
 
-async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: Date, userId: string | null): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
+async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: Date, userId: string | null, chat = false): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
   const nowIso = now.toISOString();
   const addon = venue.status !== "draft";
 
@@ -378,7 +383,7 @@ async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: D
   let updated: Venue = venue;
   if (!addon) {
     try {
-      updated = await store.updateVenue(venue.id, { ...fields, created_via: "wizard" });
+      updated = await store.updateVenue(venue.id, { ...fields, created_via: chat ? "chat" : "wizard" });
     } catch (e) {
       // A row with this slug exists that assertSlugFree let through (another draft mid-publish, or a race): the unique index decides.
       if (e instanceof SlugTakenError) throw SLUG_TAKEN();
@@ -478,8 +483,8 @@ async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: D
   }
 
   // 4. Owner invite and admin token. A failure here leaves a live venue without a code; the done page issues a fresh invite.
-  //    A website add-on whose owner is already in the chat needs no new code; an open one is reused rather than doubled.
-  const ownerJoined = addon && (await store.listMembers(venue.id)).some((m) => m.role === "owner");
+  //    A website add-on or a chat-built site whose owner is already in the chat needs no new code; an open one is reused rather than doubled.
+  const ownerJoined = (addon || chat) && (await store.listMembers(venue.id)).some((m) => m.role === "owner");
   const inviteCode = ownerJoined ? "" : ((await store.findOpenInvite(venue.id, "owner", nowIso)) ?? (await store.createInvite(venue.id, "owner", new Date(now.getTime() + INVITE_TTL_MS).toISOString())));
   const adminToken = await store.getAdminToken(venue.id);
   const live = await store.getVenue(venue.id);

@@ -59,7 +59,7 @@ export function toVenue(r: Row): Venue {
     // Missing before the migration is applied (or any unknown value): a Claudia site, as before.
     site_mode: r.site_mode === "own" || r.site_mode === "none" ? r.site_mode : "claudia",
     // Missing before the migration is applied (or any unknown value): not asked.
-    created_via: r.created_via === "wizard" || r.created_via === "start" ? r.created_via : "operator",
+    created_via: r.created_via === "wizard" || r.created_via === "start" || r.created_via === "chat" ? r.created_via : "operator",
     site_platform: SITE_PLATFORMS.includes(r.site_platform as SitePlatform) ? (r.site_platform as SitePlatform) : null,
     // Billing (2026-10-19). Missing before the migration is applied (or any unknown value): not set.
     plan: PLAN_IDS.includes(r.plan as Plan) ? (r.plan as Plan) : null,

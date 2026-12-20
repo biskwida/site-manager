@@ -45,6 +45,17 @@ export interface Config {
   maxSitesPerDay: number;
   /** For https://t.me/<bot>?start=<code> links on the wizard's done page. */
   telegramBotUsername: string | null;
+  /**
+   * CHAT_BUILDER_ENABLED (default false): a chat with no venue can build a site by answering questions (src/builder): it opens
+   * t.me/<bot>?start=NEW or writes /new. Off = such a chat gets the no-access line, as before. Turn it on only after
+   * supabase/migrations/2026-12-20-chat-built-sites.sql is applied (the publish writes created_via 'chat').
+   */
+  chatBuilderEnabled: boolean;
+  /**
+   * CHAT_BUILDER_ASK_PART (default true): the builder first asks "a website, social media or both"; social media only creates a venue
+   * without a website. false = every build is a website and the question is not asked.
+   */
+  chatBuilderAskPart: boolean;
   /** Meta app secret (App settings → Basic); verifies webhook signatures. Required with any Meta token. */
   metaAppSecret: string | null;
   /** Random string pasted into the app's Webhooks "Verify token" field. */
@@ -216,6 +227,8 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     rateSalt: optional("RATE_SALT") ?? "dev-salt",
     maxSitesPerDay: maxSites,
     telegramBotUsername: optional("TELEGRAM_BOT_USERNAME")?.replace(/^@/, "") ?? null,
+    chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
+    chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
     metaAppSecret,
     metaVerifyToken,
     metaPageToken,

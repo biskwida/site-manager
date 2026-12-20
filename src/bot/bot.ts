@@ -4,7 +4,7 @@ import type { UserFromGetMe } from "grammy/types";
 import type { ImageInput } from "../agent/run";
 import { makeRef } from "../channels/ref";
 import { languageName } from "../domain/format";
-import { isChatLang, type ChatLang, type Member } from "../domain/types";
+import { isChatLang, type ChatLang, type Member, type Venue } from "../domain/types";
 import type { ConnectResult } from "../destinations/connect";
 import type { Store } from "../store/types";
 import { copy, langFromCode } from "./copy";
@@ -23,6 +23,18 @@ export interface RunRequest {
   mediaId?: string;
   /** The owner's inbound message id, for channels whose typing indicator needs it (WhatsApp). */
   replyTo?: string;
+}
+
+/** Building a site in the chat (src/builder): what the bot needs from the server to start a build and to finish it. */
+export interface BuilderHooks {
+  /** A new draft venue for the site this chat is about to build (the wizard's createDraft with the builder's design). */
+  createDraft: (now: Date) => Promise<Venue>;
+  /** Schedules the build once the answers are in (after() on Vercel, a floating promise in dev-bot). Must not throw. */
+  startBuild: (venueId: string, chatRef: string) => void;
+  /** New sites per day, every chat and the web wizard together (MAX_SITES_PER_DAY). */
+  maxPerDay: number;
+  /** Ask "a website, social media or both" before the questions. Off = every build is a website. */
+  askPart: boolean;
 }
 
 export interface BotDeps {
@@ -50,6 +62,11 @@ export interface BotDeps {
   connect?: (venueId: string, siteUrl: string, code: string) => Promise<ConnectResult>;
   /** Called after a successful owner redeem; deps wire it to startDeploy (which is a no-op when a site already exists). Must not throw. */
   onOwnerJoined?: (venueId: string) => void;
+  /**
+   * Building a site in the chat (CHAT_BUILDER_ENABLED): a chat with no venue that opens t.me/<bot>?start=NEW or writes /new answers a
+   * few questions and gets a site (src/builder/flow.ts). undefined = off: such a chat gets the no-access line, as before.
+   */
+  builder?: BuilderHooks;
 }
 
 export { adminUrl, INVITE_TTL_MS, publicUrl } from "./links";
