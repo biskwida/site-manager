@@ -25,7 +25,7 @@ export default async function Page({ searchParams }: PageProps<"/start">) {
     <AccountShell lang={lang} otherLangHref={otherLangHref("/start", { plan: plan ?? undefined }, lang)}>
       <div className="mx-auto w-full max-w-md">
         {plan ? <span className={`${pillCls} mb-4`}>{fill(t.planLabel, { plan: t[`plan.${plan}`] })}</span> : null}
-        <h1 className="font-display text-4xl leading-tight">{t["start.title"]}</h1>
+        <h1 className="font-display text-3xl leading-tight sm:text-4xl">{t["start.title"]}</h1>
         <p className="mb-6 mt-3 text-[var(--cl-ink-2)]">{t["start.lead"]}</p>
         {supabasePublicEnv() ? (
           <>

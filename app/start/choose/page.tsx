@@ -59,7 +59,7 @@ export default async function Page({ searchParams }: PageProps<"/start/choose">)
     <AccountShell lang={lang} wide otherLangHref={otherLangHref("/start/choose", { plan: plan ?? undefined }, lang)}>
       <span className={eyebrowCls}>{t["choose.eyebrow"]}</span>
       <div className="mt-1 flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-4xl leading-tight">{hasVenues ? t["choose.titleMore"] : t["choose.title"]}</h1>
+        <h1 className="font-display text-3xl leading-tight sm:text-4xl">{hasVenues ? t["choose.titleMore"] : t["choose.title"]}</h1>
         {plan ? <span className={pillCls}>{fill(t.planLabel, { plan: t[`plan.${plan}`] })}</span> : null}
       </div>
       {hasVenues ? (

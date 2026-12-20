@@ -1,4 +1,4 @@
-// app/components/account-ui.ts — class strings shared by /start and /onboarding (the getclaudia.app look: warm off-white, terracotta accent,
+// app/components/account-ui.ts — class strings shared by /start and /onboarding (the getclaudia.app look: Warm Ivory, Velvet Plum accent,
 // tokens from .cl-auth in app/globals.css). Touch targets are at least 44px (min-h-11 / min-h-12).
 export const btnPrimary = "inline-flex min-h-12 items-center justify-center rounded-xl bg-[var(--cl-accent)] px-5 text-base font-medium text-white transition-colors hover:bg-[var(--cl-accent-hover)] disabled:opacity-70";
 export const btnGhost = "inline-flex min-h-12 items-center justify-center rounded-xl border border-[var(--cl-line)] bg-white px-5 text-base font-medium text-[var(--cl-ink)] transition-colors hover:bg-[var(--cl-accent-soft)] disabled:opacity-70";

@@ -94,13 +94,16 @@ body:has(.sm-brand)::before { background-image: radial-gradient(1100px 520px at 
 }
 @media (min-width: 1600px) { html { font-size: 112.5%; } }
 
-/* Sign-in (/login): the getclaudia.app landing's warm off-white and terracotta accent, tinted neutrals. The button is a shade darker than the
-   landing's orange so white text on it keeps AA contrast. */
-.cl-auth { --cl-bg: oklch(98.6% 0.005 60); --cl-card: oklch(99.6% 0.003 60); --cl-ink: oklch(23% 0.022 50); --cl-ink-2: oklch(44% 0.02 50);
-  --cl-line: oklch(86% 0.014 60); --cl-accent: oklch(50% 0.15 45); --cl-accent-hover: oklch(45% 0.15 45); --cl-accent-soft: oklch(94.5% 0.045 50);
-  --cl-error: oklch(46% 0.16 28); --accent: oklch(50% 0.15 45); background: var(--cl-bg); color: var(--cl-ink); }
-body:has(.cl-auth)::before { background-image: radial-gradient(1000px 520px at 88% -10%, oklch(62% 0.17 45 / 0.09), transparent 60%); }
+/* Sign-in (/login) and the account pages: the getclaudia.app landing's look, from the H1 brand guide. Warm Ivory page, white cards,
+   Plum Charcoal text, Velvet Plum accent (white text on it is 7.8:1), and Geologica for text and headings (--font-geologica is set
+   on the wrapper by the page). The line colour is darker than the guide's border, which is too light to outline a field. */
+.cl-auth { --cl-bg: #f7f2e9; --cl-card: #ffffff; --cl-ink: #352c3a; --cl-ink-2: #5e5466;
+  --cl-line: #cfc3d4; --cl-accent: #684479; --cl-accent-hover: #553665; --cl-accent-soft: #ece2f0;
+  --cl-error: oklch(46% 0.16 28); --accent: #684479; background: var(--cl-bg); color: var(--cl-ink);
+  --font-display: var(--font-geologica), ui-sans-serif, system-ui, sans-serif; font-family: var(--font-geologica), ui-sans-serif, system-ui, sans-serif; }
+.cl-auth :where(h1, h2, h3, .font-display) { font-variation-settings: normal; font-weight: 600; letter-spacing: -0.02em; }
+body:has(.cl-auth)::before { background-image: radial-gradient(1000px 520px at 88% -10%, rgb(104 68 121 / 0.08), transparent 60%); }
 
-/* Account pages (/start, /onboarding): .cl-auth's tokens with the landing's faces, Sofia Sans for text and Sofia Sans Condensed for headings. */
-.cl-account { --cl-ok: oklch(46% 0.12 150); --font-display: var(--font-sofia-cond), var(--font-sofia), ui-sans-serif, system-ui, sans-serif; font-family: var(--font-sofia), ui-sans-serif, system-ui, sans-serif; }
-.cl-account :where(h1, h2, h3) { font-weight: 800; letter-spacing: -0.01em; text-wrap: balance; }
+/* Account pages (/start, /onboarding): .cl-auth's tokens plus the "done" green. */
+.cl-account { --cl-ok: oklch(46% 0.12 150); }
+.cl-account :where(h1, h2, h3) { text-wrap: balance; }

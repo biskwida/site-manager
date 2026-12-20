@@ -6,6 +6,8 @@ import { safeNext } from "@/src/auth/next";
 import { LANG_COOKIE, resolvePageLang } from "@/src/auth/page-lang";
 import { LOGIN } from "@/src/i18n/login";
 import { getSessionUser, supabasePublicEnv } from "@/src/server/session";
+import { geologica } from "@/app/components/brand-font";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { LoginForm } from "./LoginForm";
 
 export const dynamic = "force-dynamic";
@@ -24,10 +26,10 @@ export default async function Page({ searchParams }: PageProps<"/login">) {
   const other = new URLSearchParams({ lang: t.otherLangCode, ...(next !== "/dashboard" ? { next } : {}) });
   return (
     <div lang={lang}>
-    <main className="cl-auth flex min-h-dvh flex-col items-center px-4 py-10 sm:py-16">
+    <main className={`cl-auth ${geologica.variable} flex min-h-dvh flex-col items-center px-4 py-10 sm:py-16`}>
       <div className="w-full max-w-md">
         <header className="mb-8 flex items-center justify-between">
-          <span className="font-display text-2xl font-semibold tracking-tight text-[var(--cl-accent)]">Claudia</span>
+          <ClaudiaLogo height={40} />
           <a href={`/login?${other}`} lang={t.otherLangCode} className="inline-flex min-h-11 items-center text-sm text-[var(--cl-ink-2)] underline underline-offset-4 hover:text-[var(--cl-ink)]">{t.otherLang}</a>
         </header>
         <h1 className="font-display text-3xl leading-tight sm:text-4xl">{t.title}</h1>
