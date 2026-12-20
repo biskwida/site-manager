@@ -88,6 +88,8 @@ export class InMemoryStore implements Store {
       site_mode: v.site_mode ?? "claudia",
       site_platform: v.site_platform ?? null,
       created_via: v.created_via ?? "operator",
+      preview_since: v.preview_since ?? null,
+      preview_reminder_sent: null,
       plan: null,
       billing_status: null,
       trial_started_at: null,
@@ -584,6 +586,20 @@ export class InMemoryStore implements Store {
     const v = this.site(venueId).venue;
     if (kind === "soon" ? v.trial_reminder_sent !== null : v.trial_reminder_sent === "ended") return false;
     v.trial_reminder_sent = kind;
+    return true;
+  }
+  async claimPreviewReminder(venueId: string, kind: TrialReminder) {
+    const v = this.site(venueId).venue;
+    if (v.preview_since === null) return false;
+    if (kind === "soon" ? v.preview_reminder_sent !== null : v.preview_reminder_sent === "ended") return false;
+    v.preview_reminder_sent = kind;
+    return true;
+  }
+  async endPreview(venueId: string) {
+    const v = this.site(venueId).venue;
+    if (v.preview_since === null) return false;
+    v.preview_since = null;
+    v.preview_reminder_sent = null;
     return true;
   }
   async findVenueByStripeCustomer(customerId: string) {

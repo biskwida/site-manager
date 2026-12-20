@@ -3,7 +3,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Effort } from "../config";
 import { baseLang, tr, unkeep } from "../domain/format";
 import type { ChangeSource } from "../domain/types";
+import { isPreview } from "../billing/preview";
 import { copy } from "../bot/copy";
+import { goLiveLine } from "../bot/limit";
 import { startProgress } from "../bot/progress";
 import { nowText } from "../time";
 import { appendMemory, loadMemory, NO_REPLY } from "./memory";
@@ -50,6 +52,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   const text = userMessage({
     venueName: venue.name, slug: venue.slug, nowText: nowText(now, venue.tz), lang: deps.member.lang, role: deps.member.role,
     memory: memory.text, correctionFor: memory.correctionFor, correctionComments, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
+    previewGoLive: isPreview(venue) ? goLiveLine(deps.store.billingConfig, venue.slug, lang) : undefined,
   });
   const content = [
     ...(await heldPhotoUrls(deps, held)).map((url) => ({ type: "image" as const, source: { type: "url" as const, url } })),

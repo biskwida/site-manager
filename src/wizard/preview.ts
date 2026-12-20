@@ -42,6 +42,8 @@ export function buildPreviewState(d: WizardDraft, media: Media[], now: Date): Si
     site_mode: "claudia",
     site_platform: null,
     created_via: "wizard",
+    preview_since: null,
+    preview_reminder_sent: null,
     plan: null,
     billing_status: null,
     trial_started_at: null,

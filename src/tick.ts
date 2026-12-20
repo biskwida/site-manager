@@ -17,6 +17,7 @@ import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
 import { planIncludes } from "./billing/entitlements";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
+import { sendPreviewReminders } from "./billing/preview-reminders";
 import { pollVenueReviews } from "./social/reviews-poll";
 import { runDailyBackups, type BackupDeps } from "./backup/run";
 import { notifyGoogleBroken, notifyGoogleHoursFailed } from "./social/google-notices";
@@ -66,6 +67,8 @@ export interface TickReport {
   trials_paused?: string[];
   /** Trial reminders sent this tick (billing on only). */
   trial_reminders?: number;
+  /** Preview reminders sent this tick ("ends soon", "ended"; src/billing/preview-reminders.ts); absent when none was sent. */
+  preview_reminders?: number;
   /** Venue ids backed up this tick (global tick only). */
   backed_up?: string[];
   /** Venue ids whose backup failed this tick (retried at the next tick). */
@@ -165,6 +168,15 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     } catch (e) {
       console.error("[tick] trial end failed:", e instanceof Error ? e.message : e);
     }
+  }
+
+  // 3c. Preview sites (built in the chat, not paid for yet), with billing on or off: the owner hears once that the preview ends soon,
+  //     and once that it ended. The page itself reads the preview's age, so nothing is hidden or deleted here.
+  try {
+    const n = await sendPreviewReminders({ store: d.store, messenger: d.messenger, venueId: d.venueId }, d.now);
+    if (n > 0) report.preview_reminders = n;
+  } catch (e) {
+    console.error("[tick] preview reminders failed:", e instanceof Error ? e.message : e);
   }
 
   // 4. Reminders for sets due within 24 h.

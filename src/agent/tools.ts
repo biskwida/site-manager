@@ -18,11 +18,12 @@ import type { ChangeOp, ChangeSet, ChangeSource, Lang, Member, SiteState } from 
 import type { Store } from "../store/types";
 import { formatDateTime, nowText } from "../time";
 import { copy } from "../bot/copy";
-import { usageLine } from "../bot/limit";
+import { previewRefusalLine, usageLine } from "../bot/limit";
 import { changeUsage, isSoldOutOnly } from "../store/usage";
 import { countsTowardLimit } from "../domain/limits";
 import { billingUrl, effectiveLimit, entitlement } from "../billing/entitlements";
 import type { Feature } from "../billing/plans";
+import { PREVIEW_CHANGE_LIMIT } from "../billing/preview";
 import { BulkSchema, CancelSchema, CheckAllergensSchema, ListSchema, ProposeSchema, ScheduleSchema, UndoSchema, type ChangeInput } from "./tool-schemas";
 import { boostTools, type InstagramAccess } from "./boost-tools";
 import { commentTools, isCommentReplySet } from "./comment-tools";
@@ -241,6 +242,10 @@ export function makeTools(deps: AgentDeps) {
     if (opts.overrideOnly && eff.kind !== "override") return; // a sold-out mark: only the venue's own limit applies
     const u = await changeUsage(d.store, venue, d.now());
     if (!u.reached || u.limit === null) return;
+    if (u.kind === "preview") {
+      const line = previewRefusalLine(d.store.billingConfig, venue, PREVIEW_CHANGE_LIMIT, d.now(), lang);
+      throw new Error(`This site is a preview and takes no more changes (${u.used} used): nothing was proposed. Do not retry, split or rephrase this request; reply to the owner with exactly this line: "${line}" Undo still works.`);
+    }
     if (u.kind === "trial" && d.store.billingConfig) {
       const line = copy(lang).trialLimitReached(u.limit, billingUrl(d.store.billingConfig, venue.slug));
       throw new Error(`Trial change limit reached (${u.used}/${u.limit} over the trial): nothing was proposed. Do not retry, split or rephrase this request; reply to the owner with exactly this line: "${line}" Undo still works.`);

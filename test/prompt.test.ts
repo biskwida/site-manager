@@ -20,6 +20,23 @@ describe("userMessage: the Owner language line", () => {
   });
 });
 
+describe("userMessage: a preview site", () => {
+  const base: UserMessageContext = { venueName: "V", slug: "v", nowText: "now", lang: "bg", role: "owner", memory: "", correctionFor: null, text: "пусни сайта", source: "text" };
+
+  it("tells the agent the site is a preview and gives it the one line to answer a go-live request with", () => {
+    const line = "За да стане сайтът истински, напишете ми /live.";
+    const text = userMessage({ ...base, previewGoLive: line });
+    expect(text).toContain("This site is a preview");
+    expect(text).toContain("You cannot put it live yourself.");
+    expect(text).toContain(`reply with this line as it is and nothing else: "${line}"`);
+    expect(text.indexOf("This site is a preview")).toBeLessThan(text.indexOf("Message from the owner:"));
+  });
+
+  it("says nothing about previews for a normal site", () => {
+    expect(userMessage(base)).not.toContain("preview");
+  });
+});
+
 describe("SYSTEM_PROMPT: the language rule", () => {
   it("the prompt tells the agent to write only in the owner language", () => {
     expect(SYSTEM_PROMPT).toMatch(/never mix in another language/i);

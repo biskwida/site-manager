@@ -1197,6 +1197,46 @@ export function storeContract(
       }
     });
 
+    it("preview: preview_since is null by default, kept from createVenue and updateVenue; the reminders are claimed once each, only while it is a preview", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t-pv1", name: "P" });
+      const born = await s.createVenue({ slug: "t-pv2", name: "P2", preview_since: "2026-12-20T10:00:00.000Z" });
+      try {
+        expect(v).toMatchObject({ preview_since: null, preview_reminder_sent: null });
+        expect(born).toMatchObject({ preview_since: "2026-12-20T10:00:00.000Z", preview_reminder_sent: null });
+        expect(await s.claimPreviewReminder(v.id, "soon")).toBe(false); // not a preview: nothing to remind about
+        expect(await s.claimPreviewReminder(v.id, "ended")).toBe(false);
+        expect((await s.updateVenue(v.id, { preview_since: "2026-12-21T09:00:00.000Z" })).preview_since).toBe("2026-12-21T09:00:00.000Z");
+        const soon = await Promise.all([s.claimPreviewReminder(v.id, "soon"), s.claimPreviewReminder(v.id, "soon"), s.claimPreviewReminder(v.id, "soon")]);
+        expect(soon.filter(Boolean)).toHaveLength(1);
+        expect((await s.getVenue(v.id)).preview_reminder_sent).toBe("soon");
+        const ended = await Promise.all([s.claimPreviewReminder(v.id, "ended"), s.claimPreviewReminder(v.id, "ended")]);
+        expect(ended.filter(Boolean)).toHaveLength(1);
+        expect(await s.claimPreviewReminder(v.id, "ended")).toBe(false);
+        expect(await s.claimPreviewReminder(v.id, "soon")).toBe(false);
+        expect(await s.claimPreviewReminder(born.id, "ended")).toBe(true); // straight to 'ended' from no marker
+        await expect(s.claimPreviewReminder(crypto.randomUUID(), "soon")).rejects.toThrow();
+      } finally {
+        await s.deleteVenue(v.id);
+        await s.deleteVenue(born.id);
+      }
+    });
+
+    it("preview: endPreview ends it once (one of two callers), clears the reminder marker, and is false for a normal site", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t-pv3", name: "P3", preview_since: "2026-12-20T10:00:00.000Z" });
+      try {
+        expect(await s.claimPreviewReminder(v.id, "soon")).toBe(true);
+        const ended = await Promise.all([s.endPreview(v.id), s.endPreview(v.id)]);
+        expect(ended.filter(Boolean)).toHaveLength(1);
+        expect(await s.getVenue(v.id)).toMatchObject({ preview_since: null, preview_reminder_sent: null, status: "live" });
+        expect(await s.endPreview(v.id)).toBe(false);
+        await expect(s.endPreview(crypto.randomUUID())).rejects.toThrow();
+      } finally {
+        await s.deleteVenue(v.id);
+      }
+    });
+
     it("billing: claimStripeCustomer stores a customer only while there is none and returns what is stored", async () => {
       const s = await make();
       const v = await s.createVenue({ slug: "t-b6", name: "B6" });

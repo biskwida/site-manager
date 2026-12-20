@@ -67,6 +67,28 @@ const BG = {
   /** Monthly change limit (src/domain/limits.ts); `resetsOn` is YYYY-MM-DD, the 1st of next month. */
   limitReached: (limit: number, used: number, resetsOn: string) => `Лимитът от ${limit} промени за този месец е достигнат (${used}/${limit}). Нови промени от ${dayMonth(resetsOn, MONTHS_BG)}.`,
   changesThisMonth: (used: number, limit: number) => `Промени този месец: ${used}/${limit}`,
+  /**
+   * Preview until paid (2026-12-20, src/billing/preview.ts). `how` is one of the two goLive lines below: with billing on the owner
+   * chooses a plan, otherwise they ask with /live.
+   */
+  changesInPreview: (used: number, limit: number) => `Промени в прегледа: ${used}/${limit}`,
+  goLivePlan: (url: string) => `За да стане сайтът истински, изберете план: ${url}`,
+  goLiveAsk: "За да стане сайтът истински, напишете ми /live.",
+  /** The last preview change was used (or a new one is refused). Undo still works. */
+  previewLimitReached: (limit: number, how: string) => `Използвахте всички ${limit} промени от прегледа, затова новите промени чакат сайтът да стане истински. Отмяната работи. ${how}`,
+  /** The refusal of a change once the preview is over. */
+  previewEndedRefusal: (how: string) => `Прегледът на сайта ви приключи, затова не приемам нови промени. Всичко е запазено. ${how}`,
+  /** Reminder "soon": `days` whole days left, `when` = "19 януари". */
+  previewEndsSoon: (days: number, when: string, how: string) => `Прегледът на сайта ви свършва след ${days === 1 ? "1 ден" : `${days} дни`}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
+  /** Reminder "ended". */
+  previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Нищо не е изтрито. ${how}`,
+  /** /live answers. */
+  liveAlready: (url: string) => `Сайтът ви вече е истински: ${url}`,
+  liveNoSite: "Към този чат няма сайт в преглед.",
+  liveOwnerOnly: "Само собственикът може да пусне сайта.",
+  liveAsked: "Разбрано. Предадох на екипа на Claudia, че искате сайтът да стане истински. Ще ви пишем тук.",
+  /** Sent to the owner when the preview becomes a normal site (payment, or the operator's command). */
+  wentLive: (url: string) => `Сайтът ви вече е истински: ${url}\nЛентата „преглед“ я няма и търсачките могат да го намират.`,
   /** Billing (2026-10-19): the free trial counts its changes over the whole trial, not per month. */
   changesInTrial: (used: number, limit: number) => `Промени в пробния период: ${used}/${limit}`,
   /** The last trial change was used (or a new one is refused): new changes wait for a plan. Undo still works. */
@@ -165,6 +187,18 @@ const EN: typeof BG = {
   cancelled: "❌ Cancelled",
   limitReached: (limit, used, resetsOn) => `This month's limit of ${limit} changes is reached (${used}/${limit}). New changes from ${dayMonth(resetsOn, MONTHS_EN)}.`,
   changesThisMonth: (used, limit) => `Changes this month: ${used}/${limit}`,
+  changesInPreview: (used, limit) => `Changes in your preview: ${used}/${limit}`,
+  goLivePlan: (url) => `To put the site live, choose a plan: ${url}`,
+  goLiveAsk: "To put the site live, write /live to me.",
+  previewLimitReached: (limit, how) => `You've used all ${limit} changes of the preview, so new changes wait until the site is live. Undo still works. ${how}`,
+  previewEndedRefusal: (how) => `Your site preview has ended, so I'm not taking new changes. Everything is saved. ${how}`,
+  previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
+  previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Nothing is deleted. ${how}`,
+  liveAlready: (url) => `Your site is already live: ${url}`,
+  liveNoSite: "There is no preview site in this chat.",
+  liveOwnerOnly: "Only the owner can put the site live.",
+  liveAsked: "Got it. I've told the Claudia team that you want the site live. We'll write to you here.",
+  wentLive: (url) => `Your site is live now: ${url}\nThe preview bar is gone and search engines can find it.`,
   changesInTrial: (used, limit) => `Changes in your trial: ${used}/${limit}`,
   trialLimitReached: (limit, url) => `That was your ${ordinalEn(limit)} trial change, so new changes are paused until you choose a plan. Undo still works: ${url}`,
   trialEndsSoon: (days, when, url) => `Your free trial ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. To keep going, choose a plan: ${url}`,

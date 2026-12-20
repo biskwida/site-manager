@@ -5,6 +5,7 @@
 import { TEMPLATE_IDS, type TemplateId } from "@/src/domain/types";
 import type { TemplateDef } from "./shared/types";
 import { def as classic } from "./classic";
+import { def as crema } from "./crema";
 import { def as furna } from "./furna";
 import { def as kvartal } from "./kvartal";
 import { def as lumen } from "./lumen";
@@ -21,6 +22,7 @@ export const TEMPLATES: Record<TemplateId, TemplateDef> = {
   furna,
   mehana,
   kvartal,
+  crema,
 };
 
 /** The template for an id from the database or a query string; unknown or missing ids fall back to classic. */

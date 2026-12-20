@@ -1,0 +1,370 @@
+/* src/templates/crema/styles.css
+   Crema: cream paper, espresso ink, a floating glass bar and photo-backed tiles; for specialty coffee and bakeries.
+   Tokens live on the wrapper only, so the main app's theme is untouched. Everything is OKLCH and tinted toward the espresso
+   hue (~50), so the surfaces, the text and the wordmark feel like one material. The accent (matcha green by default) only
+   marks things: the open dot, the band's dots, the "today" tag and the focus ring. Buttons are ink, never the accent.
+   Self-contained: cover images, hidden text, layout and motion are all here, so the standalone shell ships it as is.
+   Motion: transform, opacity and blur only. One staggered hero entrance, the tilt of the hero frame, the band, the change
+   flash and press feedback run everywhere; the scroll reveals and the photo drift are scroll-driven CSS animations, so they
+   exist only where the browser has `animation-timeline` and nothing is ever hidden waiting for a script. Everything is off
+   under prefers-reduced-motion. */
+.tpl-crema {
+  --cr-bg: oklch(97.2% 0.012 80);        /* #faf5ed, cream */
+  --cr-bg-2: oklch(94.5% 0.018 78);      /* #f4ece0, the second paper: wells, plates, the active nav pill */
+  --cr-raised: oklch(82% 0.03 78);       /* #cfc2af, oat: the outer bezel of a framed photo or card (never under text) */
+  --cr-white: oklch(99% 0.006 80);
+  --cr-ink: oklch(22% 0.03 45);          /* #26160f, espresso: 15.6:1 on --cr-bg */
+  --cr-ink-soft: oklch(44% 0.03 50);     /* #614e44: 7.3:1 on --cr-bg, 6.7:1 on --cr-bg-2 */
+  --cr-ink-mute: oklch(51% 0.028 55);    /* #736257: 5.4:1 on --cr-bg, 5.0:1 on --cr-bg-2 */
+  --cr-line: color-mix(in oklab, var(--cr-ink) 10%, transparent);
+  --cr-line-strong: color-mix(in oklab, var(--cr-ink) 28%, transparent);
+  --cr-accent: var(--accent, #1e6e4b);
+  /* The accent as text and as the soft tag fill are computed in Template.tsx accentVars (shared/color.ts) and set inline;
+     these values are only the defaults for a render without the inline properties. */
+  --cr-accent-text: #1e6e4b;
+  --cr-accent-soft: #e0e4d8;
+  --cr-amber: oklch(0.62 0.13 70);       /* #b77610, opens-later dot */
+  --cr-glass: color-mix(in oklab, var(--cr-bg) 72%, transparent);
+  --cr-glass-edge: color-mix(in oklab, var(--cr-white) 70%, transparent);
+  --cr-shadow-soft: 0 1px 2px oklch(22% 0.03 45 / 0.04), 0 12px 40px -12px oklch(22% 0.03 45 / 0.18);
+  --cr-shadow-float: 0 1px 1px oklch(22% 0.03 45 / 0.05), 0 24px 60px -20px oklch(22% 0.03 45 / 0.28);
+  --cr-ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --cr-ease-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --cr-radius: 1.75rem;
+  --cr-radius-inner: 1.25rem;
+  --cr-gutter: 1.5rem;
+  --cr-wrap: 72rem;
+  --cr-bar: 4.5rem;                      /* the sticky bar with its top gap: what a section must clear when scrolled to */
+  color-scheme: light;
+  background: var(--cr-bg);
+  color: var(--cr-ink);
+  font-family: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.55;
+  font-kerning: normal;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+  isolation: isolate;
+  -webkit-font-smoothing: antialiased;
+}
+@media (min-width: 640px) { .tpl-crema { --cr-gutter: 2rem; --cr-bar: 5rem; } }
+/* Film grain on a fixed, non-interactive layer only. */
+.tpl-crema::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.035;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.tpl-crema ::selection { background: var(--cr-accent-soft); color: var(--cr-ink); }
+/* The main app's globals.css puts every h1-h3 in its own display face; inside the template headings start from the body face. */
+.tpl-crema h1, .tpl-crema h2, .tpl-crema h3, .tpl-crema h4 { font-family: inherit; font-variation-settings: normal; font-weight: 600; }
+.tpl-crema a, .tpl-crema button { -webkit-tap-highlight-color: transparent; }
+/* :where() keeps these resets at one class of specificity, so any single-class rule below (a margin on a list or a paragraph) wins. */
+.tpl-crema :where(ul, dl, dd, p) { margin: 0; padding: 0; }
+.tpl-crema :where(ul) { list-style: none; }
+
+/* Display type: one weight (Prata has only 400), tight leading and negative tracking only at large sizes. */
+.tpl-crema .cr-display { font-family: var(--font-display), "Times New Roman", ui-serif, serif; font-variation-settings: normal; font-weight: 400; letter-spacing: -0.015em; line-height: 1.05; }
+.tpl-crema .cr-xl { font-size: clamp(2.75rem, 2rem + 4.2vw, 6rem); letter-spacing: -0.025em; line-height: 0.98; text-wrap: balance; overflow-wrap: anywhere; }
+/* A long statement (an owner's own sentence as the tagline) steps down a size so it stays a headline, not a wall. */
+.tpl-crema .cr-xl.is-long { font-size: clamp(2.125rem, 1.5rem + 2.8vw, 4rem); letter-spacing: -0.02em; line-height: 1.02; }
+.tpl-crema .cr-lg { font-size: clamp(2.125rem, 1.5rem + 2.8vw, 4rem); letter-spacing: -0.02em; line-height: 1.02; text-wrap: balance; overflow-wrap: anywhere; }
+.tpl-crema .cr-md { font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.5rem); line-height: 1.1; text-wrap: balance; }
+
+/* Small things used everywhere */
+.cr-cover { object-fit: cover; }
+.cr-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.cr-nowrap { white-space: nowrap; }
+.cr-mute { color: var(--cr-ink-mute); }
+.cr-wrap { width: 100%; max-width: var(--cr-wrap); margin-inline: auto; padding-inline: var(--cr-gutter); }
+.cr-main { flex: 1; }
+.cr-section { padding-block: 4rem; scroll-margin-top: var(--cr-bar); }
+@media (min-width: 1024px) { .cr-section { padding-block: 6rem; } }
+.cr-lead { margin-top: 1.5rem; max-width: 28rem; font-size: 1.25rem; line-height: 1.5; text-wrap: pretty; color: var(--cr-ink-soft); }
+.cr-label { font-size: 0.875rem; font-weight: 600; color: var(--cr-ink); }
+.cr-after { margin-top: 2rem; }
+.cr-empty { padding-block: 4rem; text-align: center; color: var(--cr-ink-soft); }
+
+/* Glass material: a translucent toolbar that falls back to the plain paper where transparency is reduced or unsupported. */
+.cr-glass { background: var(--cr-glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 1px 0 var(--cr-glass-edge), var(--cr-shadow-soft); }
+@media (prefers-reduced-transparency: reduce) { .cr-glass { background: var(--cr-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+/* Double bezel: an oat frame around a rounded inner panel. Photos and the visit card sit in it. */
+.cr-bezel { border-radius: var(--cr-radius); background: var(--cr-raised); padding: 0.5rem; }
+.cr-bezel-inner { position: relative; overflow: hidden; border-radius: var(--cr-radius-inner); background: var(--cr-bg-2); }
+
+/* Status: the dot is the one place a colour carries meaning (open / opens later / closed). */
+.cr-status { display: inline-flex; align-items: flex-start; gap: 0.5rem; font-size: 0.9375rem; font-weight: 500; line-height: 1.4; color: var(--cr-ink); }
+.cr-status-note { margin-top: 0.25rem; font-size: 0.9375rem; color: var(--cr-ink-soft); }
+.tpl-crema .cr-status-wrap:focus-visible { outline: none; } /* skip-link target: the ring would box the whole line */
+.cr-dot { display: inline-block; width: 0.5rem; height: 0.5rem; margin-top: 0.45em; border-radius: 999px; flex: none; }
+.cr-dot-open { background: var(--cr-accent-text); }
+.cr-dot-opens_later { background: var(--cr-amber); }
+.cr-dot-closed { background: var(--cr-ink-mute); }
+
+/* Tags: "today" in the accent tint, "sold out" on the second paper. */
+.cr-tag { display: inline-block; border-radius: 999px; padding: 0.125rem 0.5rem; font-size: 0.6875rem; font-weight: 600; line-height: 1.5; background: var(--cr-accent-soft); color: var(--cr-accent-text); }
+.cr-tag-muted { background: var(--cr-bg-2); color: var(--cr-ink-soft); box-shadow: inset 0 0 0 1px var(--cr-line); }
+
+/* The floating bar. Sticky, not fixed: a banner the page renders above the template pushes it down instead of hiding under it. */
+.cr-header { position: sticky; top: 0; z-index: 50; display: flex; justify-content: center; padding: 1rem 1rem 0; pointer-events: none; }
+@media (min-width: 640px) { .cr-header { padding-top: 1.5rem; } }
+.cr-bar { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; max-width: 64rem; height: 3.5rem; border-radius: 999px; padding: 0 0.375rem 0 0.875rem; }
+@media (min-width: 640px) { .cr-bar { padding-left: 1.25rem; } }
+.cr-brand { display: flex; align-items: center; gap: 0.625rem; min-width: 0; flex: 1 1 auto; min-height: 44px; color: var(--cr-ink); }
+.cr-logo { position: relative; display: block; width: 2.25rem; height: 2.25rem; flex: none; overflow: hidden; border-radius: 999px; background: var(--cr-bg-2); box-shadow: 0 0 0 1px var(--cr-line); }
+.cr-mark { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex: none; border-radius: 999px; background: var(--cr-ink); color: var(--cr-bg); font-family: var(--font-display), "Times New Roman", serif; font-size: 1.125rem; line-height: 1; }
+.cr-wordmark { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display), "Times New Roman", serif; font-size: 1.0625rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.cr-nav { display: flex; align-items: center; gap: 0.125rem; flex: none; }
+.cr-navlink { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.875rem; border-radius: 999px; font-size: 0.875rem; font-weight: 500; color: var(--cr-ink-soft); }
+.cr-navlink.is-current { background: var(--cr-bg-2); color: var(--cr-ink); }
+/* On a narrow phone the wordmark is the way home, so the Home link gives its room to the name. */
+/* A narrow phone: the Home link goes (the wordmark leads home), the letter mark goes (a real logo stays) and the wordmark
+   tightens, so a two-word name still fits beside Menu and the language switch. */
+@media (max-width: 479px) {
+  .cr-navlink.is-home, .cr-mark { display: none; }
+  .cr-bar { padding-left: 1.125rem; }
+  .cr-wordmark { font-size: 0.9375rem; letter-spacing: 0.05em; }
+  .cr-navlink { padding-inline: 0.625rem; }
+  .cr-brand-footer .cr-mark { display: grid; }
+}
+/* Language toggle (shared component) restyled as the segmented control: the active language is the ink thumb. No transition:
+   the client may flip the language right after hydration, and an animated swap would leave both buttons mid-grey for a moment. */
+.tpl-crema .cr-lang { flex: none; padding: 2px; background: var(--cr-bg-2); box-shadow: none; }
+.tpl-crema .cr-lang button { min-height: 2.5rem; min-width: 2.5rem; padding-inline: 0.625rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; color: var(--cr-ink-soft); background: transparent; transition: none; }
+.tpl-crema .cr-lang button[aria-pressed="true"] { background: var(--cr-ink); color: var(--cr-bg); }
+.cr-skip { position: absolute; left: 1rem; top: -100vh; z-index: 70; pointer-events: auto; padding: 0.75rem 1rem; border-radius: 999px; background: var(--cr-ink); color: var(--cr-bg); font-weight: 600; }
+.cr-skip:focus-visible { top: 5.25rem; }
+
+/* Announcements: one pill under the bar. */
+.cr-news { display: flex; justify-content: center; padding: 0.625rem 1rem 0; }
+.cr-news-pill { display: inline-flex; align-items: flex-start; gap: 0.5rem; max-width: 48rem; border-radius: 1rem; padding: 0.375rem 1rem; font-size: 0.875rem; font-weight: 500; line-height: 1.45; background: var(--cr-bg-2); color: var(--cr-ink); }
+@media (min-width: 640px) { .cr-news-pill { border-radius: 999px; } }
+
+/* Passive draft note (the page renders the real Apply/Reject banner outside the template). */
+.cr-draft { background: var(--cr-bg-2); color: var(--cr-ink-soft); font-size: 0.875rem; }
+.cr-draft-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding-block: 0.75rem; }
+.cr-draft-badge { border-radius: 999px; padding: 0.125rem 0.625rem; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; background: var(--cr-ink); color: var(--cr-bg); }
+
+/* Hero: asymmetric split, the statement on the left and the tilting cover on the right; stacked on a phone. */
+.cr-hero { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 2.5rem; }
+.cr-hero-home { padding-block: 3rem 4rem; }
+.cr-hero-menu { padding-block: 3rem 0; }
+.cr-hero-text { max-width: 36rem; }
+.cr-hero-menu .cr-hero-text { max-width: 42rem; }
+.cr-hero-text .cr-status-wrap { margin-top: 1.5rem; }
+.cr-cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 2rem; }
+@media (min-width: 640px) {
+  .cr-hero-home { padding-block: 4.5rem 4rem; }
+  .cr-hero-menu { padding-top: 4.5rem; }
+}
+@media (min-width: 1024px) {
+  .cr-hero-home { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 4rem; padding-bottom: 6rem; }
+}
+.cr-tilt { perspective: 1200px; }
+.cr-tilt-card { box-shadow: var(--cr-shadow-float); transform: rotateX(var(--cr-rx, 0deg)) rotateY(var(--cr-ry, 0deg)); transform-style: preserve-3d; transition: transform 500ms var(--cr-ease-expo); will-change: transform; }
+/* The photo box always has an aspect ratio, so the page never jumps while the cover loads. */
+.cr-hero-photo { aspect-ratio: 4 / 5; box-shadow: inset 0 1px 1px color-mix(in oklab, var(--cr-white) 60%, transparent); }
+/* Without a cover the placeholder stays short on a phone, so the tiles are still close to the fold. */
+.cr-hero-photo.is-fallback { aspect-ratio: 16 / 9; }
+@media (min-width: 640px) { .cr-hero-photo { aspect-ratio: 5 / 6; } }
+@media (min-width: 1024px) { .cr-hero-photo, .cr-hero-photo.is-fallback { aspect-ratio: 4 / 5; } }
+.cr-hero-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--cr-ink-soft); font-family: var(--font-display), "Times New Roman", serif; font-size: clamp(6rem, 26vw, 14rem); line-height: 1; }
+
+/* Buttons: an ink pill whose arrow sits in its own circle, a ghost and an outline. 44 px minimum, press feedback on transform only. */
+.cr-btn { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 3.25rem; padding: 0.5rem 0.5rem 0.5rem 1.5rem; border-radius: 999px; font-size: 1rem; font-weight: 500; line-height: 1; white-space: nowrap; user-select: none; color: var(--cr-ink); transition: transform 160ms var(--cr-ease-quart); }
+.cr-btn:active { transform: scale(0.97); }
+.cr-btn-primary { background: var(--cr-ink); color: var(--cr-bg); box-shadow: var(--cr-shadow-soft); }
+.cr-btn-ghost { padding-left: 1.25rem; }
+.cr-btn-outline { box-shadow: inset 0 0 0 1px var(--cr-line-strong); }
+.cr-btn-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; flex: none; border-radius: 999px; background: var(--cr-bg-2); transition: transform 300ms var(--cr-ease-expo); }
+.cr-btn-primary .cr-btn-icon { background: color-mix(in oklab, var(--cr-bg) 18%, transparent); }
+/* The smaller pill of the visit card and the menu page: an icon in front, no arrow circle. */
+.cr-pill { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.625rem 1.25rem; border-radius: 999px; font-size: 0.875rem; font-weight: 500; line-height: 1.2; transition: transform 160ms var(--cr-ease-quart); }
+.cr-pill:active { transform: scale(0.97); }
+.cr-pill-ink { background: var(--cr-ink); color: var(--cr-bg); }
+.cr-pill-line { color: var(--cr-ink); box-shadow: inset 0 0 0 1px var(--cr-line-strong); }
+
+/* Tiles: three make the bento (one tall, two stacked), any other count a two-column grid of wide tiles. */
+.cr-tiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 2.5rem; }
+.cr-tiles > li { display: flex; min-width: 0; }
+@media (min-width: 768px) {
+  .cr-tiles.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cr-tiles.is-bento { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  .cr-tiles.is-bento > li:first-child { grid-row: span 2; }
+}
+.cr-tile { position: relative; isolation: isolate; display: flex; align-items: flex-end; width: 100%; min-height: 15.5rem; overflow: hidden; border-radius: var(--cr-radius); background: var(--cr-bg-2); color: var(--cr-ink); }
+.cr-tile-photo { position: absolute; top: 0; right: 0; width: 44%; height: 100%; background: var(--cr-bg-2); }
+/* Multiply lets a product shot on white melt into the plate; groundVars turns it off on a dark ground, where it would black the photo out. */
+.cr-tile-photo img { mix-blend-mode: var(--cr-photo-blend, multiply); transition: transform 700ms var(--cr-ease-expo); }
+.cr-tile-body { position: relative; z-index: 1; width: 56%; padding: 1.5rem; }
+.cr-tile.is-plain .cr-tile-body { width: 100%; }
+.cr-tile.is-plain { min-height: 11rem; }
+/* The tall tile: the photo across the top two thirds, the words under it. */
+.cr-tile.is-tall { flex-direction: column; justify-content: flex-end; align-items: stretch; min-height: 32.5rem; }
+.cr-tile.is-tall .cr-tile-photo { inset: 0 0 auto 0; width: 100%; height: 66%; }
+.cr-tile.is-tall .cr-tile-body { width: 100%; padding: 1.25rem 2rem 2rem; background: var(--cr-bg-2); }
+.cr-tile.is-tall.is-plain { min-height: 15.5rem; }
+.tpl-crema .cr-tile-name { font-size: 1.25rem; line-height: 1.15; overflow-wrap: anywhere; }
+@media (min-width: 640px) { .tpl-crema .cr-tile-name { font-size: 1.5rem; } }
+.cr-tile-desc { margin-top: 0.5rem; max-width: 24rem; font-size: 0.875rem; line-height: 1.5; color: var(--cr-ink-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cr-tile-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.625rem; margin-top: 0.75rem; font-size: 0.875rem; }
+.cr-price { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cr-price.is-sold { text-decoration: line-through; color: var(--cr-ink-soft); }
+
+/* The band of names: constant motion wants linear; the edges fade out; hovering pauses it. */
+.cr-marquee { overflow: hidden; border-block: 1px solid var(--cr-line); padding-block: 1.5rem; -webkit-mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent); mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent); }
+.cr-marquee-track { display: flex; width: max-content; animation: cr-marquee 48s linear infinite; }
+.cr-marquee-row { display: flex; flex: none; align-items: center; gap: 2.5rem; padding-right: 2.5rem; }
+.cr-marquee-row > li { display: flex; align-items: center; gap: 2.5rem; white-space: nowrap; }
+.tpl-crema .cr-marquee-name { font-size: clamp(1.75rem, 1.2rem + 2.4vw, 3.25rem); }
+.cr-marquee-dot { width: 0.375rem; height: 0.375rem; flex: none; border-radius: 999px; background: var(--cr-accent-text); }
+@keyframes cr-marquee { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+
+/* The slow moment: a wide photo that drifts slower than the page, then one statement beside the owner's text. */
+.cr-parallax { position: relative; height: 70vh; min-height: 26rem; max-height: 44rem; overflow: hidden; border-radius: var(--cr-radius); background: var(--cr-bg-2); }
+.cr-parallax-inner { position: absolute; inset: -14% 0; }
+.cr-moment { display: grid; gap: 1.5rem; }
+.cr-parallax + .cr-moment { margin-top: 2.5rem; }
+.cr-moment-body { max-width: 34rem; font-size: 1.125rem; line-height: 1.65; text-wrap: pretty; color: var(--cr-ink-soft); }
+.cr-moment-body p + p { margin-top: 1rem; }
+@media (min-width: 768px) { .cr-moment { grid-template-columns: auto minmax(0, 1fr); gap: 4rem; } .cr-moment-body { padding-top: 0.75rem; } }
+
+/* Gallery strip: framed photos that snap sideways on a phone, centred rows from 1024 px. */
+.cr-gallery { padding-block: 0 4rem; }
+.cr-strip { display: flex; gap: 1rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--cr-gutter); padding: 0 var(--cr-gutter) 1rem; scrollbar-width: none; }
+.cr-strip::-webkit-scrollbar { display: none; }
+.cr-strip > li { flex: 0 0 82%; scroll-snap-align: start; }
+.cr-strip-photo { aspect-ratio: 4 / 3; }
+@media (min-width: 640px) { .cr-strip > li { flex-basis: 60%; } }
+@media (min-width: 1024px) {
+  .cr-gallery { padding-bottom: 6rem; }
+  /* Rows of --cr-cols photos (Gallery.tsx picks 1-4 from the count); a shorter last row sits centred, so it reads as meant. */
+  .cr-strip { flex-wrap: wrap; justify-content: center; max-width: var(--cr-wrap); margin-inline: auto; overflow: visible; scroll-snap-type: none; }
+  .cr-strip > li { flex: 0 0 calc((100% - (var(--cr-cols, 3) - 1) * 1rem) / var(--cr-cols, 3)); }
+}
+
+/* Visit: one framed card, the photo beside the paper from 1024 px. */
+.cr-visit-card { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--cr-bg); }
+.cr-visit-photo { position: relative; min-height: 16rem; background: var(--cr-bg-2); }
+.cr-visit-body { display: flex; flex-direction: column; gap: 2rem; padding: 1.75rem; }
+.cr-address { margin-top: 0.75rem; font-size: 1.125rem; line-height: 1.45; color: var(--cr-ink); }
+.cr-visit-status { margin-top: 1rem; }
+.cr-hours { margin-top: 0.75rem; display: grid; gap: 0.5rem; color: var(--cr-ink-soft); }
+.cr-hours > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.125rem 2rem; }
+.cr-hours > div[aria-current="date"] { color: var(--cr-ink); font-weight: 600; }
+.cr-hours dt::first-letter { text-transform: uppercase; }
+.cr-hours dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--cr-ink); }
+.cr-holidays { margin-top: 0.5rem; display: grid; gap: 0.25rem; color: var(--cr-ink-soft); }
+.cr-holidays b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--cr-ink); }
+.cr-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: auto; }
+@media (min-width: 640px) { .cr-visit-photo { min-height: 21rem; } .cr-visit-body { padding: 2.5rem; } }
+@media (min-width: 1024px) { .cr-visit-card.has-photo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); } .cr-hours { max-width: 26rem; } }
+
+/* The menu page: a sticky glass category bar, then every category as a headline over two columns of dishes. */
+.cr-menu { padding-block: 2.5rem 4rem; }
+.cr-tabs-sticky { position: sticky; top: calc(var(--cr-bar) + 0.75rem); z-index: 30; display: flex; margin-inline: calc(-1 * var(--cr-gutter)); padding-inline: var(--cr-gutter); pointer-events: none; }
+.cr-tabs { position: relative; pointer-events: auto; display: flex; gap: 0.25rem; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: 999px; padding: 0.25rem; }
+.cr-tabs::-webkit-scrollbar { display: none; }
+@media (min-width: 768px) { .cr-tabs-sticky { justify-content: center; } }
+.cr-tab { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; min-height: 2.5rem; padding-inline: 1rem; border-radius: 999px; font-size: 0.875rem; font-weight: 500; white-space: nowrap; color: var(--cr-ink-soft); transition: color 200ms linear, transform 160ms var(--cr-ease-quart); }
+.cr-tab:active { transform: scale(0.97); }
+.cr-tab[aria-current="true"] { color: var(--cr-bg); }
+/* Until the script has placed the sliding highlight, the active tab carries it itself. */
+.cr-tabs:not(.has-thumb) .cr-tab[aria-current="true"] { background: var(--cr-ink); }
+.cr-tab-thumb { position: absolute; left: 0; top: 0.25rem; bottom: 0.25rem; width: 0; border-radius: 999px; background: var(--cr-ink); opacity: 0; transition: transform 400ms var(--cr-ease-expo), width 400ms var(--cr-ease-expo); }
+.cr-tabs.has-thumb .cr-tab-thumb { opacity: 1; }
+.cr-cats { display: grid; gap: 5rem; margin-top: 2.5rem; }
+@media (min-width: 1024px) { .cr-cats { gap: 7rem; } }
+.cr-cat { scroll-margin-top: calc(var(--cr-bar) + 5rem); }
+.cr-rows { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 2.5rem; margin-top: 2rem; border-top: 1px solid var(--cr-line); }
+@media (min-width: 768px) {
+  .cr-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 0; }
+  .cr-row:nth-child(-n + 2) { border-top: 1px solid var(--cr-line); }
+}
+.cr-row { position: relative; isolation: isolate; display: flex; align-items: center; gap: 1rem; padding-block: 1.25rem; border-bottom: 1px solid var(--cr-line); min-width: 0; }
+.cr-thumb { position: relative; width: 4rem; height: 4rem; flex: none; overflow: hidden; border-radius: 1rem; background: var(--cr-bg-2); }
+.cr-thumb img { mix-blend-mode: var(--cr-photo-blend, multiply); }
+@media (min-width: 640px) { .cr-thumb { width: 5rem; height: 5rem; } }
+.cr-row-main { min-width: 0; flex: 1; }
+.cr-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+.cr-row-name { font-size: 1rem; font-weight: 500; line-height: 1.35; color: var(--cr-ink); overflow-wrap: anywhere; }
+.cr-row.is-sold .cr-row-name { color: var(--cr-ink-soft); }
+.cr-row-desc { margin-top: 0.125rem; font-size: 0.875rem; line-height: 1.5; color: var(--cr-ink-soft); }
+.cr-allergens { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.375rem; }
+.cr-chip { display: inline-flex; justify-content: center; min-width: 1.25rem; border-radius: 999px; padding-inline: 0.375rem; font-size: 0.6875rem; line-height: 1.125rem; font-variant-numeric: tabular-nums; color: var(--cr-ink-mute); box-shadow: inset 0 0 0 1px var(--cr-line-strong); }
+.tpl-crema .cr-row-price { flex: none; font-size: 1.25rem; font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: 0; }
+.cr-row-price.is-sold { text-decoration: line-through; color: var(--cr-ink-soft); }
+.cr-legend { margin-top: 4rem; }
+.cr-legend dl { display: grid; grid-template-columns: 1fr; gap: 0.25rem 2rem; margin-top: 0.75rem; font-size: 0.8125rem; color: var(--cr-ink-mute); }
+@media (min-width: 640px) { .cr-legend dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .cr-legend dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.cr-legend dl > div { display: flex; gap: 0.5rem; }
+.cr-legend dt { min-width: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--cr-ink-soft); }
+.cr-legend dd { margin: 0; }
+.cr-totop { margin-top: 2.5rem; }
+
+/* Footer: three columns from 768 px over a hairline, then the small print. */
+.cr-footer { margin-top: 2rem; border-top: 1px solid var(--cr-line); }
+.cr-footer-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3rem; padding-block: 4rem; }
+@media (min-width: 768px) { .cr-footer-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); padding-block: 5rem; } }
+.cr-brand-footer { display: inline-flex; flex: none; }
+.cr-brand-footer .cr-wordmark { font-size: 1.5rem; white-space: normal; overflow-wrap: anywhere; }
+.cr-footer-tagline { margin-top: 1rem; max-width: 20rem; color: var(--cr-ink-soft); }
+.cr-footer-note { margin-top: 0.5rem; max-width: 20rem; font-size: 0.875rem; color: var(--cr-ink-soft); }
+.cr-footer-h { font-size: 0.875rem; font-weight: 600; color: var(--cr-ink); }
+.cr-footer-text { margin-top: 1rem; color: var(--cr-ink-soft); }
+.cr-footer-link { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; margin-top: 0.5rem; color: var(--cr-ink-soft); text-underline-offset: 4px; }
+.cr-footer-phone { margin-top: 1rem; color: var(--cr-ink); }
+.cr-footer-base { display: flex; flex-direction: column; gap: 0.25rem; padding-bottom: 2.5rem; font-size: 0.75rem; color: var(--cr-ink-mute); }
+@media (min-width: 640px) { .cr-footer-base { flex-direction: row; align-items: center; justify-content: space-between; } }
+.cr-powered { display: inline-flex; min-height: 44px; align-items: center; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--cr-line-strong); }
+
+/* Hover only where a real pointer exists, so touch never gets a stuck hover. */
+@media (hover: hover) and (pointer: fine) {
+  .cr-navlink:not(.is-current):hover { color: var(--cr-ink); }
+  .tpl-crema .cr-lang button:not([aria-pressed="true"]):hover { color: var(--cr-ink); }
+  .cr-btn-ghost:hover, .cr-btn-outline:hover, .cr-pill-line:hover { background: var(--cr-bg-2); }
+  .cr-btn:hover .cr-btn-icon { transform: translate(2px, -2px); }
+  .cr-btn-ghost:hover .cr-btn-icon, .cr-btn-outline:hover .cr-btn-icon { background: var(--cr-raised); }
+  .cr-lift { transition: transform 400ms var(--cr-ease-expo), box-shadow 400ms var(--cr-ease-expo); }
+  .cr-lift:hover { transform: translateY(-3px); box-shadow: var(--cr-shadow-float); }
+  .cr-tile:hover .cr-tile-photo img { transform: scale(1.04); }
+  .cr-marquee:hover .cr-marquee-track { animation-play-state: paused; }
+  .cr-tab:not([aria-current="true"]):hover { color: var(--cr-ink); }
+  .cr-footer-link:hover { color: var(--cr-ink); text-decoration: underline; }
+  .cr-powered:hover { color: var(--cr-ink); }
+}
+
+/* Motion. The hero entrance: fade up with a touch of blur, staggered through inline animation-delay. */
+.cr-rise { animation: cr-rise 700ms var(--cr-ease-expo) both; }
+@keyframes cr-rise { from { opacity: 0; transform: translateY(22px); filter: blur(6px); } to { opacity: 1; transform: none; filter: blur(0); } }
+/* Scroll reveals and the photo drift are tied to the scroll position itself, only where the browser can do that in CSS.
+   Elsewhere the content is simply there: nothing waits on a script to become visible. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .cr-reveal { animation: cr-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+    .cr-parallax-inner { animation: cr-drift linear both; animation-timeline: view(); animation-range: entry 0% exit 100%; }
+  }
+}
+@keyframes cr-drift { from { transform: translateY(-12%); } to { transform: translateY(12%); } }
+.cr-flash { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; background: var(--cr-accent-soft); animation: cr-flash 2.2s ease-out both; }
+@keyframes cr-flash { 0%, 65% { opacity: 1; } 100% { opacity: 0; } }
+.tpl-crema :focus-visible { outline: 2px solid var(--cr-accent-text); outline-offset: 3px; border-radius: 4px; }
+.tpl-crema .cr-btn:focus-visible, .tpl-crema .cr-pill:focus-visible, .tpl-crema .cr-navlink:focus-visible, .tpl-crema .cr-tab:focus-visible, .tpl-crema .cr-lang button:focus-visible { border-radius: 999px; }
+.tpl-crema .cr-tile:focus-visible { border-radius: var(--cr-radius); }
+@media (prefers-reduced-motion: reduce) {
+  .tpl-crema *, .tpl-crema *::before, .tpl-crema *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  /* The flash must still reach its final frame (opacity 0): `useLiveSite` never clears `changed`, so `animation: none` would leave
+     a permanent accent wash on every row that ever changed. A 1 ms run with `both` fill lands on the end state at once.
+     test/template-crema.test.ts asserts this rule stays inside the reduced-motion block. */
+  .tpl-crema .cr-flash { animation: cr-flash 1ms linear both !important; }
+  .cr-tilt-card { transform: none; }
+  .cr-strip { scroll-snap-type: none; }
+}

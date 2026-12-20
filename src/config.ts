@@ -45,6 +45,29 @@ export interface Config {
   maxSitesPerDay: number;
   /** For https://t.me/<bot>?start=<code> links on the wizard's done page. */
   telegramBotUsername: string | null;
+  /**
+   * CHAT_BUILDER_ENABLED (default false): a chat with no venue can build a site by answering questions (src/builder): it opens
+   * t.me/<bot>?start=NEW or writes /new. Off = such a chat gets the no-access line, as before. Turn it on only after
+   * supabase/migrations/2026-12-20-chat-built-sites.sql is applied (the publish writes created_via 'chat').
+   */
+  chatBuilderEnabled: boolean;
+  /**
+   * CHAT_BUILDER_ASK_PART (default true): the builder first asks "a website, social media or both"; social media only creates a venue
+   * without a website. false = every build is a website and the question is not asked.
+   */
+  chatBuilderAskPart: boolean;
+  /**
+   * CHAT_BUILDER_PREVIEW (default true): a website built in the chat starts as a PREVIEW (src/billing/preview.ts): a "Preview" bar on
+   * the page, hidden from search engines, PREVIEW_CHANGE_LIMIT changes, taken down after PREVIEW_DAYS. It becomes a normal site when the
+   * owner pays, or with `npm run venue:set -- --slug <slug> --preview off`. false = chat-built sites are normal sites from the start.
+   */
+  chatBuilderPreview: boolean;
+  /**
+   * CHAT_SOCIAL_FREE (default true): the social media part of a venue made in the chat costs nothing for now: no free trial is started
+   * for it, so with billing on it is not limited and never paused. false = it follows billing like a venue made on /start (the free
+   * trial starts when the venue is created). Without BILLING_ENABLED the switch changes nothing.
+   */
+  chatSocialFree: boolean;
   /** Meta app secret (App settings → Basic); verifies webhook signatures. Required with any Meta token. */
   metaAppSecret: string | null;
   /** Random string pasted into the app's Webhooks "Verify token" field. */
@@ -216,6 +239,10 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     rateSalt: optional("RATE_SALT") ?? "dev-salt",
     maxSitesPerDay: maxSites,
     telegramBotUsername: optional("TELEGRAM_BOT_USERNAME")?.replace(/^@/, "") ?? null,
+    chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
+    chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
+    chatBuilderPreview: !/^(0|false)$/i.test(optional("CHAT_BUILDER_PREVIEW") ?? ""),
+    chatSocialFree: !/^(0|false)$/i.test(optional("CHAT_SOCIAL_FREE") ?? ""),
     metaAppSecret,
     metaVerifyToken,
     metaPageToken,

@@ -34,9 +34,9 @@ export interface Holiday {
   note_en: string;
 }
 
-export type TemplateId = "classic" | "nocturne" | "lumen" | "furna" | "mehana" | "kvartal";
+export type TemplateId = "classic" | "nocturne" | "lumen" | "furna" | "mehana" | "kvartal" | "crema";
 // Newest designs first: this order drives the wizard chooser, the Look step and the dashboard template menu.
-export const TEMPLATE_IDS: readonly TemplateId[] = ["furna", "mehana", "kvartal", "classic", "nocturne", "lumen"];
+export const TEMPLATE_IDS: readonly TemplateId[] = ["crema", "furna", "mehana", "kvartal", "classic", "nocturne", "lumen"];
 export type BusinessType = "cafe" | "bar" | "restaurant";
 export const BUSINESS_TYPES: readonly BusinessType[] = ["cafe", "bar", "restaurant"];
 export type VenueStatus = "draft" | "live";
@@ -48,11 +48,11 @@ export type SiteMode = "claudia" | "own" | "none";
 export const SITE_MODES: readonly SiteMode[] = ["claudia", "own", "none"];
 /**
  * How the venue was made. operator = by us (venue:create, the demo, seeds; the default, and every venue before this column), wizard =
- * published from the website wizard, start = created by the owner on /start (paths B and C). Self-serve own sites ("start") never redirect
- * visitors off our domain (see ownSiteRedirect).
+ * published from the website wizard, start = created by the owner on /start (paths B and C), chat = built by the owner in the chat
+ * (src/builder). Self-serve own sites ("start") never redirect visitors off our domain (see ownSiteRedirect).
  */
-export type CreatedVia = "operator" | "wizard" | "start";
-export const CREATED_VIA: readonly CreatedVia[] = ["operator", "wizard", "start"];
+export type CreatedVia = "operator" | "wizard" | "start" | "chat";
+export const CREATED_VIA: readonly CreatedVia[] = ["operator", "wizard", "start", "chat"];
 
 /** Billing plans (2026-10-19): admin = website changes, social = social media, comments and boosts, both = everything. */
 export type Plan = "admin" | "social" | "both";
@@ -163,6 +163,14 @@ export interface Venue extends VenueBilling {
   site_platform: SitePlatform | null;
   /** Server-only (never in the public feed). */
   created_via: CreatedVia;
+  /**
+   * Server-only (never in the public feed). ISO of the moment a site became a PREVIEW: shown with a preview bar, kept out of search
+   * engines, limited to a few changes and taken down after PREVIEW_DAYS (src/billing/preview.ts). null = a normal site. Set when a
+   * site is built in the chat; cleared when the owner pays or the operator puts it live.
+   */
+  preview_since: string | null;
+  /** Server-only. Which preview reminder has gone out ("soon" = it ends in a few days, "ended" = it is over); null = none yet. */
+  preview_reminder_sent: TrialReminder | null;
   created_at: string;
 }
 
