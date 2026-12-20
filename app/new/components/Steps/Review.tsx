@@ -7,8 +7,9 @@ import { publishOnce, type SaveSnapshot } from "../autosave";
 import { Button, Status } from "../Field";
 import type { StepProps } from "../types";
 import { useT } from "../useWizardText";
+import { venuePublicUrl } from "@/src/server/host";
 
-export function Review({ id, draft, errors, goTo, onPublished, baseUrl, flush, saveSnapshot, apps = ["telegram"] }: StepProps & {
+export function Review({ id, draft, errors, goTo, onPublished, baseUrl, sitesDomain = null, flush, saveSnapshot, apps = ["telegram"] }: StepProps & {
   errors: PublishError[];
   goTo: (s: WizardStep) => void;
   onPublished: (r: PublishResponse) => void;
@@ -43,7 +44,7 @@ export function Review({ id, draft, errors, goTo, onPublished, baseUrl, flush, s
   }
   const rows: [string, string][] = [
     [t("review.name"), draft.name || "—"],
-    [t("review.address"), draft.slug ? `${baseUrl}/${draft.slug}` : "—"],
+    [t("review.address"), draft.slug ? venuePublicUrl(baseUrl, draft.slug, sitesDomain) : "—"],
     [t("review.template"), t(`chooser.template.${draft.template}` as "chooser.template.classic")],
     [t("review.hours"), t("review.hoursSummary", { open: openDays, closed: 7 - openDays })],
     [t("review.menu"), t("review.menuSummary", { items, cats: draft.categories.length })],

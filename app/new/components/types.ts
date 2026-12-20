@@ -20,6 +20,8 @@ export interface StepProps {
   addMedia: (m: Media, file?: File) => void;
   /** PUBLIC_BASE_URL, for the "your site will be at" hint. */
   baseUrl: string;
+  /** SITES_DOMAIN (e.g. getclaudia.app): the site will be at <slug>.<domain>; null = at <baseUrl>/<slug>. */
+  sitesDomain?: string | null;
   /** false without ANTHROPIC_API_KEY: AI controls render an explanation instead. */
   aiAvailable: boolean;
   /**

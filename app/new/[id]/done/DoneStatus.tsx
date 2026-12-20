@@ -9,6 +9,7 @@ import type { DeployInfo, VenueStatus } from "@/src/domain/types";
 import { LangToggle, useLang } from "@/src/i18n";
 import type { AppChannel, ConnectedApp } from "@/src/server/connect-apps";
 import { AppIcon, APP_NAMES, ConnectApps, parseOwnerCode, type AppLink } from "@/app/components/ConnectApps";
+import { venuePublicUrl } from "@/src/server/host";
 import { startTickNudge } from "@/app/components/tickNudge";
 
 /** GET /api/new/[id]/status (WizardStatusResponse). */
@@ -48,6 +49,8 @@ interface Props {
   apps: AppChannel[];
   adminKey: string;
   baseUrl: string;
+  /** SITES_DOMAIN: the hosted site is <slug>.<domain> when set. */
+  sitesDomain?: string | null;
   initial: DoneStatusResponse;
   fetcher?: typeof fetch;
   /** This server can connect Facebook/Instagram for posting: show the pointer to the dashboard's card. */
@@ -67,7 +70,7 @@ const isLocalized = (d: unknown): d is { bg: string; en: string } =>
   typeof d === "object" && d !== null && typeof (d as { bg?: unknown }).bg === "string" && typeof (d as { en?: unknown }).en === "string";
 
 /** App hand-off (deep links, raw code, QR), then a status line polled every 5 s until the site is live. */
-export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, initial, fetcher = defaultFetch, social = false, onboardingHref, loginHref }: Props) {
+export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, sitesDomain = null, initial, fetcher = defaultFetch, social = false, onboardingHref, loginHref }: Props) {
   const { lang, t } = useLang();
   const [status, setStatus] = useState(initial);
   // "Connect another app": a fresh single-use owner code from POST /invite; cleared once one more chat links with it.
@@ -146,7 +149,7 @@ export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, ini
     setAsking(false);
   }
 
-  const hostedUrl = `${baseUrl}/${slug}`;
+  const hostedUrl = venuePublicUrl(baseUrl, slug, sitesDomain);
   const adminUrl = `/admin/${encodeURIComponent(slug)}?key=${encodeURIComponent(adminKey)}`;
   const liveUrl = status.site_url ?? status.deploy?.url ?? null;
   const dot = phase === "live" ? "bg-accent" : phase === "error" ? "bg-clay" : "bg-amber";

@@ -14,6 +14,7 @@ import { emptyDraft } from "@/src/wizard/schema";
 import { NoDraft } from "../components/NoDraft";
 import type { IgReturn } from "../components/types";
 import { Wizard } from "../components/Wizard";
+import { parseSitesDomain } from "@/src/server/host";
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
@@ -51,7 +52,7 @@ export default async function Page(props: PageProps<"/new/[id]">) {
   const igReturn = instagramAvailable ? readIgReturn(await props.searchParams) : null;
   return (
     <LangProvider defaultLang={draft.default_lang}>
-      <Wizard id={id} initialDraft={draft} initialMedia={site.media} baseUrl={deps.config.publicBaseUrl} aiAvailable={aiAvailable} now={now} instagramAvailable={instagramAvailable} igReturn={igReturn} apps={enabledApps(deps.config)} slugLocked={venue.status === "live"} />
+      <Wizard id={id} initialDraft={draft} initialMedia={site.media} baseUrl={deps.config.publicBaseUrl} sitesDomain={parseSitesDomain(process.env)} aiAvailable={aiAvailable} now={now} instagramAvailable={instagramAvailable} igReturn={igReturn} apps={enabledApps(deps.config)} slugLocked={venue.status === "live"} />
     </LangProvider>
   );
 }

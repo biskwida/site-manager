@@ -1,4 +1,5 @@
 // src/server/admin.ts
+import { venuePublicUrl } from "./host";
 import { limitReachedLine, usageLine } from "../bot/limit";
 import type { Messenger } from "../bot/messenger";
 import { invertChanges } from "../domain/changes";
@@ -132,14 +133,14 @@ export async function adminOverview(store: Store, venue: Venue, now: Date, baseU
   return {
     venue: { id: venue.id, slug: venue.slug, name: venue.name, tz: venue.tz, default_lang: venue.default_lang },
     now: now.toISOString(),
-    public_url: `${baseUrl}/${venue.slug}`,
+    public_url: venuePublicUrl(baseUrl, venue.slug),
     template: venue.template,
     status: venue.status,
     hosted,
     own_site: ownSite,
     site_mode: venue.site_mode,
     deploy,
-    site_url: ownSite ? (venue.site_url as string) : deploy?.status === "ready" && deploy.url ? deploy.url : `${baseUrl}/${venue.slug}`,
+    site_url: ownSite ? (venue.site_url as string) : deploy?.status === "ready" && deploy.url ? deploy.url : venuePublicUrl(baseUrl, venue.slug),
     custom_domain: deploy?.custom_domain ?? null,
     domain_verified: deploy?.custom_domain ? (deploy.domain_verified ?? false) : null,
     // Summaries and previews without the keep markers their chat copies carry (src/domain/format.ts keep).

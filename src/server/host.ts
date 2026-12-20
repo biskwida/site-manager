@@ -39,3 +39,46 @@ export function hostRedirect(url: URL, appHost: string | null, legacyHosts: read
   if (!APP_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return null;
   return new URL(`${path}${url.search}`, `https://${host}`);
 }
+
+/** A venue address on its own subdomain: one DNS label shaped like a slug (src/wizard/schema.ts SLUG_RE). */
+const SITE_LABEL_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,38}$/;
+/** Labels that are never a venue, even when a wildcard routes them here (www redirects to the apex; mail names have their own DNS). */
+const NON_SITE_LABELS = new Set(["www", "app", "api", "admin", "mail", "send", "rsend", "new", "start", "login", "dashboard"]);
+
+/**
+ * SITES_DOMAIN: the domain whose subdomains are venue sites (`coffique.getclaudia.app`), cleaned like APP_HOST. No default: empty
+ * means venue sites stay at `<base>/<slug>` and no subdomain is routed. Needs a wildcard domain (`*.getclaudia.app`) on the project.
+ */
+export function parseSitesDomain(env: Record<string, string | undefined>): string | null {
+  const raw = env.SITES_DOMAIN?.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/:].*$/, "").replace(/^\*\./, "");
+  return raw || null;
+}
+
+/** The venue slug a hostname names under the sites domain (`coffique.getclaudia.app` → `coffique`), or null for any other host. */
+export function siteSlugForHost(hostname: string, sitesDomain: string | null): string | null {
+  if (!sitesDomain) return null;
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  const suffix = `.${sitesDomain}`;
+  if (!host.endsWith(suffix)) return null;
+  const label = host.slice(0, -suffix.length);
+  if (!SITE_LABEL_RE.test(label) || NON_SITE_LABELS.has(label)) return null;
+  return label;
+}
+
+/**
+ * The internal path a request on a venue subdomain is served from: `/` → `/<slug>`, `/menu` → `/<slug>/menu`. A path that already
+ * starts with the venue's own slug (the templates' `/<slug>/menu` links) is served as it is. null when the host is not a venue
+ * subdomain. Owner pages never live on a venue subdomain: `/dashboard` there becomes `/<slug>/dashboard`, which is a 404.
+ */
+export function siteRewritePath(url: URL, sitesDomain: string | null): string | null {
+  const slug = siteSlugForHost(url.hostname, sitesDomain);
+  if (!slug) return null;
+  const path = url.pathname;
+  if (path === `/${slug}` || path.startsWith(`/${slug}/`)) return null;
+  return path === "/" ? `/${slug}` : `/${slug}${path}`;
+}
+
+/** A venue's public address: `https://<slug>.<SITES_DOMAIN>` when the sites domain is set, else `<base>/<slug>` on the app host. */
+export function venuePublicUrl(baseUrl: string, slug: string, sitesDomain: string | null = parseSitesDomain(process.env)): string {
+  return sitesDomain ? `https://${slug}.${sitesDomain}` : `${baseUrl}/${slug}`;
+}

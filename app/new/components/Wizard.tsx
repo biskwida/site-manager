@@ -28,8 +28,8 @@ function referencedMedia(d: WizardDraft): Set<string> {
   return new Set(ids.filter((x): x is string => typeof x === "string"));
 }
 
-export function Wizard({ id, initialDraft, initialMedia, baseUrl, aiAvailable, now, instagramAvailable = false, igReturn = null, apps, slugLocked = false }: {
-  id: string; initialDraft: WizardDraft; initialMedia: Media[]; baseUrl: string; aiAvailable: boolean; now: number;
+export function Wizard({ id, initialDraft, initialMedia, baseUrl, sitesDomain = null, aiAvailable, now, instagramAvailable = false, igReturn = null, apps, slugLocked = false }: {
+  id: string; initialDraft: WizardDraft; initialMedia: Media[]; baseUrl: string; sitesDomain?: string | null; aiAvailable: boolean; now: number;
   /** INSTAGRAM_APP_ID/SECRET are set on this server. */
   instagramAvailable?: boolean;
   /** The messaging apps this server answers (enabledApps). */
@@ -134,7 +134,7 @@ export function Wizard({ id, initialDraft, initialMedia, baseUrl, aiAvailable, n
   }
 
   const closePreview = useCallback(() => setPreviewOpen(false), []);
-  const stepProps: StepProps = { slugLocked, id, draft, media: shownMedia, update, addMedia, baseUrl, aiAvailable, fieldErrors, instagramAvailable, apps, igReturn: ig, onIgConsumed: consumeIg, flush: () => flush() };
+  const stepProps: StepProps = { slugLocked, id, draft, media: shownMedia, update, addMedia, baseUrl, sitesDomain, aiAvailable, fieldErrors, instagramAvailable, apps, igReturn: ig, onIgConsumed: consumeIg, flush: () => flush() };
   const saveText = {
     idle: "",
     saving: t("save.saving"),
