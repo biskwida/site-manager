@@ -59,6 +59,11 @@ alter table public.venues add constraint venues_site_platform_check check (site_
 alter table public.venues add column if not exists created_via text not null default 'operator';
 alter table public.venues drop constraint if exists venues_created_via_check;
 alter table public.venues add constraint venues_created_via_check check (created_via in ('operator', 'wizard', 'start', 'chat'));
+-- Preview until paid (2026-12-20, chat-built sites): when the preview began; null = a normal site. Owner-only, never granted to anon.
+alter table public.venues add column if not exists preview_since timestamptz;
+alter table public.venues add column if not exists preview_reminder_sent text;
+alter table public.venues drop constraint if exists venues_preview_reminder_sent_check;
+alter table public.venues add constraint venues_preview_reminder_sent_check check (preview_reminder_sent is null or preview_reminder_sent in ('soon', 'ended'));
 -- Billing (2026-10-19, Task 6): plan, free trial and Stripe ids. Owner-only (not granted to anon). Existing venues are grandfathered to plan 'both', status 'active'
 -- on the run that adds the columns. billing_events (below) holds the Stripe event ids already handled.
 do $$

@@ -163,6 +163,14 @@ export interface Venue extends VenueBilling {
   site_platform: SitePlatform | null;
   /** Server-only (never in the public feed). */
   created_via: CreatedVia;
+  /**
+   * Server-only (never in the public feed). ISO of the moment a site became a PREVIEW: shown with a preview bar, kept out of search
+   * engines, limited to a few changes and taken down after PREVIEW_DAYS (src/billing/preview.ts). null = a normal site. Set when a
+   * site is built in the chat; cleared when the owner pays or the operator puts it live.
+   */
+  preview_since: string | null;
+  /** Server-only. Which preview reminder has gone out ("soon" = it ends in a few days, "ended" = it is over); null = none yet. */
+  preview_reminder_sent: TrialReminder | null;
   created_at: string;
 }
 

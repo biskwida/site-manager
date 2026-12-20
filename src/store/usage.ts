@@ -19,7 +19,7 @@ export interface ChangeUsage extends LimitState {
 }
 
 /** The venue's fields the change limit reads; the billing ones are optional (a caller that has none gets the plain monthly limit). */
-type UsageVenue = Pick<Venue, "id" | "tz" | "change_limit"> & Partial<BillingFields>;
+type UsageVenue = Pick<Venue, "id" | "tz" | "change_limit"> & Partial<BillingFields> & Partial<Pick<Venue, "preview_since">>;
 /** The store as the usage code uses it: its billing settings (Store.billingConfig) decide the trial and plan limits. */
 type UsageStore = Pick<Store, "countAppliedChangeSets"> & Pick<Partial<Store>, "billingConfig">;
 

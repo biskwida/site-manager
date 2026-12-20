@@ -1,0 +1,44 @@
+// src/billing/preview.ts
+// Pure (no store, no Stripe): the rules of a PREVIEW site. A site built in the chat (src/builder) starts as a preview: the owner and
+// anyone with the link can open it, with a bar that says it is a preview; search engines are asked to stay away; the owner gets a few
+// changes to try Claudia out; and after PREVIEW_DAYS the page is taken down (nothing is deleted). It becomes a normal site when the
+// owner pays (the Stripe webhook clears venues.preview_since) or the operator puts it live (`npm run venue:set -- --preview off`).
+// Only the WEBSITE is limited: posting to social media is never part of the preview.
+import type { Venue } from "../domain/types";
+
+const DAY = 86_400_000;
+/** How long a preview stays up. */
+export const PREVIEW_DAYS = 30;
+/** Applied changes the owner gets over the whole preview (the same counting as the monthly limit, src/domain/limits.ts). */
+export const PREVIEW_CHANGE_LIMIT = 20;
+/** The "it ends soon" reminder goes out this many days before the end. */
+export const PREVIEW_SOON_DAYS = 3;
+
+type PreviewFields = Pick<Venue, "preview_since">;
+
+export function isPreview(v: PreviewFields): boolean {
+  return v.preview_since !== null;
+}
+
+/** ISO of the moment the preview is taken down; null for a normal site. */
+export function previewEndsAt(v: PreviewFields): string | null {
+  return v.preview_since === null ? null : new Date(Date.parse(v.preview_since) + PREVIEW_DAYS * DAY).toISOString();
+}
+
+/** The ISO [from, to) the preview's changes are counted in; null for a normal site. */
+export function previewWindow(v: PreviewFields): { from: string; to: string } | null {
+  const to = previewEndsAt(v);
+  return v.preview_since === null || to === null ? null : { from: v.preview_since, to };
+}
+
+/** The preview ran out: the page is no longer shown and no new change is taken. False for a normal site. */
+export function previewOver(v: PreviewFields, now: Date): boolean {
+  const end = previewEndsAt(v);
+  return end !== null && Date.parse(end) <= now.getTime();
+}
+
+/** Whole days left, rounded up (0 once it is over); null for a normal site. */
+export function previewDaysLeft(v: PreviewFields, now: Date): number | null {
+  const end = previewEndsAt(v);
+  return end === null ? null : Math.max(0, Math.ceil((Date.parse(end) - now.getTime()) / DAY));
+}

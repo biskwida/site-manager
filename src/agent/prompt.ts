@@ -57,6 +57,11 @@ export interface UserMessageContext {
   heldMediaIds?: string[];
   text: string;
   source: "text" | "voice" | "photo";
+  /**
+   * Set while the venue's site is a PREVIEW (src/billing/preview.ts): the owner-facing line that says how the site goes live, in
+   * the owner's base language (goLiveLine).
+   */
+  previewGoLive?: string;
 }
 
 export function userMessage(c: UserMessageContext): string {
@@ -65,6 +70,7 @@ export function userMessage(c: UserMessageContext): string {
     `Now: ${c.nowText}.`,
     `Owner language: ${languageName(c.lang)}. Member role: ${c.role}.`,
   ];
+  if (c.previewGoLive) parts.push(`This site is a preview: built in the chat and not paid for yet, so it carries a "Preview" bar and takes a limited number of changes. You cannot put it live yourself. If the owner asks to put it live, publish it for real, remove the preview bar or pay, reply with this line as it is and nothing else: "${c.previewGoLive}"`);
   if (c.memory) parts.push("", c.memory);
   if (c.correctionFor) parts.push("", `The owner tapped ✏️ Change on proposal ${c.correctionFor}: this message corrects it; propose the corrected version (it replaces the old one).`);
   if (c.correctionFor && c.correctionComments?.length) {

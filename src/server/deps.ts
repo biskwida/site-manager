@@ -182,6 +182,22 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     connect: sync ? (venueId, siteUrl, code) => connectWordPress({ store: s, secretKey: destinationSecretKey, allowLocal: isMemory }, venueId, siteUrl, code) : undefined,
     // Without a deployer the hosted /<slug> is the site: nothing to publish, so no hook (and no "publishing" line).
     onOwnerJoined: deployer ? startDeploy : undefined,
+    // /live on a preview site while billing is off: the operator gets a short mail (OPS_EMAILS; nothing without RESEND_API_KEY) with
+    // the command that puts the site live. Only the venue's name and address go into it, never who asked.
+    onLiveAsked: (venue) =>
+      o.defer(async () => {
+        const site = `${config.publicBaseUrl}/${venue.slug}`;
+        const cmd = `npm run venue:set -- --slug ${venue.slug} --preview off`;
+        const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        for (const to of config.opsEmails) {
+          const r = await sendEmail(
+            { to, subject: `Claudia: ${venue.slug} asks to go live`, text: `The owner of the preview site "${venue.name}" wrote /live.\n${site}\n\nTo put it live:\n${cmd}\n`, html: `<p>The owner of the preview site “${esc(venue.name)}” wrote /live.</p><p><a href="${esc(site)}">${esc(site)}</a></p><p>To put it live:</p><pre>${esc(cmd)}</pre>` },
+            { apiKey: config.resendApiKey, from: config.emailFrom },
+            o.fetch,
+          );
+          if (r.status !== "sent") log(`[preview] go-live note for ${venue.slug}: ${r.status}`);
+        }
+      }),
     // A site built in the chat (src/builder). The build runs after the webhook answered and reads the messenger when it runs.
     builder: config.chatBuilderEnabled
       ? {
@@ -189,7 +205,18 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
           startBuild: (venueId, chatRef) =>
             o.defer(() =>
               buildSite(
-                { store: store2, messenger, client: anthropic, model: config.agentModel, baseUrl: config.publicBaseUrl, now: () => new Date(), afterCreated: (venue) => afterVenueCreated(venue, { store: store2, config }) },
+                {
+                  store: store2,
+                  messenger,
+                  client: anthropic,
+                  model: config.agentModel,
+                  baseUrl: config.publicBaseUrl,
+                  now: () => new Date(),
+                  preview: config.chatBuilderPreview,
+                  startDeploy,
+                  // While social media is free (CHAT_SOCIAL_FREE) no trial is started for it; otherwise it follows billing from the start.
+                  afterCreated: config.chatSocialFree ? undefined : (venue) => afterVenueCreated(venue, { store: store2, config }),
+                },
                 venueId,
                 chatRef,
               ),

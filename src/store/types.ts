@@ -55,6 +55,8 @@ export interface NewVenue {
   business_type?: BusinessType;
   status?: VenueStatus;
   wizard_draft?: WizardDraft | null;
+  /** A preview site from the start (see Venue.preview_since); default null. */
+  preview_since?: string | null;
   /** The venue's own external site (https); see Venue.site_url. */
   site_url?: string | null;
   /** Default "claudia". */
@@ -108,7 +110,7 @@ export interface NewChangeSet {
 export type ChangeSetPatch = Partial<Pick<ChangeSet, "status" | "apply_at" | "reminded_at" | "decided_at" | "applied_at" | "reverted_by" | "message_ref" | "preview_bg" | "preview_en" | "proposal_refs" | "summary_bg" | "summary_en">>;
 export type VenuePatch = Partial<Pick<Venue,
   "slug" | "name" | "tagline_bg" | "tagline_en" | "about_bg" | "about_en" | "address" | "phone" | "maps_url" | "instagram" |
-  "hours" | "tz" | "default_lang" | "theme" | "template" | "business_type" | "status" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" |
+  "hours" | "tz" | "default_lang" | "theme" | "template" | "business_type" | "status" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" |
   "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" |
   "plan" | "billing_status" | "trial_started_at" | "trial_ends_at" | "past_due_since" | "stripe_customer_id" | "stripe_subscription_id" | "trial_reminder_sent" | "website_fee_paid">>;
 
@@ -577,6 +579,17 @@ export interface Store {
    * reminder is marked; "ended" while the marker is not "ended" yet (it may be "soon"). True when this call claimed it. Throws on an unknown venue.
    */
   claimTrialReminder(venueId: string, kind: TrialReminder): Promise<boolean>;
+  /**
+   * The same claim for a PREVIEW site's two reminders (venues.preview_reminder_sent; src/billing/preview-reminders.ts), and only while
+   * the venue is still a preview (preview_since set). True when this call claimed it. Throws on an unknown venue.
+   */
+  claimPreviewReminder(venueId: string, kind: TrialReminder): Promise<boolean>;
+  /**
+   * A preview site becomes a normal site: clears preview_since (and the reminder marker) in ONE conditional update, so of two callers
+   * (two deliveries of a Stripe event, the operator's command) only one is told it went live. True when this call ended the preview;
+   * false when the venue was not a preview. Throws on an unknown venue.
+   */
+  endPreview(venueId: string): Promise<boolean>;
 }
 
 // --- Daily backups (appended 2026-12-10; supabase/migrations/2026-12-10-venue-backups.sql, src/backup/) ---

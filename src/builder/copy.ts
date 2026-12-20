@@ -49,6 +49,8 @@ const BG = {
   alreadyLinked: (name: string) => `Този чат вече управлява ${name}. Нов сайт се започва от друг профил.`,
   startHint: "Нямате код? Напишете /new и ще направим сайта на вашето заведение тук, в чата.",
   ready: (name: string, url: string) => `Готово! Сайтът на ${name} е тук:\n${url}`,
+  /** After `ready` when the new site is a preview (src/billing/preview.ts); `how` says how it goes live. */
+  previewNote: (days: number, changes: number, how: string) => `Засега това е преглед: всеки с линка може да го отвори, на него има лента „Преглед“, а Google още не го показва. Остава ${days} дни и можете да направите до ${changes} промени. ${how}`,
   todoHead: "Какво още липсва:",
   todo: {
     hours: "Работното време е примерно. Напишете ми вашето, например „Работим всеки ден от 8 до 20“.",
@@ -104,6 +106,7 @@ const EN: typeof BG = {
   alreadyLinked: (name) => `This chat already manages ${name}. A new site is started from another account.`,
   startHint: "No code? Write /new and we will build your venue's website right here in the chat.",
   ready: (name, url) => `Done! The website of ${name} is here:\n${url}`,
+  previewNote: (days, changes, how) => `For now this is a preview: anyone with the link can open it, it carries a "Preview" bar, and Google does not show it yet. It stays for ${days} days and you can make up to ${changes} changes. ${how}`,
   todoHead: "What is still missing:",
   todo: {
     hours: "The opening hours are sample hours. Tell me yours, for example “We are open every day from 8 to 20”.",

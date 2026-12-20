@@ -61,6 +61,9 @@ export function toVenue(r: Row): Venue {
     // Missing before the migration is applied (or any unknown value): not asked.
     created_via: r.created_via === "wizard" || r.created_via === "start" || r.created_via === "chat" ? r.created_via : "operator",
     site_platform: SITE_PLATFORMS.includes(r.site_platform as SitePlatform) ? (r.site_platform as SitePlatform) : null,
+    // Missing before the migration is applied: not a preview.
+    preview_since: isoOrNull(r.preview_since),
+    preview_reminder_sent: r.preview_reminder_sent === "soon" || r.preview_reminder_sent === "ended" ? r.preview_reminder_sent : null,
     // Billing (2026-10-19). Missing before the migration is applied (or any unknown value): not set.
     plan: PLAN_IDS.includes(r.plan as Plan) ? (r.plan as Plan) : null,
     billing_status: BILLING_STATUSES.includes(r.billing_status as BillingStatus) ? (r.billing_status as BillingStatus) : null,
@@ -719,6 +722,24 @@ export class SupabaseStore implements Store {
     if (error) throw new Error(`claimTrialReminder ${venueId}: ${error.message}`);
     if ((data?.length ?? 0) === 1) return true;
     await this.getVenue(venueId);
+    return false;
+  }
+  async claimPreviewReminder(venueId: string, kind: TrialReminder) {
+    if (badVenue(venueId)) throw new Error(`claimPreviewReminder ${venueId}: not found`);
+    let q = this.db.from("venues").update({ preview_reminder_sent: kind }).eq("id", venueId).not("preview_since", "is", null);
+    q = kind === "soon" ? q.is("preview_reminder_sent", null) : q.or("preview_reminder_sent.is.null,preview_reminder_sent.neq.ended");
+    const { data, error } = await q.select("id");
+    if (error) throw new Error(`claimPreviewReminder ${venueId}: ${error.message}`);
+    if ((data?.length ?? 0) === 1) return true;
+    await this.getVenue(venueId);
+    return false;
+  }
+  async endPreview(venueId: string) {
+    if (badVenue(venueId)) throw new Error(`endPreview ${venueId}: not found`);
+    const { data, error } = await this.db.from("venues").update({ preview_since: null, preview_reminder_sent: null }).eq("id", venueId).not("preview_since", "is", null).select("id");
+    if (error) throw new Error(`endPreview ${venueId}: ${error.message}`);
+    if ((data?.length ?? 0) === 1) return true;
+    await this.getVenue(venueId); // throws "not found" for an unknown venue
     return false;
   }
   async findVenueByStripeCustomer(customerId: string) {

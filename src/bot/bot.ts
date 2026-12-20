@@ -67,6 +67,12 @@ export interface BotDeps {
    * few questions and gets a site (src/builder/flow.ts). undefined = off: such a chat gets the no-access line, as before.
    */
   builder?: BuilderHooks;
+  /**
+   * The owner of a PREVIEW site wrote /live while billing is off (src/billing/preview.ts): nobody can pay yet, so the operator puts the
+   * site live by hand (`npm run venue:set -- --slug <slug> --preview off`). Deps wire this to a note for the operator. At most once a
+   * day per venue. Must not throw. Absent = only the log line.
+   */
+  onLiveAsked?: (venue: Venue) => void;
 }
 
 export { adminUrl, INVITE_TTL_MS, publicUrl } from "./links";

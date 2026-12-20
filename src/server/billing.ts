@@ -23,6 +23,8 @@ export interface BillingDeps {
   now: () => Date;
   /** The signed-in account of this request; defaults to the Supabase session cookies. Tests inject one. */
   sessionUser?: () => Promise<SessionUser | null>;
+  /** The webhook only: a payment ended a venue's preview (ApplyContext.onLive). Must not throw. */
+  onLive?: (venueId: string) => Promise<void>;
 }
 
 let cached: { key: string; client: StripeLike } | null = null;
@@ -147,7 +149,7 @@ export async function handlePortal(req: Request, slug: string, d: BillingDeps): 
  * retries. It runs whatever BILLING_ENABLED says. No emails or payload bodies are logged (a failure logs the event type and the error's
  * type and code; a mismatch or double-charge alarm logs venue, customer and session ids so a person can reconcile it).
  */
-export async function handleStripeWebhook(req: Request, d: Pick<BillingDeps, "store" | "config" | "stripe" | "now">): Promise<Response> {
+export async function handleStripeWebhook(req: Request, d: Pick<BillingDeps, "store" | "config" | "stripe" | "now" | "onLive">): Promise<Response> {
   const secret = d.config.stripeWebhookSecret;
   if (!d.stripe || !secret) return Response.json({ error: "webhook_not_configured" }, { status: 503, headers: NO_STORE });
   const raw = await req.text();
@@ -160,7 +162,7 @@ export async function handleStripeWebhook(req: Request, d: Pick<BillingDeps, "st
     return Response.json({ error: "bad_signature" }, { status: 400, headers: NO_STORE });
   }
   try {
-    const result = await applyStripeEvent(d.store, event, { config: d.config, stripe: d.stripe, now: d.now });
+    const result = await applyStripeEvent(d.store, event, { config: d.config, stripe: d.stripe, now: d.now, onLive: d.onLive });
     return Response.json(result === "duplicate" ? { duplicate: true } : result === "ignored" ? { ignored: true } : { received: true }, { headers: NO_STORE });
   } catch (e) {
     console.error(`[billing] webhook ${event.type} failed: ${describeError(e)}`);

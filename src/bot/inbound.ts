@@ -8,6 +8,8 @@ import { BUILD_CODE, chatBuildOf, handleBuilderMessage, isNewCommand, remindBuil
 import { builderCopy } from "../builder/copy";
 import { baseLang, countLatinWords, countWords, detectScriptLang, isLatinText, isMarkerlessCyrillic, keep } from "../domain/format";
 import type { ChatLang, Member, Venue } from "../domain/types";
+import { billingUrl } from "../billing/entitlements";
+import { isPreview } from "../billing/preview";
 import { handleDecision, parseCallback } from "./approvals";
 import type { BotDeps } from "./bot";
 import { copy } from "./copy";
@@ -84,7 +86,7 @@ async function languageOf(d: BotDeps, text: string, current: ChatLang): Promise<
     return byLetters;
   }
 }
-const COMMANDS = new Set(["lang", "help", "menu", "undo", "connect", "members"]);
+const COMMANDS = new Set(["lang", "help", "menu", "undo", "connect", "members", "live"]);
 /** Command words for Meta channels, where there is no command menu. No word for undo: a plain "отмени" may be meant for a proposal, not the last applied change; "/undo" or asking the agent ("върни последната промяна") still works. */
 const WORDS: [RegExp, string][] = [
   [/^(menu|меню)$/i, "/menu"],
@@ -289,7 +291,7 @@ async function welcome(d: BotDeps, member: Member, previous: Member | null) {
     if (d.onOwnerJoined) {
       // The first owner join is the human check that publishes the site; startDeploy ignores venues that already have one
       // and venues with their own site or none (nothing to publish, so no "being published" line either).
-      if (venue.site_mode === "claudia" && venue.status === "live" && venue.deploy === null) await d.messenger.send(member.chat_ref, c.publishing);
+      if (venue.site_mode === "claudia" && venue.status === "live" && venue.deploy === null && venue.preview_since === null) await d.messenger.send(member.chat_ref, c.publishing);
       try {
         d.onOwnerJoined(venue.id);
       } catch (e) {
@@ -368,6 +370,38 @@ async function runCommand(d: BotDeps, member: Member, channel: Channel, cmd: str
       d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: "Undo the last change.", source: "text" });
       await d.messenger.typing(member.chat_ref);
       return;
+    case "live": {
+      // Preview until paid (src/billing/preview.ts): how the owner of a preview site puts it live, or asks for it.
+      const venue = await d.store.getVenue(member.venue_id);
+      if (venue.site_mode !== "claudia") {
+        await d.messenger.send(member.chat_ref, c.liveNoSite);
+        return;
+      }
+      if (!isPreview(venue)) {
+        await d.messenger.send(member.chat_ref, c.liveAlready(publicUrl(d.baseUrl, venue.slug)));
+        return;
+      }
+      if (member.role !== "owner") {
+        await d.messenger.send(member.chat_ref, c.liveOwnerOnly);
+        return;
+      }
+      const billing = d.store.billingConfig;
+      if (billing?.billingEnabled) {
+        await d.messenger.send(member.chat_ref, c.goLivePlan(billingUrl(billing, venue.slug)));
+        return;
+      }
+      // Billing is off: nobody can pay yet, so the operator is told (once a day per venue) and puts the site live by hand.
+      if (await d.store.bumpRateLimit(`preview:ask:${venue.id}`, 24 * 3_600_000, 1, d.now().toISOString())) {
+        console.log(`[preview] ${venue.slug} asks to go live`);
+        try {
+          d.onLiveAsked?.(venue);
+        } catch (e) {
+          console.error("[bot] onLiveAsked failed:", e instanceof Error ? e.message : e);
+        }
+      }
+      await d.messenger.send(member.chat_ref, c.liveAsked);
+      return;
+    }
     case "new": {
       // A chat manages one venue: a new site cannot be started from one that already has a venue. Silent while the builder is off, like any unknown command.
       if (!d.builder) return;

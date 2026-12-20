@@ -51,6 +51,45 @@ Guards:
 
 Without `ANTHROPIC_API_KEY` the wizard still works: the AI routes answer 503 and the two AI buttons are replaced by a one-line explanation. With `SITE_MANAGER_STORE=memory` the fake deployer reports READY after two polls at `https://<slug>.example.test`, so the whole flow runs offline. The fake deployer is offline-only: in production, per-venue Vercel projects need `VERCEL_TOKEN`. Without it no project is created and every site is served from the hosted `<PUBLIC_BASE_URL>/<slug>`: the done page shows that address as live once the owner pressed Start, a template switch applies at once, and custom domains answer "not available on this server".
 
+## Building a site in the chat
+
+An owner with no venue can also get a site without the wizard, just by talking to the bot. It is off until `CHAT_BUILDER_ENABLED=true`.
+
+1. **Start.** The owner opens `https://t.me/<bot>?start=NEW` (put this link behind a QR code), or writes `/new` to the bot. On Messenger and Instagram the same works with the `NEW` referral or `/new`.
+2. **Which part.** Claudia first asks "a website, social media or both" (`CHAT_BUILDER_ASK_PART=false` skips the question: every build is a website). Social media only needs just the name and creates a venue without a website.
+3. **Seven questions.** Name, kind of place, address, opening hours, phone and Instagram, what is special, the menu (typed dishes with prices, or photos of the menu), then photos of the place. Only the name is required: any other question can be answered with "skip". Voice notes work. `/cancel` deletes the draft, `/help` repeats the question.
+4. **The site.** Claude turns the answers into details and texts in both languages and reads the menu photos (without `ANTHROPIC_API_KEY`, or when the daily AI allowance is used up, plain rules do it from the owner's own words). The site is published in the `crema` design at `<PUBLIC_BASE_URL>/<slug>`, the address made from the name. The owner gets the link, a list of what is still missing, and the dashboard link. From then on the chat is the normal Claudia chat.
+
+Limits: 3 starts per chat per day, `MAX_SITES_PER_DAY` across everyone (shared with the wizard), 6 menu photos, 10 photos of the place. A chat that already manages a venue cannot start a second one (`npm run member:remove` frees it for a test). An unfinished build is deleted after 48 h like a wizard draft.
+
+### Preview until paid
+
+A website built in the chat starts as a **preview** (`CHAT_BUILDER_PREVIEW=false` makes it a normal site from the start):
+
+- Anyone with the link can open it, and every page carries a "Preview" bar with the days left.
+- Search engines are asked to stay away (`noindex`), and the site gets no Vercel project of its own: it is served from the hosted `/<slug>` only.
+- The owner can make **20 changes** over the whole preview (counted like the monthly limit: undo and automatic sets never count, marking a dish sold out is never refused).
+- After **30 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Nothing is deleted: the site is back the moment it goes live.
+- The owner hears in the chat 3 days before the end and once more when it ended.
+
+The site goes live, with the bar gone and its own project started, in one of two ways:
+
+- **The owner pays.** With `BILLING_ENABLED=true` the bar, the reminders and `/live` link the plan page; an active Stripe subscription ends the preview (the webhook), and the owner gets "Your site is live now" in the chat. Choosing a plan needs a signed-in owner account, which a chat-only owner does not have yet: invite them with `npm run account:invite` first.
+- **The operator says so.** While billing is off the owner writes `/live`; the addresses in `OPS_EMAILS` get a short mail (needs `RESEND_API_KEY`; the server log always has the line `[preview] <slug> asks to go live`). Then:
+
+```bash
+npm run venue:set -- --slug my-cafe --preview off   # live: the owner is told in the chat, the site's own project starts
+npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 30 days
+```
+
+Only the website is limited. **Social media is free for now** (`CHAT_SOCIAL_FREE`, default `true`): no free trial is started for a venue made in the chat, so with billing on its posts and comment replies are neither limited nor paused. With `CHAT_SOCIAL_FREE=false` the social part follows billing like a venue made on `/start`: the free trial starts when the venue is created.
+
+Before turning the builder on, apply both migrations (the publish writes `created_via 'chat'`, `template 'crema'` and the preview columns):
+
+```bash
+npm run db:apply -- supabase/migrations/2026-12-20-template-crema.sql supabase/migrations/2026-12-20-chat-built-sites.sql
+```
+
 ## Demo (3 minutes): wizard to live site
 
 | # | You do | What happens |
@@ -142,6 +181,10 @@ npm run env:set -- ANTHROPIC_API_KEY   # asks for the value with echo off, write
 | `VERCEL_TEAM_ID` | Vercel → Team Settings → General → Team ID (`team_…`). Needed with a team-scoped token; empty for a personal account | With `VERCEL_TOKEN` |
 | `RATE_SALT` | Any random string: `openssl rand -hex 16`. Hashed with the visitor's IP for the wizard's rate limits, so raw IPs are never stored. When unset it falls back to `dev-salt`, which works but makes the hashes guessable | Yes in production |
 | `MAX_SITES_PER_DAY` | Default `50`: the global cap on new wizard drafts per 24 h | No |
+| `CHAT_BUILDER_ENABLED` | `true` lets a chat with no venue build a site by answering questions (`t.me/<bot>?start=NEW` or `/new`); default off. See "Building a site in the chat" | No |
+| `CHAT_BUILDER_ASK_PART` | Default `true`: the builder first asks "a website, social media or both" | No |
+| `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 30 days) until the owner pays or the operator puts it live | No |
+| `CHAT_SOCIAL_FREE` | Default `true`: no free trial is started for the social media part of a venue made in the chat; only matters with `BILLING_ENABLED` | No |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@` (from @BotFather). Builds the `https://t.me/<bot>?start=<code>` link and QR on the wizard's done page | For the done page's Start link; without it only the code is shown |
 | `INSTAGRAM_APP_ID` | developers.facebook.com → your Business app → Instagram → API setup with Instagram login → **Instagram app ID** (not the Facebook app id). See [Instagram import](#instagram-import) | No: without it (or the secret) the wizard hides "Import photos from Instagram" |
 | `INSTAGRAM_APP_SECRET` | The same page → **Instagram app secret**. Server-only, never `NEXT_PUBLIC_`; it also signs the OAuth `state` (through a derived key) | With `INSTAGRAM_APP_ID` |
@@ -205,6 +248,7 @@ Other scripts:
 | `npm run test:templates` | Writes each template's thin shell to a temp dir, runs `npm install` (needs network) and `next build` there: the offline proof that a deployed site builds. Slow; not part of `npm test`. Run before a release. |
 | `npm run site:delete -- --slug my-cafe` | Deletes a venue (typically one created by the wizard) and its Vercel project. Prints the venue and the project id and asks you to type the slug again before deleting. Storage objects are not removed. |
 | `npm run venue:set -- --slug coffique --change-limit 60` | Sets a venue's monthly change limit (`--change-limit none` clears it) and prints the limit and this month's count. See "Monthly change limit". |
+| `npm run venue:set -- --slug my-cafe --preview off` | Puts a preview site (built in the chat, not paid for) live: the owner is told in the chat and the site's own project starts. `--preview on` makes a hosted site a preview again. See "Preview until paid". |
 
 ## Monthly change limit
 

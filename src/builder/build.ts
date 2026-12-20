@@ -7,7 +7,9 @@
 // Runs after the webhook answered (ServerDeps wires it to after()). Never throws: when anything fails the owner is told and their
 // last question is opened again, so "done" tries once more with the same answers.
 import type Anthropic from "@anthropic-ai/sdk";
+import { isPreview, PREVIEW_CHANGE_LIMIT, PREVIEW_DAYS } from "../billing/preview";
 import { copy } from "../bot/copy";
+import { goLiveLine } from "../bot/limit";
 import { adminUrl, publicUrl } from "../bot/links";
 import type { Messenger } from "../bot/messenger";
 import { channelOf, maskRef } from "../channels/ref";
@@ -32,8 +34,23 @@ export interface BuildDeps {
   model: string;
   baseUrl: string;
   now: () => Date;
-  /** Billing's hook for a venue created without a publish (social media only); publishDraft runs its own. Must not throw. */
+  /**
+   * Billing's hook for the SOCIAL MEDIA part (it starts the free trial): called for a venue without a website, and for a preview website
+   * that also does social media. Absent while social media is free (CHAT_SOCIAL_FREE). A website that is not a preview starts its trial
+   * in publishDraft, like a wizard site. Must not throw.
+   */
   afterCreated?: (venue: Venue) => Promise<void>;
+  /**
+   * The new website starts as a PREVIEW (src/billing/preview.ts): a bar on the page, hidden from search engines, a few changes, taken
+   * down after 30 days unless the owner pays. Default true; false publishes a normal site (CHAT_BUILDER_PREVIEW=false).
+   */
+  preview?: boolean;
+  /**
+   * Gives a site that is NOT a preview its own project, as the first owner joining does for a wizard site (the owner of a chat-built
+   * site is in the chat already, so that moment never comes). A preview gets its project when it goes live (src/server/go-live.ts).
+   * Deferred; must not throw.
+   */
+  startDeploy?: (venueId: string) => void;
 }
 
 const DAY_MS = 24 * 3_600_000;
@@ -140,7 +157,7 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
     const slug = !slugError(fresh.slug) && !lost.has(fresh.slug) ? fresh.slug : await pickSlug(d.store, name, lost);
     try {
       await updateDraft(d.store, fresh, { ...patch, slug });
-      live = (await publishDraft(d.store, await d.store.getVenue(venue.id), d.now(), { chat: true })).venue;
+      live = (await publishDraft(d.store, await d.store.getVenue(venue.id), d.now(), { chat: true, preview: d.preview !== false })).venue;
     } catch (e) {
       if (!(e instanceof WizardError && e.code === "slug_taken") || attempt >= 3) throw e;
       lost.add(slug);
@@ -156,6 +173,8 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
   if (!composed.address) todos.push("address");
   if (!composed.phone) todos.push("phone");
   if (!composed.about_bg && !composed.about_en) todos.push("texts");
+  // A preview site starts no trial of its own (publishDraft). Its social media part follows billing when that is not free.
+  if (isPreview(live) && chat.part === "both" && d.afterCreated) await d.afterCreated(live).catch((e) => console.error(`[builder] afterCreated failed: ${e instanceof Error ? e.message : "error"}`));
   return { venue: live, todos };
 }
 
@@ -201,7 +220,9 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
       await d.messenger.send(chatRef, c.socialNext);
       return;
     }
+    if (!isPreview(live)) d.startDeploy?.(live.id);
     const parts = [c.ready(keep(live.name), publicUrl(d.baseUrl, live.slug))];
+    if (isPreview(live)) parts.push(c.previewNote(PREVIEW_DAYS, PREVIEW_CHANGE_LIMIT, goLiveLine(d.store.billingConfig, live.slug, lang)));
     if (todos.length > 0) parts.push([c.todoHead, ...todos.map((t) => `• ${c.todo[t]}`)].join("\n"));
     parts.push(c.next(channel));
     parts.push(chat.part === "both" ? `${c.dashboard(admin)}\n${c.socialToo}` : c.dashboard(admin));
