@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("next/font/google", () => ({ Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
+vi.mock("next/font/google", () => ({ Geologica: () => ({ variable: "font-geologica-var" }), Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
 vi.mock("@/src/server/request-lang", () => ({
   firstParam: (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v),
   readPageLang: async (q: string | string[] | undefined) => ((Array.isArray(q) ? q[0] : q) === "en" ? "en" : "bg"),

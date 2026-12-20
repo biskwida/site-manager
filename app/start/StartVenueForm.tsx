@@ -65,7 +65,7 @@ export function StartVenueForm({ path, lang, backHref, fetcher = defaultFetch, g
   return (
     <>
       <span className={eyebrowCls}>{path === "own" ? t["form.stepOwn"] : t["form.stepSocial"]}</span>
-      <h1 className="mb-6 mt-1 font-display text-4xl leading-tight">{t["form.title"]}</h1>
+      <h1 className="mb-6 mt-1 font-display text-3xl leading-tight sm:text-4xl">{t["form.title"]}</h1>
       <form onSubmit={submit} className="grid max-w-xl gap-4" noValidate>
         {message ? <p ref={summary} tabIndex={-1} role="alert" className="text-sm text-[var(--cl-error)] outline-none">{message}</p> : null}
         <label className="block text-sm font-medium" htmlFor="f-name">

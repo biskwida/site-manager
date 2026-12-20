@@ -6,6 +6,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, SpeakerHigh, Trophy, Storefront, Check } from "@phosphor-icons/react";
 import { siTelegram, siMessenger, siWhatsapp, siInstagram } from "simple-icons";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { startPath } from "@/src/auth/start-links";
 import { copy, COFFIQUE_URL, TELEGRAM_URL, trialLine, type Copy, type Lang } from "@/src/landing/copy";
 import { LANG_STORAGE_KEY, persistLang, resolveClientLang } from "@/src/landing/lang";
@@ -91,8 +92,8 @@ function Nav({ t, lang, signedIn, onToggle }: { t: Copy; lang: Lang; signedIn: b
   return (
     <header className="lp-nav-glass sticky top-0 z-20 border-b border-lp-line">
       <Container className="flex h-16 items-center justify-between gap-4">
-        <a href="#top" className="lp-display text-[28px] leading-none">
-          Claudia
+        <a href="#top" className="inline-flex min-h-11 items-center">
+          <ClaudiaLogo height={44} />
         </a>
         <nav className="hidden items-center gap-7 text-[15px] font-medium text-lp-ink-2 md:flex">
           <a href="#how" className="transition-colors hover:text-lp-ink">{t.nav.how}</a>
@@ -125,13 +126,19 @@ function Nav({ t, lang, signedIn, onToggle }: { t: Copy; lang: Lang; signedIn: b
 
 function Hero({ t, lang, requiresCard }: { t: Copy; lang: Lang; requiresCard: boolean }) {
   const reduce = useReducedMotion();
-  const rise = (i: number) => (reduce ? {} : { initial: { opacity: 0, y: 22 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.7, delay: 0.08 * i, ease: EASE } });
+  // The server always renders the hidden start state (it cannot know the visitor's motion setting), so the client must always
+  // animate out of it. Under reduced motion that happens at once.
+  const rise = (i: number) => ({
+    initial: { opacity: 0, y: 22 },
+    animate: { opacity: 1, y: 0 },
+    transition: reduce ? { duration: 0 } : { duration: 0.7, delay: 0.08 * i, ease: EASE },
+  });
   return (
     <section id="top" className="pt-10 pb-14 sm:pt-16 md:pt-20 md:pb-20">
       <Container>
         <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-12">
           <div>
-            <motion.h1 {...rise(0)} className="lp-display text-balance text-[46px] sm:text-[60px] lg:text-[62px] xl:text-[70px]">
+            <motion.h1 {...rise(0)} className="lp-display text-balance text-[36px] sm:text-[46px] xl:text-[54px]">
               {t.hero.h1}
             </motion.h1>
             <motion.p {...rise(1)} className="mt-6 max-w-[42ch] text-lg leading-relaxed text-lp-ink-2 sm:text-xl">
@@ -231,13 +238,13 @@ function Steps({ t }: { t: Copy }) {
     <section id="how" className="py-20 md:py-28">
       <Container>
         <Reveal>
-          <h2 className="lp-display max-w-[16ch] text-[40px] sm:text-[52px] md:text-[60px]">{t.steps.h}</h2>
+          <h2 className="lp-display max-w-[18ch] text-[30px] sm:text-[38px] md:text-[44px]">{t.steps.h}</h2>
         </Reveal>
         <ol className="mt-12 grid gap-10 border-t border-lp-line pt-10 md:grid-cols-3 md:gap-8">
           {t.steps.items.map((s, i) => (
             <Reveal key={s.t} delay={i * 0.08}>
               <li className="flex gap-5 md:block">
-                <span className="lp-display shrink-0 text-[56px] leading-none text-lp-accent md:text-[72px]">{i + 1}</span>
+                <span className="lp-display shrink-0 text-[44px] leading-none text-lp-accent md:text-[56px]">{i + 1}</span>
                 <div className="md:mt-4">
                   <h3 className="text-2xl font-semibold">{s.t}</h3>
                   <p className="mt-2 max-w-[38ch] text-[17px] leading-relaxed text-lp-ink-2">{s.d}</p>
@@ -278,7 +285,7 @@ function Channels({ t }: { t: Copy }) {
     <section className="py-16 md:py-20">
       <Container className="text-center">
         <Reveal>
-          <h2 className="lp-display mx-auto max-w-[18ch] text-balance text-[36px] sm:text-[48px]">{t.channels.h}</h2>
+          <h2 className="lp-display mx-auto max-w-[20ch] text-balance text-[28px] sm:text-[38px]">{t.channels.h}</h2>
         </Reveal>
         <Reveal delay={0.08}>
           <div className="mt-10 flex items-center justify-center gap-8 sm:gap-12">
@@ -302,7 +309,7 @@ function Trust({ t }: { t: Copy }) {
     <section className="bg-lp-accent-soft py-20 md:py-24">
       <Container>
         <Reveal>
-          <h2 className="lp-display text-[40px] sm:text-[52px] md:text-[60px]">{t.trust.h}</h2>
+          <h2 className="lp-display text-[30px] sm:text-[38px] md:text-[44px]">{t.trust.h}</h2>
         </Reveal>
         <dl className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1.4fr] lg:gap-12">
           {t.trust.items.map((it, i) => (
@@ -311,7 +318,7 @@ function Trust({ t }: { t: Copy }) {
                 <Check size={20} weight="bold" className="text-lp-accent" />
                 {it.t}
               </dt>
-              <dd className="mt-2 max-w-[40ch] text-[17px] leading-relaxed text-lp-ink-2">{it.d}</dd>
+              <dd className="mt-2 max-w-[40ch] text-[17px] leading-relaxed text-lp-ink">{it.d}</dd>
             </Reveal>
           ))}
         </dl>
@@ -325,7 +332,7 @@ function Pricing({ t, lang }: { t: Copy; lang: Lang }) {
     <section id="pricing" className="py-20 md:py-28">
       <Container>
         <Reveal>
-          <h2 className="lp-display max-w-[18ch] text-[40px] sm:text-[52px] md:text-[60px]">{t.pricing.h}</h2>
+          <h2 className="lp-display max-w-[20ch] text-[30px] sm:text-[38px] md:text-[44px]">{t.pricing.h}</h2>
         </Reveal>
         <Reveal delay={0.06}>
           <div className="mt-12 flex flex-col gap-6 border-t border-lp-line pt-8 md:flex-row md:items-end md:justify-between">
@@ -335,7 +342,7 @@ function Pricing({ t, lang }: { t: Copy; lang: Lang }) {
               <p className="mt-2 max-w-[48ch] text-[15px] text-lp-ink-3">{t.pricing.keep}</p>
             </div>
             <p className="shrink-0">
-              <span className="lp-display text-[56px] leading-none">{t.pricing.setup.price}</span>
+              <span className="lp-display text-[42px] leading-none">{t.pricing.setup.price}</span>
               <span className="ml-2 text-lp-ink-2">{t.pricing.setup.unit}</span>
             </p>
           </div>
@@ -343,14 +350,14 @@ function Pricing({ t, lang }: { t: Copy; lang: Lang }) {
         <div className="mt-10 grid gap-5 md:grid-cols-3">
           {t.pricing.plans.map((p, i) => (
             <Reveal key={p.t} delay={0.1 + i * 0.08}>
-              <div className={`flex h-full flex-col rounded-[var(--radius-media)] p-7 sm:p-9 ${p.featured ? "bg-lp-ink text-lp-bg" : "bg-lp-bg-2"}`}>
+              <div className={`flex h-full flex-col rounded-[var(--radius-media)] p-7 sm:p-9 ${p.featured ? "lp-on-panel bg-lp-panel text-lp-panel-ink" : "border border-lp-line bg-lp-bg-2"}`}>
                 <h3 className="text-2xl font-semibold">{p.t}</h3>
                 <p className="mt-4">
-                  <span className="lp-display text-[64px] leading-none">{p.price}</span>
-                  <span className={`ml-2 ${p.featured ? "text-lp-bg/70" : "text-lp-ink-2"}`}>{p.unit}</span>
+                  <span className="lp-display text-[48px] leading-none">{p.price}</span>
+                  <span className={`ml-2 ${p.featured ? "text-lp-panel-ink-2" : "text-lp-ink-2"}`}>{p.unit}</span>
                 </p>
-                <p className={`mt-5 max-w-[40ch] text-[17px] leading-relaxed ${p.featured ? "text-lp-bg/80" : "text-lp-ink-2"}`}>{p.d}</p>
-                <Link href={startPath("/start", { plan: p.id, lang })} className={`lp-btn mt-8 self-start ${p.featured ? "lp-btn-primary" : "lp-btn-ghost"}`}>
+                <p className={`mt-5 max-w-[40ch] text-[17px] leading-relaxed ${p.featured ? "text-lp-panel-ink-2" : "text-lp-ink-2"}`}>{p.d}</p>
+                <Link href={startPath("/start", { plan: p.id, lang })} className={`lp-btn mt-8 self-start ${p.featured ? "lp-btn-on-panel" : "lp-btn-ghost"}`}>
                   {t.nav.start}
                 </Link>
               </div>
@@ -368,7 +375,7 @@ function Closing({ t, lang, contactEmail, requiresCard }: { t: Copy; lang: Lang;
     <section className="border-t border-lp-line py-24 text-center md:py-32">
       <Container>
         <Reveal>
-          <h2 className="lp-display mx-auto max-w-[14ch] text-[48px] sm:text-[64px] md:text-[84px]">{t.closing.h}</h2>
+          <h2 className="lp-display mx-auto max-w-[16ch] text-[36px] sm:text-[48px] md:text-[60px]">{t.closing.h}</h2>
         </Reveal>
         <Reveal delay={0.08}>
           <p className="mx-auto mt-5 max-w-[44ch] text-balance text-lg text-lp-ink-2 sm:text-xl">{t.closing.sub}</p>

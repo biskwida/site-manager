@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/font/google", () => ({ Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
+vi.mock("next/font/google", () => ({ Geologica: () => ({ variable: "font-geologica-var" }), Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
 
 import { AdminPanel } from "@/app/admin/[slug]/components/AdminPanel";
 import { BillingCard } from "@/app/admin/[slug]/components/BillingCard";

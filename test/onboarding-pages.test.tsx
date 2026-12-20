@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("next/font/google", () => ({ Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
+vi.mock("next/font/google", () => ({ Geologica: () => ({ variable: "font-geologica-var" }), Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
 vi.mock("@/app/login/LoginForm", () => ({ LoginForm: (p: { next: string; lang: string }) => <div data-testid="login-form" data-next={p.next} data-lang={p.lang} /> }));
 const langOf = (q: string | string[] | undefined): "bg" | "en" => (q === "en" ? "en" : "bg");
 vi.mock("@/src/server/request-lang", () => ({
