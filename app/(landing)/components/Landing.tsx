@@ -126,7 +126,13 @@ function Nav({ t, lang, signedIn, onToggle }: { t: Copy; lang: Lang; signedIn: b
 
 function Hero({ t, lang, requiresCard }: { t: Copy; lang: Lang; requiresCard: boolean }) {
   const reduce = useReducedMotion();
-  const rise = (i: number) => (reduce ? {} : { initial: { opacity: 0, y: 22 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.7, delay: 0.08 * i, ease: EASE } });
+  // The server always renders the hidden start state (it cannot know the visitor's motion setting), so the client must always
+  // animate out of it. Under reduced motion that happens at once.
+  const rise = (i: number) => ({
+    initial: { opacity: 0, y: 22 },
+    animate: { opacity: 1, y: 0 },
+    transition: reduce ? { duration: 0 } : { duration: 0.7, delay: 0.08 * i, ease: EASE },
+  });
   return (
     <section id="top" className="pt-10 pb-14 sm:pt-16 md:pt-20 md:pb-20">
       <Container>
