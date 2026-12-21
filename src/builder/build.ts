@@ -51,6 +51,16 @@ export interface BuildDeps {
    * Deferred; must not throw.
    */
   startDeploy?: (venueId: string) => void;
+  /**
+   * Instagram's login is set up on this server (socialAvailability): the owner who wants social media gets a link that opens it
+   * straight from the chat, instead of having to find the button in the dashboard.
+   */
+  instagramConnect?: boolean;
+}
+
+/** Opens Instagram's login for this venue in one tap; the dashboard key is in it, like in the dashboard link (src/server/admin-auth.ts). */
+export function instagramConnectUrl(baseUrl: string, slug: string, token: string): string {
+  return `${baseUrl}/api/admin/${slug}/social/instagram/start?key=${token}`;
 }
 
 const DAY_MS = 24 * 3_600_000;
@@ -213,11 +223,13 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
   const social = chat.part === "social";
   try {
     const { venue: live, todos } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
-    const admin = adminUrl(d.baseUrl, live.slug, await d.store.getAdminToken(live.id));
+    const token = await d.store.getAdminToken(live.id);
+    const admin = adminUrl(d.baseUrl, live.slug, token);
+    const connect = d.instagramConnect ? instagramConnectUrl(d.baseUrl, live.slug, token) : null;
     console.log(`[builder] ${social ? "venue" : "site"} created for ${maskRef(chatRef)}: ${live.slug}`);
     if (social) {
       await d.messenger.send(chatRef, copy(lang).welcomeSocial(keep(live.name), admin, channel));
-      await d.messenger.send(chatRef, c.socialNext);
+      await d.messenger.send(chatRef, connect ? c.socialNextLink(connect) : c.socialNext);
       return;
     }
     if (!isPreview(live)) d.startDeploy?.(live.id);
@@ -225,7 +237,8 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
     if (isPreview(live)) parts.push(c.previewNote(PREVIEW_DAYS, PREVIEW_CHANGE_LIMIT, goLiveLine(d.store.billingConfig, live.slug, lang)));
     if (todos.length > 0) parts.push([c.todoHead, ...todos.map((t) => `• ${c.todo[t]}`)].join("\n"));
     parts.push(c.next(channel));
-    parts.push(chat.part === "both" ? `${c.dashboard(admin)}\n${c.socialToo}` : c.dashboard(admin));
+    parts.push(c.dashboard(admin));
+    if (chat.part === "both") parts.push(connect ? c.socialTooLink(connect) : c.socialToo);
     await d.messenger.send(chatRef, parts.join("\n\n"));
   } catch (e) {
     console.error(`[builder] build failed for ${venueId}: ${e instanceof WizardError ? `${e.code} ${e.errors.map((x) => x.path).join(",")}` : e instanceof Error ? e.message : String(e)}`);

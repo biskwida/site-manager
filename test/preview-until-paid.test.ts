@@ -264,7 +264,7 @@ describe("a site built in the chat", () => {
     if (o.part) await say(o.part);
     await say("Кафене Ъгъла");
     if (o.part !== "2") {
-      for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0888 123 456", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово"]) await say(a);
+      for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0887 654 321", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово", "готово"]) await say(a);
     }
     for (const [venueId, chatRef] of queued.splice(0)) await buildSite(bd, venueId, chatRef);
     const venue = await store.getVenue((await store.findMember(CHAT))!.venue_id);
@@ -330,7 +330,7 @@ describe("a site built in the chat", () => {
       };
       const say = (text: string) => handleInbound(d, { chatRef: CHAT, kind: "text", text, langHint: "bg" });
       for (const a of ["/start NEW", part, "Кафене Ъгъла"]) await say(a);
-      if (part === "3") for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0888 123 456", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово"]) await say(a);
+      if (part === "3") for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0887 654 321", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово", "готово"]) await say(a);
       for (const [venueId, chatRef] of queued.splice(0)) await buildSite(bd, venueId, chatRef);
       return { store, venue: await store.getVenue((await store.findMember(CHAT))!.venue_id) };
     }

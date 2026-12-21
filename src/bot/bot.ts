@@ -2,6 +2,7 @@
 import { Bot, type Context } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { ImageInput } from "../agent/run";
+import type { Sorter } from "../builder/sort";
 import { makeRef } from "../channels/ref";
 import { languageName } from "../domain/format";
 import { isChatLang, type ChatLang, type Member, type Venue } from "../domain/types";
@@ -35,6 +36,11 @@ export interface BuilderHooks {
   maxPerDay: number;
   /** Ask "a website, social media or both" before the questions. Off = every build is a website. */
   askPart: boolean;
+  /**
+   * Files an owner's message under the questions it really answers (src/builder/sort.ts), so answers given out of order, several at
+   * once, or as a correction of an earlier one land in the right place. Absent (no API key) = each message answers the open question.
+   */
+  sort?: Sorter;
 }
 
 export interface BotDeps {
@@ -103,11 +109,16 @@ export function createBot(d: BotDeps): Bot {
   bot.on("message:photo", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "photo", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgMedia(ctx, ctx.message.photo.at(-1)!.file_id) }));
   bot.on("message:document", async (ctx) => {
     const doc = ctx.message.document;
-    if (!doc.mime_type?.startsWith("image/")) return;
+    if (!doc.mime_type?.startsWith("image/")) {
+      await handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }); // a PDF, a spreadsheet: answered, never silence
+      return;
+    }
     await handleInbound(d, { chatRef: ref(ctx), kind: "photo", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgMedia(ctx, doc.file_id) });
   });
   bot.on("message:voice", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "voice", langHint: hint(ctx), media: tgMedia(ctx, ctx.message.voice.file_id) }));
   bot.on("message:audio", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "voice", langHint: hint(ctx), media: tgMedia(ctx, ctx.message.audio.file_id) }));
+  // What Claudia cannot open still gets an answer: silence reads as a broken bot.
+  bot.on(["message:video", "message:video_note", "message:animation", "message:sticker", "message:location", "message:contact"], (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }));
   bot.on("callback_query:data", async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => undefined); // stop the client's spinner first
     if (ctx.chat === undefined) return;
@@ -115,11 +126,16 @@ export function createBot(d: BotDeps): Bot {
     await handleInbound(d, { chatRef: ref(ctx), kind: "button", text: ctx.callbackQuery.data, langHint: hint(ctx), messageRef: messageId !== undefined ? String(messageId) : undefined });
   });
 
+  // grammY calls this by itself only when polling; on the webhook src/server/telegram.ts calls it, so the owner is never left in silence.
   bot.catch(async (err) => {
     console.error("bot error:", err.error instanceof Error ? err.error.message : err.error);
     const lang = langFromCode(err.ctx.from?.language_code);
+    if (!err.ctx.chat) return;
+    const chatRef = makeRef("tg", err.ctx.chat.id);
+    // One line per chat in a while: an album of ten photos that all fail is one apology, not ten. A store that is down still gets one.
+    const first = await d.store.bumpRateLimit(`bot:error:${chatRef}`, 20_000, 1, d.now().toISOString()).catch(() => true);
     // Through the messenger like every other line to an owner (translated for a member in another language); it never throws.
-    if (err.ctx.chat) await d.messenger.send(makeRef("tg", err.ctx.chat.id), copy(lang).error);
+    if (first) await d.messenger.send(chatRef, copy(lang).error);
   });
   return bot;
 }

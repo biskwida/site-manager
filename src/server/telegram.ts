@@ -1,5 +1,5 @@
 // src/server/telegram.ts
-import { webhookCallback, type Bot } from "grammy";
+import { BotError, webhookCallback, type Bot } from "grammy";
 
 const handlers = new WeakMap<Bot, (req: Request) => Promise<Response>>();
 
@@ -16,6 +16,15 @@ export async function handleTelegramRequest(req: Request, deps: { config: { tele
     return await handler(req);
   } catch (e) {
     console.error("[telegram] webhook failed:", e instanceof Error ? e.message : e);
+    // grammY runs the bot's own error handler (bot.catch in src/bot/bot.ts, which tells the sender that something went wrong) only
+    // when it polls. On a webhook a failed handler arrives here, and without this call the sender would get no answer at all.
+    if (e instanceof BotError) {
+      try {
+        await deps.bot.errorHandler(e);
+      } catch {
+        // the apology could not be sent either: the log line above is all there is
+      }
+    }
     return new Response("ok", { status: 200 }); // never make Telegram retry
   }
 }

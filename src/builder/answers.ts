@@ -43,6 +43,31 @@ export function parsePart(text: string): ChatBuildPart | null {
   return null;
 }
 
+const PART_INTENT = /(?<![\p{L}])(?:искам|искаме|всъщност|предпочитам|само|също|смени|промени|нека|actually|i want|we want|i'd like|i would like|instead|rather|only|just|also|as well|change|switch|let's)(?![\p{L}])/iu;
+const SITE_WORD = /(?<![\p{L}])(?:сайт\p{L}*|уебсайт\p{L}*|web ?site|site)(?![\p{L}])/iu;
+const SOCIAL_WORD = /(?<![\p{L}])(?:социалн\p{L}*|мрежи\p{L}*|инстаграм\p{L}*|фейсбук\p{L}*|social(?: media)?|instagram|facebook)(?![\p{L}])/iu;
+const BOTH_WORD = /(?<![\p{L}])(?:и двете|двете|both)(?![\p{L}])/iu;
+
+/**
+ * A change of mind about "website, social media or both" written where the name is asked: a bare 1 / 2 / 3, or a sentence that says
+ * so ("actually I want both", "искам само сайт"). Stricter than parsePart, because here the words could be a name: it takes a word
+ * of intent and a whole word for the part ("Just a Small Café" and "Social Club" are names). null when it is not one.
+ */
+export function parsePartChange(text: string): ChatBuildPart | null {
+  const t = bare(text);
+  if (/^[123]$/.test(t)) return parsePart(t);
+  if (!PART_INTENT.test(t)) return null;
+  const site = SITE_WORD.test(t);
+  const social = SOCIAL_WORD.test(t);
+  if (BOTH_WORD.test(t) || (site && social)) return "both";
+  return site ? "site" : social ? "social" : null;
+}
+
+/** Whether a message has nothing an answer could be made of: no letters or digits (an emoji, "?", "…"), or a single character. */
+export function isBlankAnswer(text: string): boolean {
+  return (text.match(/[\p{L}\p{N}]/gu) ?? []).length < 2;
+}
+
 /** The venue's name as typed: quotes around it and doubled spaces removed; null when it is not a usable name (2 to 80 characters with a letter or digit). */
 export function cleanName(text: string): string | null {
   const t = text
@@ -59,12 +84,16 @@ const RESTAURANT = word("ресторант\\p{L}*|бистро|пицари\\p{
 const CAFE = word("кафе\\p{L}*|кафене\\p{L}*|пекарн\\p{L}*|сладкарниц\\p{L}*|caf[eé]|coffee\\p{L}*|bakery|patisserie|tea ?house");
 const BAR = word("бар|барче|пъб|клуб|коктейл\\p{L}*|bar|pub|club|cocktails?|taproom");
 
-/** Café, bar or restaurant by the words of the owner's answer; a café when they say nothing we know. */
-export function guessBusinessType(text: string): BusinessType {
+/** Café, bar or restaurant by the words of a text; null when it has none we know. */
+export function findBusinessType(text: string): BusinessType | null {
   if (RESTAURANT.test(text)) return "restaurant";
   if (CAFE.test(text)) return "cafe";
   if (BAR.test(text)) return "bar";
-  return "cafe";
+  return null;
+}
+/** Café, bar or restaurant by the words of the owner's answer; a café when they say nothing we know. */
+export function guessBusinessType(text: string): BusinessType {
+  return findBusinessType(text) ?? "cafe";
 }
 
 /** The first thing in the text that looks like a phone number ("0888 123 456", "+359 2 987 65 43"); "" when there is none. */
@@ -73,6 +102,18 @@ export function findPhone(text: string): string {
   if (!m) return "";
   const phone = m[0].replace(/\s+/g, " ").trim();
   return phone.replace(/\D/g, "").length >= 6 && phone.length <= 40 ? phone : "";
+}
+
+/**
+ * A phone number in a text that was not asked for one (the owner wrote it under another question): only what cannot be anything
+ * else, a number that starts with "+" or "0" and has nine digits or more. A street number, a postcode or "8-18" never match.
+ */
+export function findMobilePhone(text: string): string {
+  for (const m of text.matchAll(/(?<![\w@.])\+?\d[\d\s()./-]{5,}\d/g)) {
+    const phone = m[0].replace(/\s+/g, " ").trim();
+    if (/^(\+|0)/.test(phone) && phone.replace(/\D/g, "").length >= 9 && phone.length <= 40) return phone;
+  }
+  return "";
 }
 
 /** An Instagram handle in the text: an instagram.com link, "@handle", or the word after "instagram" / "ig" / "инстаграм"; "" when there is none. No "@". */
@@ -88,18 +129,20 @@ export function findInstagram(text: string): string {
 // Opening hours
 
 const DAY_WORDS: [Weekday, string][] = [
-  ["mon", "понеделник|пон|пн|monday|mon"],
-  ["tue", "вторник|втор|вт|tuesday|tues|tue"],
-  ["wed", "сряда|ср|wednesday|wed"],
-  ["thu", "четвъртък|четв|чет|чт|thursday|thurs|thur|thu"],
-  ["fri", "петък|пет|пт|friday|fri"],
-  ["sat", "събота|съб|сб|saturday|sat"],
-  ["sun", "неделя|нед|нд|sunday|sun"],
+  ["mon", "понеделни[кц]\\p{L}*|пон|пн|mondays?|mon"],
+  ["tue", "вторни[кц]\\p{L}*|втор|вт|tuesdays?|tues|tue"],
+  ["wed", "сряда|срядата|среди|ср|wednesdays?|wed"],
+  ["thu", "четвъртъ[кц]\\p{L}*|четв|чет|чт|thursdays?|thurs|thur|thu"],
+  ["fri", "петъ[кц]\\p{L}*|пет|пт|fridays?|fri"],
+  ["sat", "събот\\p{L}*|съб|сб|saturdays?|sat"],
+  ["sun", "недел\\p{L}*|нед|нд|sundays?|sun"],
 ];
 const EVERY_DAY = "всеки ден|всички дни|every ?day|daily|all week|7 дни";
 const WORK_DAYS = "делни\\p{L}*|работни дни|в работните дни|weekdays?|working days";
 const WEEKEND = "уикенд\\p{L}*|събота и неделя|weekends?";
 const CLOSED = "почив\\p{L}*|затворен\\p{L}*|не работ\\p{L}*|closed|day off";
+/** The days named after these are the closed ones: "every day 11-23 except Mondays", "всеки ден без неделя". */
+const EXCEPT = "без|освен|except|but not";
 const ALWAYS = "24\\s*/\\s*7|денонощно|non-?stop|нон-?стоп";
 const TIME = "(?<oh>\\d{1,2})(?:[:.](?<om>\\d{2}))?\\s*(?<oa>am|pm)?\\s*(?:ч\\.?|часа)?\\s*(?:-|–|—|до|to|till|until)\\s*(?<ch>\\d{1,2})(?:[:.](?<cm>\\d{2}))?(?!\\d)\\s*(?<ca>am|pm)?";
 const b = (alternatives: string) => `(?<![\\p{L}\\d])(?:${alternatives})(?![\\p{L}\\d])`;
@@ -108,14 +151,19 @@ const TOKEN = new RegExp(
     `(?<always>${ALWAYS})`,
     `(?<time>(?<![\\d:.])${TIME})`,
     `(?<closed>${b(CLOSED)})`,
+    `(?<except>${b(EXCEPT)})`,
     `(?<every>${b(EVERY_DAY)})`,
     `(?<weekend>${b(WEEKEND)})`,
     `(?<work>${b(WORK_DAYS)})`,
     ...DAY_WORDS.map(([d, w]) => `(?<${d}>${b(w)})\\.?`),
     "(?<to>-|–|—|(?<![\\p{L}])(?:до|to|through|thru)(?![\\p{L}]))",
+    "(?<stop>[;\\n]|\\.(?=\\s|$))",
   ].join("|"),
   "giu",
 );
+
+/** Short day names: a dot after one of these belongs to it ("пон.-пет."); a dot after a full name ends the sentence. */
+const DAY_ABBR = new Set(["пон", "пн", "втор", "вт", "ср", "четв", "чет", "чт", "пет", "пт", "съб", "сб", "нед", "нд", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun"]);
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -167,8 +215,25 @@ export function parseHoursText(text: string): WeekHours | null {
   for (const m of text.matchAll(TOKEN)) {
     const g = m.groups ?? {};
     const day = WEEKDAYS.find((d) => g[d] !== undefined);
+    // "Closed on Monday. Tuesday to Sunday 10-22": the dot after a full day name ends the sentence, like the `stop` token.
+    const sentenceEnd = day !== undefined && m[0].endsWith(".") && !DAY_ABBR.has((g[day] ?? "").toLowerCase());
+    if (g.stop !== undefined) {
+      closedAhead = false; // a new sentence: "Closed on Monday. Tuesday to Sunday 10-22"
+      rangeFrom = null;
+      last = "other";
+      continue;
+    }
     if (day && closedAhead) {
-      hours[day] = null;
+      // "closed Monday to Wednesday" closes the days between too. A closed day is no longer one of the days that wait for hours.
+      const from = last === "to" && rangeFrom ? WEEKDAYS.indexOf(rangeFrom) : -1;
+      const to = WEEKDAYS.indexOf(day);
+      for (const c of from >= 0 && to >= from ? WEEKDAYS.slice(from, to + 1) : [day]) {
+        hours[c] = null;
+        pending = pending.filter((x) => x !== c);
+      }
+      rangeFrom = sentenceEnd ? null : day;
+      last = sentenceEnd ? "other" : "day";
+      if (sentenceEnd) closedAhead = false;
       continue;
     }
     if (day) {
@@ -177,8 +242,8 @@ export function parseHoursText(text: string): WeekHours | null {
         const to = WEEKDAYS.indexOf(day);
         addDays(to >= from ? WEEKDAYS.slice(from, to + 1) : [...WEEKDAYS.slice(from), ...WEEKDAYS.slice(0, to + 1)]);
       } else addDays([day]);
-      rangeFrom = day;
-      last = "day";
+      rangeFrom = sentenceEnd ? null : day;
+      last = sentenceEnd ? "other" : "day";
       continue;
     }
     if (g.to !== undefined) {
@@ -187,10 +252,16 @@ export function parseHoursText(text: string): WeekHours | null {
     }
     rangeFrom = null;
     last = "other";
-    if (g.closed === undefined) closedAhead = false;
-    if (g.every !== undefined) addDays([...WEEKDAYS]);
-    else if (g.work !== undefined) addDays(["mon", "tue", "wed", "thu", "fri"]);
-    else if (g.weekend !== undefined) addDays(["sat", "sun"]);
+    const group: Weekday[] | null = g.every !== undefined ? [...WEEKDAYS] : g.work !== undefined ? ["mon", "tue", "wed", "thu", "fri"] : g.weekend !== undefined ? ["sat", "sun"] : null;
+    if (group && closedAhead) {
+      // "closed on weekends", "всеки ден без уикенда"
+      for (const c of group) hours[c] = null;
+      pending = pending.filter((x) => !group.includes(x));
+      continue;
+    }
+    if (g.closed === undefined && g.except === undefined) closedAhead = false;
+    if (g.except !== undefined) closedAhead = true;
+    else if (group) addDays(group);
     else if (g.closed !== undefined) {
       if (pending.length && !consumed) assign(null);
       else closedAhead = true;
@@ -213,14 +284,37 @@ export function parseHoursText(text: string): WeekHours | null {
 // ---------------------------------------------------------------------------------------------------------------------
 // A typed menu
 
-const PRICED = /([^\d\n;]*)(\d{1,3}(?:[.,]\d{1,2})?)\s*(лв\.?|лева|bgn|€|eur|евро|euro)?(?![\d.,]*\d)/giu;
+const CURRENCY = "(?:лв\\.?|лева|bgn|€|eur|евро|euro)";
+/** A line that ends with a price after some words: "Капучино 3,20", "Espresso - 2.50 лв", "Cappuccino 3". */
+const ENDS_WITH_PRICE = new RegExp(`\\p{L}.*?\\d{1,3}(?:[.,]\\d{1,2})?\\s*${CURRENCY}?\\s*[.,;]?\\s*$`, "iu");
+/** A price that cannot be a time or a count: it has cents or a currency. */
+const CLEAR_PRICE = new RegExp(`(?:\\d[.,]\\d{1,2}\\s*${CURRENCY}?|\\d\\s*${CURRENCY})\\s*[.,;]?\\s*$`, "iu");
 
 /**
- * Dishes from typed lines: "Капучино 3,20", "Espresso - 2.50 лв", several per line or one per line. A line without a price names the
- * section for the lines after it ("Кафе:"); dishes before any section go under `fallbackSection`. Prices in лв are converted to EUR.
+ * Whether a message is plainly a typed menu: most of its lines end with a price, and there are two such lines or one whose price
+ * has cents or a currency. "we close at 7 on Sundays" and "open until 8" are not; they are read like any other message.
+ */
+export function looksLikeMenu(text: string): boolean {
+  const lines = text.split(/[\n;]+/).map((l) => l.trim()).filter(Boolean);
+  const priced = lines.filter((l) => ENDS_WITH_PRICE.test(l));
+  if (priced.length === 0 || priced.length * 2 < lines.length) return false;
+  return priced.length >= 2 || CLEAR_PRICE.test(priced[0]);
+}
+
+const PRICED = /([^\d\n;]*)(\d{1,3}(?:[.,]\d{1,2})?)\s*(лв\.?|лева|bgn|€|eur|евро|euro)?(?![\d.,]*\d)/giu;
+/** A size inside a dish's name ("30cm", "0.5 l", "200 г", "2 бр"): a number with a unit is never the price. */
+const SIZE = /\d+(?:[.,]\d+)?\s*(?:cm|см|mm|мм|ml|мл|cl|kg|кг|гр|oz|pcs|pc|бр|l|л|g|г)\.?(?![\p{L}\d])/giu;
+/** Stands for a size while the prices of a line are read (no digits, so it stays in the dish's name). */
+const SIZE_MARK = "\uE000";
+
+/**
+ * Dishes from typed lines: "Капучино 3,20", "Espresso - 2.50 лв", several per line or one per line. A size is part of the name
+ * ("Margherita 30cm 12.50", "Water 0.5l 2", and "Бира 0,5 6 лв", where the last number of two is the price). A line without a
+ * price names the section for the lines after it ("Кафе:"); dishes before any section go under `fallbackSection`. A section that
+ * ends up with no dishes was a dish without a price: it is left out and counted in `unpriced`. Prices in лв are converted to EUR.
  * The name is kept as typed in the language it is in (publishing fills the other language with the same words).
  */
-export function parseMenuText(text: string, fallbackSection: { bg: string; en: string }): WizardCategory[] {
+export function parseMenu(text: string, fallbackSection: { bg: string; en: string }): { categories: WizardCategory[]; unpriced: number } {
   const out: WizardCategory[] = [];
   let section: WizardCategory | null = null;
   const sectionNamed = (name: string): WizardCategory => {
@@ -230,19 +324,37 @@ export function parseMenuText(text: string, fallbackSection: { bg: string; en: s
     return c;
   };
   for (const raw of text.split(/[\n;]+/)) {
-    const line = raw.trim();
+    const sizes: string[] = [];
+    const line = raw.trim().replace(SIZE, (size) => {
+      sizes.push(size);
+      return SIZE_MARK;
+    });
     if (!line) continue;
-    const items: WizardItem[] = [];
+    const withSizes = (name: string) => name.replace(/\uE000/g, () => sizes.shift() ?? "");
+    const found: { name: string; price: string; n: number; currency: string }[] = [];
     for (const m of line.matchAll(PRICED)) {
-      const name = m[1].replace(/^[\s,.:•*·–—-]+|[\s,.:–—-]+$/gu, "").slice(0, 120);
       const n = Number(m[2].replace(",", "."));
-      if (!name || !/\p{L}/u.test(name) || !Number.isFinite(n) || n <= 0) continue;
-      const eur = /лв|лева|bgn/i.test(m[3] ?? "") ? n / BGN_PER_EUR : n;
+      const prev = found.at(-1);
+      // Two numbers with nothing between them: the first was a size ("Бира 0,5 6 лв"), the second is the price.
+      if (prev && /^\s*$/.test(m[1])) {
+        prev.name = `${prev.name} ${prev.price}`;
+        prev.price = m[2];
+        prev.n = n;
+        prev.currency = m[3] ?? "";
+        continue;
+      }
+      found.push({ name: m[1].replace(/^[\s,.:•*·–—-]+|[\s,.:–—-]+$/gu, ""), price: m[2], n, currency: m[3] ?? "" });
+    }
+    const items: WizardItem[] = [];
+    for (const f of found) {
+      const name = withSizes(f.name).replace(/\s+/g, " ").trim().slice(0, 120);
+      if (!name || !/\p{L}/u.test(name) || !Number.isFinite(f.n) || f.n <= 0) continue;
+      const eur = /лв|лева|bgn/i.test(f.currency) ? f.n / BGN_PER_EUR : f.n;
       const cyr = /\p{Script=Cyrillic}/u.test(name);
       items.push({ key: newKey(), name_bg: cyr ? name : "", name_en: cyr ? "" : name, desc_bg: "", desc_en: "", price_eur: clampPrice(round2(eur)), allergens: [], image_media_id: null });
     }
     if (items.length === 0) {
-      const name = line.replace(/[\s:–—-]+$/u, "").slice(0, 80);
+      const name = withSizes(line).replace(/[\s:–—-]+$/u, "").slice(0, 80);
       if (/\p{L}/u.test(name) && !/\d/.test(name)) section = sectionNamed(name);
       continue;
     }
@@ -252,5 +364,11 @@ export function parseMenuText(text: string, fallbackSection: { bg: string; en: s
     }
     section.items.push(...items);
   }
-  return out.filter((c) => c.items.length > 0);
+  const categories = out.filter((c) => c.items.length > 0);
+  return { categories, unpriced: out.length - categories.length };
+}
+
+/** The dishes of `parseMenu` alone. */
+export function parseMenuText(text: string, fallbackSection: { bg: string; en: string }): WizardCategory[] {
+  return parseMenu(text, fallbackSection).categories;
 }

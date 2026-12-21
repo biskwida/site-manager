@@ -21,7 +21,7 @@ const week = (d: ReturnType<typeof open> | typeof CLOSED) => Object.fromEntries(
 const OUTPUT: ComposeOutput = {
   business_type: "cafe",
   address: " ул. Раковски 5, София ",
-  phone: "0888 123 456",
+  phone: "0887 654 321",
   instagram: "@ugula.cafe",
   hours_given: true,
   hours: { ...week(open("08:00", "18:00")), sun: CLOSED },
@@ -47,7 +47,7 @@ const OUTPUT: ComposeOutput = {
 const INPUT: ComposeInput = {
   name: "Кафене Ъгъла",
   lang: "bg",
-  answers: { type: "кафене", address: "ул. Раковски 5, София", hours: "пон-съб 8-18", contact: "0888 123 456, @ugula.cafe", special: "Домашни сладкиши и тишина.", menu: "Капучино 5 лв\nЕспресо" },
+  answers: { type: "кафене", address: "ул. Раковски 5, София", hours: "пон-съб 8-18", contact: "0887 654 321, @ugula.cafe", special: "Домашни сладкиши и тишина.", menu: "Капучино 5 лв\nЕспресо" },
 };
 
 describe("the compose_site tool", () => {
@@ -79,7 +79,7 @@ describe("composeSite", () => {
   });
   it("turns the model's answer into draft fields: tidy details, hours, texts and the priced dishes in EUR", async () => {
     const r = await composeSite(fakeClient(toolUse(OUTPUT)).client, { model: "m" }, INPUT);
-    expect(r).toMatchObject({ source: "model", business_type: "cafe", address: "ул. Раковски 5, София", phone: "0888 123 456", instagram: "ugula.cafe", hoursGiven: true, tagline_en: "Coffee and quiet on the corner", unpriced: 1 });
+    expect(r).toMatchObject({ source: "model", business_type: "cafe", address: "ул. Раковски 5, София", phone: "0887 654 321", instagram: "ugula.cafe", hoursGiven: true, tagline_en: "Coffee and quiet on the corner", unpriced: 1 });
     expect(r.hours.mon).toEqual({ open: "08:00", close: "18:00" });
     expect(r.hours.sun).toBeNull();
     expect(r.categories).toHaveLength(1);
@@ -116,10 +116,21 @@ describe("composeSite", () => {
 describe("composeByRules", () => {
   it("places the owner's own words without writing anything for them", () => {
     const r = composeByRules(INPUT);
-    expect(r).toMatchObject({ source: "rules", business_type: "cafe", address: "ул. Раковски 5, София", phone: "0888 123 456", instagram: "ugula.cafe", hoursGiven: true, tagline_bg: "", about_bg: "Домашни сладкиши и тишина.", about_en: "", welcome_bg: "" });
+    expect(r).toMatchObject({ source: "rules", business_type: "cafe", address: "ул. Раковски 5, София", phone: "0887 654 321", instagram: "ugula.cafe", hoursGiven: true, tagline_bg: "", about_bg: "Домашни сладкиши и тишина.", about_en: "", welcome_bg: "" });
     expect(r.hours.sat).toEqual({ open: "08:00", close: "18:00" });
     expect(r.hours.sun).toBeNull();
     expect(r.categories[0].items.map((i) => [i.name_bg, i.price_eur])).toEqual([["Капучино", 2.56]]);
+    expect(r.unpriced).toBe(1); // "Еспресо" had no price: the owner is told, it is not dropped in silence
+  });
+  it("never publishes the phone number or the Instagram name of the contact question's own example", async () => {
+    for (const contact of ["0888 123 456, @vasheto_kafene", "0888 123 456, @yourcafe", "тел. 0888-123-456", "0888123456 @YourCafe"]) {
+      expect(composeByRules({ ...INPUT, answers: { ...INPUT.answers, contact } }), contact).toMatchObject({ phone: "", instagram: "" });
+    }
+    // The model may hand the example back too.
+    const { client } = fakeClient(toolUse({ ...OUTPUT, phone: "0888 123 456", instagram: "vasheto_kafene" }));
+    expect(await composeSite(client, { model: "m" }, INPUT)).toMatchObject({ source: "model", phone: "", instagram: "" });
+    // A real number and a real name are kept.
+    expect(composeByRules({ ...INPUT, answers: { ...INPUT.answers, contact: "0888 123 457, @ugula.cafe" } })).toMatchObject({ phone: "0888 123 457", instagram: "ugula.cafe" });
   });
   it("puts an English owner's words in the English text and keeps sample hours when none can be read", () => {
     const r = composeByRules({ name: "The Corner", lang: "en", answers: { type: "wine bar", address: "", hours: "it depends", contact: "", special: "Natural wines and small plates.", menu: "" } });
