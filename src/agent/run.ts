@@ -65,7 +65,18 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   const sentPhotos = new Set<string>();
   const progress = startProgress({ messenger: deps.messenger, chatRef: deps.chatRef, lang, hasImage: !!input.image || held.length > 0, inReplyTo: input.replyTo });
   // Each tool call updates the status line ("Reading the menu…").
-  const tools = makeTools({ ...deps, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
+  // Counts what the tools put in the chat (proposals, pictures, concluded messages), so a turn that ends with no words and showed
+  // nothing gets a line instead of silence. The status line (progress) uses deps.messenger and is not counted.
+  let shown = 0;
+  const counting = new Proxy(deps.messenger, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target);
+      if (typeof v !== "function") return v;
+      if (prop === "send" || prop === "sendProposal" || prop === "sendPhoto" || prop === "conclude") return (...args: unknown[]) => { shown++; return (v as (...a: unknown[]) => unknown).apply(target, args); };
+      return v.bind(target);
+    },
+  });
+  const tools = makeTools({ ...deps, messenger: counting, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
     const run = t.run as (...args: unknown[]) => ReturnType<typeof t.run>;
     return { ...t, run: ((...args: unknown[]) => { progress.step(t.name); return run(...args); }) as typeof t.run };
   });
@@ -84,6 +95,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
     // The model's own words are already in the owner's language: sent as written (verbatim). The fixed lines are translated.
     const verbatim = answered && !!reply;
     if (keep && !reply) reply = copy(lang).photoWaiting; // the model said nothing: ask the usual question rather than stay silent
+    else if (answered && !reply && shown === 0) reply = copy(lang).noWords; // no words and nothing shown: never leave the owner in silence (a fixed line, translated)
     if (reply) await deps.messenger.send(deps.chatRef, reply, verbatim ? { verbatim: true } : undefined);
     const photos = keep ? { media_ids: [input.mediaId!, ...held], waiting: true } : {};
     const fullOutcome = [outcome, ...notes].filter(Boolean).join("; ") || undefined;

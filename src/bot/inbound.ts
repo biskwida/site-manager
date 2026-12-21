@@ -14,7 +14,7 @@ import { handleDecision, parseCallback } from "./approvals";
 import type { BotDeps } from "./bot";
 import { copy } from "./copy";
 import { dashboardLink, publicUrl } from "./links";
-import { imageMediaType, MAX_IMAGE_BYTES } from "./media";
+import { imageMediaType, isHeic, MAX_IMAGE_BYTES } from "./media";
 import { memberViews, openInviteViews } from "./members";
 import { audioContentType } from "./voice";
 
@@ -36,6 +36,8 @@ export interface InboundMessage {
   forwarded?: boolean;
   /** m.me / ig.me ?ref=, wa.me ?text= */
   referralCode?: string;
+  /** Telegram: the owner edited an earlier text message; `text` is its new wording. */
+  edited?: boolean;
   /** Platform message id, for dedupe. */
   eventId?: string;
 }
@@ -158,6 +160,11 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   const text = (m.text ?? "").trim();
   const say = (t: string) => d.messenger.send(m.chatRef, t);
 
+  if (m.edited) {
+    await handleEdited(d, member, m, text);
+    return;
+  }
+
   if (m.kind === "button") {
     const parsed = parseCallback(text);
     if (!parsed) return;
@@ -252,6 +259,26 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   }
   if (m.kind === "voice") await handleVoice(d, member, m);
   if (m.kind === "other") await say(copy(baseLang(member.lang)).unsupported);
+}
+
+/** What the agent reads for an edited message: the new wording, said to replace the earlier one (a pending proposal is corrected, rule 7). */
+export const EDITED_PREFIX = "(The owner edited an earlier message; it now reads:) ";
+
+/**
+ * An edited message used to get silence. A member's edited text goes to the agent as a correction of what they wrote; a chat that
+ * is still building its site is asked to send it again (the builder reads new messages only). Strangers, commands and empty
+ * edits stay silent.
+ */
+async function handleEdited(d: BotDeps, member: Member | null, m: InboundMessage, text: string): Promise<void> {
+  if (!member || m.kind !== "text" || !text || text.startsWith("/")) return;
+  if (d.builder && member.role === "owner" && (await openBuild(d, member))) {
+    await d.messenger.send(m.chatRef, copy(baseLang(member.lang)).editedResend);
+    return;
+  }
+  const speaker = await followWords(d, member, text, m);
+  if (!(await turnAllowed(d, speaker))) return;
+  d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member: speaker, text: `${EDITED_PREFIX}${text}`, source: "text", replyTo: m.messageRef });
+  await d.messenger.typing(m.chatRef, m.messageRef);
 }
 
 /** The venue of a site this chat is still building (src/builder), or null: every other member's venue is live, or a draft the wizard owns. */
@@ -463,6 +490,10 @@ async function handlePhoto(d: BotDeps, stored: Member, m: InboundMessage) {
     const dl = await m.media.download();
     // Checked here too: Meta downloads do not go through downloadTelegramFile.
     if (dl.bytes.byteLength > MAX_IMAGE_BYTES) throw new Error(`file too large (${dl.bytes.byteLength} bytes)`);
+    if (isHeic(dl.contentType, dl.name ?? "")) {
+      await d.messenger.send(member.chat_ref, c.photoHeic);
+      return;
+    }
     bytes = dl.bytes;
     media_type = imageMediaType(dl.contentType, dl.name ?? "");
   } catch (e) {

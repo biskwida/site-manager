@@ -105,6 +105,12 @@ export function createBot(d: BotDeps): Bot {
 
   const forwarded = (ctx: Context) => ctx.message?.forward_origin !== undefined;
 
+  // The same update delivered twice (Telegram retries after a slow or failed answer) runs once. A failing store lets it through.
+  bot.use(async (ctx, next) => {
+    const first = await d.store.bumpRateLimit(`tg:upd:${ctx.update.update_id}`, 2 * 24 * 3_600_000, 1, d.now().toISOString()).catch(() => true);
+    if (first) await next();
+  });
+  bot.on("edited_message:text", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "text", text: ctx.editedMessage.text, langHint: hint(ctx), edited: true, messageRef: String(ctx.editedMessage.message_id) }));
   bot.on("message:text", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "text", text: ctx.message.text, langHint: hint(ctx), forwarded: forwarded(ctx), messageRef: String(ctx.message.message_id) }));
   bot.on("message:photo", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "photo", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgMedia(ctx, ctx.message.photo.at(-1)!.file_id) }));
   bot.on("message:document", async (ctx) => {
