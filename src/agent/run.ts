@@ -49,9 +49,12 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   const lang = baseLang(deps.member.lang);
   const held = memory.waiting;
   const correctionComments = memory.correctionFor ? await correctionCommentsOf(deps, memory.correctionFor) : undefined;
+  // The memory says what was waiting when each turn ended; the owner may have tapped ✅ or ❌ since. Without this line the model read
+  // an applied proposal as still waiting ("the holiday still waits for your ✅" right after the owner applied it).
+  const memoryText = memory.text ? `${memory.text}\n${await waitingNow(deps)}` : "";
   const text = userMessage({
     venueName: venue.name, slug: venue.slug, nowText: nowText(now, venue.tz), lang: deps.member.lang, role: deps.member.role,
-    memory: memory.text, correctionFor: memory.correctionFor, correctionComments, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
+    memory: memoryText, correctionFor: memory.correctionFor, correctionComments, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
     previewGoLive: isPreview(venue) ? goLiveLine(deps.store.billingConfig, venue.slug, lang) : undefined,
   });
   const content = [
@@ -164,6 +167,15 @@ async function pendingOutcome(deps: AgentDeps, turnSets: Set<string>): Promise<s
   proposed.sort((a, b) => rank(a.id) - rank(b.id) || a.created_at.localeCompare(b.created_at));
   const names = proposed.map((cs) => unkeep(deps.member.lang === "bg" ? cs.summary_bg : cs.summary_en)).join(" | ");
   return `proposed: ${names} (waiting for the owner's ${proposed.length === 1 ? "decision" : "decisions"})`;
+}
+
+/** What is waiting for this chat's decision right now, for the end of the recent conversation. Never throws. */
+async function waitingNow(deps: AgentDeps): Promise<string> {
+  const proposed = await deps.store.listChangeSets(deps.venueId, { status: ["proposed"], limit: 50 }).catch(() => null);
+  if (!proposed) return "";
+  const mine = proposed.filter((cs) => cs.chat_ref === deps.chatRef);
+  if (mine.length === 0) return "Now: no proposal is waiting for a decision. Every proposal above was applied, cancelled or expired since; never say one still waits for ✅.";
+  return `Now waiting for the owner's decision: ${mine.map((cs) => unkeep(deps.member.lang === "bg" ? cs.summary_bg : cs.summary_en)).join(" | ")}. Any other proposal above was applied, cancelled or expired since.`;
 }
 
 /** Public https addresses of the held photos, for Claude to fetch. Photos without one (offline storage) are only named by id in the text. */
