@@ -2,20 +2,11 @@
 import Link from "next/link";
 import type { SiteState } from "@/src/domain/types";
 import { useLang } from "@/src/i18n";
-import { pageHref } from "../shared/links";
+import { CLAUDIA_URL, pageHref } from "../shared/links";
 import { copy, pick, telHref } from "./bits";
 
-/** "Site by Site Manager" points at the Site Manager origin: the feed URL's origin on a deployed site, "/" inside the main app. */
-function poweredHref(feedUrl: string): string {
-  try {
-    return new URL(feedUrl).origin;
-  } catch {
-    return "/";
-  }
-}
-
 /** The last dark line on every page: name, footer note (or the house "Cheers!"), the phone, and the Site Manager credit. */
-export function Footer({ state, feedUrl }: { state: SiteState; feedUrl: string }) {
+export function Footer({ state }: { state: SiteState; feedUrl: string }) {
   const { lang, t } = useLang();
   const note = state.texts.find((x) => x.key === "footer_note");
   const noteText = note ? pick(lang, note.text_bg, note.text_en) : "";
@@ -29,7 +20,7 @@ export function Footer({ state, feedUrl }: { state: SiteState; feedUrl: string }
             <span className="me-footer-note">{noteText || copy(lang, "cheers")}</span>
           </p>
           {phone && <a href={telHref(phone)} className="me-footer-phone">{phone}</a>}
-          <a href={poweredHref(feedUrl)} className="me-powered" translate="no">{t("site.poweredBy")}</a>
+          <a href={CLAUDIA_URL} className="me-powered" translate="no">{t("site.poweredBy")}</a>
         </div>
       </div>
     </footer>

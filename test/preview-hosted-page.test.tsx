@@ -44,7 +44,7 @@ describe("the hosted page of a preview site", () => {
       const out = await html(page);
       expect(out).toContain("Кафене „Ъгъла“"); // the site itself is there
       expect(out).toContain(">Преглед</span>");
-      expect(out).toContain("Този сайт още не е пуснат. Остават 26 дни.");
+      expect(out).toContain("Този сайт още не е пуснат. Остават 10 дни.");
       expect(out).not.toContain("/billing/");
     }
     expect(await generateMetadata(props())).toMatchObject({ title: "Кафене „Ъгъла“", robots: { index: false, follow: false } });
@@ -58,11 +58,12 @@ describe("the hosted page of a preview site", () => {
   });
 
   it("shows only the notice once the preview is over: no menu, no texts, still noindex", async () => {
-    await store.updateVenue(venueId, { preview_since: ago(30.01) });
+    await store.updateVenue(venueId, { preview_since: ago(14.01) });
     for (const page of [HomePage, MenuPage]) {
       const out = await html(page);
       expect(out).toContain("Този преглед приключи");
-      expect(out).toContain("Сайтът на Кафене „Ъгъла“ е запазен и нищо не е изтрито.");
+      expect(out).toContain("Сайтът на Кафене „Ъгъла“ е запазен.");
+      expect(out).not.toContain("нищо не е изтрито"); // an unpaid preview is deleted 90 days after it ends (src/billing/preview-delete.ts)
       expect(out).not.toContain("Капучино");
       expect(out).not.toContain("Този сайт още не е пуснат");
     }

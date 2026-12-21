@@ -32,8 +32,11 @@ const bar: CSSProperties = {
 };
 const chip: CSSProperties = { padding: "2px 10px", borderRadius: 999, background: "#fff", color: PLUM, fontSize: 12, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" };
 
-/** `daysLeft`: days until the preview is taken down, rounded up (so at least 1 while it is shown). `goLiveHref`: where the owner chooses a plan (billing on); absent = no link. */
-export function PreviewBar({ daysLeft, goLiveHref }: { daysLeft: number; goLiveHref?: string | null }) {
+/**
+ * `daysLeft`: days until the preview is taken down, rounded up (so at least 1 while it is shown). `goLiveHref`: where the owner chooses
+ * a plan (billing on); absent = no link. `reportHref`: the visitor's "Report this site" page; absent = no link.
+ */
+export function PreviewBar({ daysLeft, goLiveHref, reportHref }: { daysLeft: number; goLiveHref?: string | null; reportHref?: string | null }) {
   const { t } = useLang();
   const left = daysLeft <= 1 ? t("site.previewDay") : t("site.previewDays", { days: daysLeft });
   return (
@@ -50,12 +53,17 @@ export function PreviewBar({ daysLeft, goLiveHref }: { daysLeft: number; goLiveH
             {t("site.previewGoLive")}
           </a>
         )}
+        {reportHref && (
+          <a href={reportHref} rel="nofollow" style={{ color: "rgba(255,255,255,0.8)", fontSize: 12, textDecoration: "underline", textUnderlineOffset: 3 }}>
+            {t("site.previewReport")}
+          </a>
+        )}
       </aside>
     </>
   );
 }
 
-/** Shown instead of the site once the preview is over. Nothing is deleted: the site comes back when it goes live. */
+/** Shown instead of the site once the preview is over. The site is kept and comes back when it goes live (an unpaid, unused one is deleted 90 days later: src/billing/preview-delete.ts). */
 export function PreviewOver({ name }: { name: string }) {
   const { t } = useLang();
   return (

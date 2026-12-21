@@ -1,6 +1,7 @@
 // src/config.ts
 // Server-only: never import from app/ client components or src/i18n.
 import { resolveAppHost } from "./server/host";
+import { parseOpsChats } from "./ops/notify";
 
 export type Effort = "low" | "medium" | "high";
 
@@ -57,11 +58,24 @@ export interface Config {
    */
   chatBuilderAskPart: boolean;
   /**
+   * CHAT_BUILDER_SORT_MODEL (default claude-haiku-5-5): the small model that files each message of a chat build under the question it
+   * really answers (src/builder/sort.ts): a correction of an earlier answer, an answer to a later question, several at once.
+   */
+  chatBuilderSortModel: string;
+  /** MODERATION_MODEL: the small model that reads a new site's name and texts before it is published (src/server/moderation.ts). */
+  moderationModel: string;
+  /**
    * CHAT_BUILDER_PREVIEW (default true): a website built in the chat starts as a PREVIEW (src/billing/preview.ts): a "Preview" bar on
    * the page, hidden from search engines, PREVIEW_CHANGE_LIMIT changes, taken down after PREVIEW_DAYS. It becomes a normal site when the
    * owner pays, or with `npm run venue:set -- --slug <slug> --preview off`. false = chat-built sites are normal sites from the start.
    */
   chatBuilderPreview: boolean;
+  /**
+   * PREVIEW_AUTO_DELETE (default true): a preview that ended and stayed unpaid and unused is deleted for good PREVIEW_DELETE_DAYS after
+   * its end, with a warning to the owner's chat PREVIEW_DELETE_WARN_DAYS before (src/billing/preview-delete.ts). false = nothing is
+   * warned or deleted.
+   */
+  previewAutoDelete: boolean;
   /**
    * CHAT_SOCIAL_FREE (default true): the social media part of a venue made in the chat costs nothing for now: no free trial is started
    * for it, so with billing on it is not limited and never paused. false = it follows billing like a venue made on /start (the free
@@ -146,6 +160,11 @@ export interface Config {
   backupKeep: number;
   /** OPS_EMAILS (comma separated, lower case): signed-in accounts that may open /ops/backups and restore any venue. Empty = nobody. */
   opsEmails: string[];
+  /**
+   * OPS_TELEGRAM_CHATS (comma separated Telegram chat ids): the operator's chats with the bot. Every new site, every site the check
+   * refused and every visitor's report is sent there (src/ops/notify.ts). Empty = only the log (and OPS_EMAILS when RESEND_API_KEY is set).
+   */
+  opsTelegramChats: string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -241,7 +260,10 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     telegramBotUsername: optional("TELEGRAM_BOT_USERNAME")?.replace(/^@/, "") ?? null,
     chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
     chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
+    chatBuilderSortModel: optional("CHAT_BUILDER_SORT_MODEL") ?? "claude-haiku-5-5",
+    moderationModel: optional("MODERATION_MODEL") ?? "claude-haiku-5-5",
     chatBuilderPreview: !/^(0|false)$/i.test(optional("CHAT_BUILDER_PREVIEW") ?? ""),
+    previewAutoDelete: !/^(0|false)$/i.test(optional("PREVIEW_AUTO_DELETE") ?? ""),
     chatSocialFree: !/^(0|false)$/i.test(optional("CHAT_SOCIAL_FREE") ?? ""),
     metaAppSecret,
     metaVerifyToken,
@@ -277,5 +299,6 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     backupHour,
     backupKeep,
     opsEmails: (optional("OPS_EMAILS") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+    opsTelegramChats: parseOpsChats(optional("OPS_TELEGRAM_CHATS")),
   };
 }

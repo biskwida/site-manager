@@ -45,6 +45,14 @@ describe("handleMetaRequest", () => {
     await post(text("m2", "второ")); await Promise.all(deferred);
     expect(runs).toHaveLength(2);
   });
+  it("dedupes a redelivery that reaches another server instance (the in-memory set is empty there)", async () => {
+    const { post, runs, deferred } = await setup();
+    const body = text("m9", "Капучиното става 3,20");
+    await post(body); await Promise.all(deferred);
+    resetDedupe(); // another instance
+    await post(body); await Promise.all(deferred);
+    expect(runs).toHaveLength(1);
+  });
   it("returns 400 on a non-JSON body and 401 when no secret is configured", async () => {
     const { deps } = await setup();
     const bad = new Request("http://x/api/meta", { method: "POST", headers: { "x-hub-signature-256": sign("nope") }, body: "nope" });

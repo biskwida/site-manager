@@ -142,3 +142,20 @@ describe("undo", () => {
     expect(u.undoes).toBe(a.id);
   });
 });
+
+describe("cancel_change_set: staff", () => {
+  it("lets staff withdraw their own proposal but not the owner's scheduled change", async () => {
+    const base = await setup();
+    const owner = await call(base.tools, "schedule_changes", { summary_bg: "Коледа", summary_en: "Christmas", apply_at: "2026-12-20T08:00:00+02:00", changes: [{ op: "add_holiday", date: "2026-12-25", note_bg: "Коледа", note_en: "Christmas" }] });
+    const staff = (await base.store.findMember("tg:1002"))!;
+    const staffTools = makeTools({ ...base.deps, chatRef: "tg:1002", member: staff });
+    const refused = await call(staffTools, "cancel_change_set", { change_set_id: owner.change_set_id });
+    expect(refused.error).toMatch(/Only the owner can cancel/);
+    expect((await base.store.getChangeSet(owner.change_set_id as string)).status).toBe("proposed");
+    const own = await call(staffTools, "propose_changes", { summary_bg: "Спец", summary_en: "Special", changes: [{ op: "add_item", item: { category_id: base.categories.Coffee.id, name_bg: "Спец", name_en: "Special", desc_bg: "", desc_en: "", price_eur: 3, allergens: [], is_special: true, special_expires_at: null } }] });
+    expect(own.status).toBe("proposed");
+    expect(await call(staffTools, "cancel_change_set", { change_set_id: own.change_set_id })).toMatchObject({ status: "cancelled" });
+    // The owner still cancels anything of the venue.
+    expect(await call(base.tools, "cancel_change_set", { change_set_id: owner.change_set_id })).toMatchObject({ status: "cancelled" });
+  });
+});

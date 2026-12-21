@@ -17,7 +17,7 @@ import { geocode } from "../geo/osm";
 import { loadSurroundings, type Surroundings } from "../geo/surroundings";
 import { bestPost, followerProfile, POST_WINDOW_DAYS, recentPostStats, type FollowerProfile, type PostStat } from "../social/insights-graph";
 import { BoostSchema, type BOOST_RESETS } from "./tool-schemas";
-import { proposalText, type ToolDeps, type ToolKit } from "./tools";
+import { deliverProposal, proposalText, type ToolDeps, type ToolKit } from "./tools";
 
 /** The venue's Instagram account for reading insights: a client on graph.instagram.com, the account id, and a log for error codes. */
 export interface InstagramAccess {
@@ -212,8 +212,7 @@ export function boostTools(d: ToolDeps, k: ToolKit) {
           venue_id: d.venueId, chat_ref: d.chatRef, summary_bg: `План за реклама: ${money("bg")}, ${days(plan.days, "bg")}`, summary_en: `Ad plan: ${money("en")}, ${days(plan.days, "en")}`,
           ...p, source: d.source ?? "text", status: "proposed", changes: [change],
         });
-        const messageRef = await d.messenger.sendProposal(d.chatRef, proposalText(k.mine(p), k.lang, null, venue.tz, { save: true }), cs.id, k.lang);
-        if (messageRef !== null) await d.store.updateChangeSet(cs.id, { message_ref: messageRef });
+        await deliverProposal(d, cs.id, proposalText(k.mine(p), k.lang, null, venue.tz, { save: true }), k.lang);
         d.notes?.push(`ad plan ${cs.id} for ${chosen.post_ref ? `post ${chosen.post_ref}` : `photo ${chosen.media_id}`}`);
         return { change_set_id: cs.id, status: "proposed", preview: k.mine(p), next: "The owner decides with the buttons; for now ✅ only saves the plan (nothing is spent). Reply with at most one short sentence, or nothing. Never state reach, cost or results." };
       }),

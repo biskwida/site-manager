@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { TEMPLATE_IDS, type SiteState, type TemplateId } from "@/src/domain/types";
 import { LangToggle } from "@/src/i18n";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { getTemplate } from "@/src/templates";
 import { api, type ApiError } from "./api";
 import { Button } from "./Field";
@@ -38,7 +39,7 @@ export function TemplateChooser({ demo, now, resume = null }: { demo: SiteState;
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6">
       <header className="flex items-center justify-between py-5">
-        <span className="font-brand-display text-lg font-semibold tracking-tight">{t("brand")}</span>
+        <ClaudiaLogo height={34} />
         <LangToggle />
       </header>
       <h1 className="mt-8 max-w-[22ch] text-[2rem] font-semibold leading-[1.05] sm:mt-14 sm:text-[2.75rem]">{t("chooser.h1")}</h1>

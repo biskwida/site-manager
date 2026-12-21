@@ -7,7 +7,7 @@ import { WordPressApiError } from "../destinations/wordpress-client";
 import type { WpMenuItemInput, WpOptionKey, WpPageChangeRow, WpPageFields, WpProductPatch } from "../destinations/wordpress-types";
 import { clip } from "../domain/wp-preview";
 import type { Change, Row } from "../domain/types";
-import { proposalText, type AgentDeps, type ToolKit } from "./tools";
+import { deliverProposal, proposalText, type AgentDeps, type ToolKit } from "./tools";
 import { WpEditMenuSchema, WpEditPageSchema, WpEditProductSchema, WpPhotoSchema, WpReadPageSchema, WpSetOptionSchema, WpUploadPhotoSchema } from "./wp-tool-schemas";
 
 const PLACEHOLDER = /\{\{sm_media_(?:url|id):([^}]+)\}\}/g;
@@ -67,8 +67,7 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
     const s = await k.site();
     const p = k.previews(s, changes);
     const cs = await d.store.createChangeSet({ venue_id: d.venueId, chat_ref: d.chatRef, summary_bg, summary_en, ...p, source: d.source ?? "text", status: "proposed", changes });
-    const messageRef = await d.messenger.sendProposal(d.chatRef, proposalText(k.mine(p), k.lang, null, s.venue.tz), cs.id, k.lang);
-    if (messageRef !== null) await d.store.updateChangeSet(cs.id, { message_ref: messageRef });
+    await deliverProposal(d, cs.id, proposalText(k.mine(p), k.lang, null, s.venue.tz), k.lang);
     return { change_set_id: cs.id, status: "proposed", preview: k.mine(p), ...extra, next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
   };
 

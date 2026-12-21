@@ -1,6 +1,7 @@
 // src/bot/approvals.ts
 import { setCorrection } from "../agent/memory";
 import { syncLines } from "../destinations/sync";
+import { isStale } from "../domain/changes";
 import { baseLang } from "../domain/format";
 import { isBoostPlanSet, isBoostPlanUndoSet, type ChangeSetStatus, type Lang } from "../domain/types";
 import { cancelCommentSet, commentsOfSet, concludeCommentOwners, decidedLine, proposalTtlHours } from "../social/comments-propose";
@@ -68,12 +69,20 @@ export async function handleDecision(d: DecisionDeps, chatRef: string, decision:
       // Conditional: a ✅ from another owner that landed first keeps the set applied.
       const mark = { bg: decidedLine("bg", "cancel", chatRef), en: decidedLine("en", "cancel", chatRef) };
       if (!(await cancelCommentSet({ store: d.store, messenger: d.messenger, now: d.now }, cs, mark, { except: chatRef, status: "ignored" }))) return settled((await d.store.getChangeSet(cs.id)).status);
-    } else await d.store.updateChangeSet(cs.id, { status: "cancelled", decided_at: now.toISOString() });
+    } else if ((await d.store.cancelChangeSet(cs.id, now.toISOString())) === "skipped") {
+      // A ✅ tapped at the same moment won: the change is live, so it must not read "Cancelled".
+      return settled((await d.store.getChangeSet(cs.id)).status);
+    }
     return conclude(c.cancelled);
   }
   if (cs.apply_at && Date.parse(cs.apply_at) > now.getTime()) {
     await d.store.updateChangeSet(cs.id, { status: "scheduled", decided_at: now.toISOString() });
     return conclude(c.scheduled(formatDateTime(cs.apply_at, lang, venue.tz)));
+  }
+  // An old proposal tapped after a newer change (or a second undo of the same change) would overwrite what the site shows now.
+  if (!isComment && isStale(await d.store.getSite(cs.venue_id), cs.changes)) {
+    if ((await d.store.cancelChangeSet(cs.id, now.toISOString())) === "skipped") return settled((await d.store.getChangeSet(cs.id)).status);
+    return conclude(c.staleProposal);
   }
   const result = await d.store.applyChangeSet(cs.id, now.toISOString());
   if (result === "limited") {
@@ -93,10 +102,23 @@ export async function handleDecision(d: DecisionDeps, chatRef: string, decision:
   // A saved ad plan changed nothing and used no change: it says so, with no "applied" and no usage line.
   if (isBoostPlanSet(cs.changes)) return { edit: { full: `${preview}\n\n${c.planSaved}`, short: c.planSaved }, toast: c.planSaved };
   if (isBoostPlanUndoSet(cs.changes)) return { edit: { full: `${preview}\n\n${c.planRemoved}`, short: c.planRemoved }, toast: c.planRemoved };
+  if (!isComment && member.role !== "owner") await tellOwners(d, cs);
   const lines = await syncLines(d.store, cs.id, lang);
   // Comment sets do not use up changes, so the change usage line would mislead there.
   const usage = isComment ? null : await usageLine(d.store, cs.venue_id, now, lang);
   if (usage) lines.push(usage);
   const tail = lines.length ? `\n${lines.join("\n")}` : "";
   return { edit: { full: `${preview}\n\n${c.applied}${tail}`, short: `${c.applied}${tail}` }, toast: c.applied };
+}
+
+/** Staff apply their own specials (src/agent/tools.ts STAFF_OPS): the owners hear about it, with the way back. Best-effort, never throws. */
+async function tellOwners(d: DecisionDeps, cs: { venue_id: string; summary_bg: string; summary_en: string }): Promise<void> {
+  try {
+    for (const o of (await d.store.listMembers(cs.venue_id)).filter((m) => m.role === "owner")) {
+      const l = baseLang(o.lang);
+      await d.messenger.send(o.chat_ref, copy(l).staffApplied(l === "bg" ? cs.summary_bg : cs.summary_en), { proactive: true });
+    }
+  } catch (e) {
+    console.error("[bot] telling the owners about a staff change failed:", e instanceof Error ? e.message : e);
+  }
 }

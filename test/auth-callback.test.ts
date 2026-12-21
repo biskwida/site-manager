@@ -11,9 +11,10 @@ function setup(over: Partial<AuthLike> = {}) {
   const auth: AuthLike = {
     exchangeCodeForSession: vi.fn(async () => ({ data: { user: USER }, error: null })),
     verifyOtp: vi.fn(async () => ({ data: { user: USER }, error: null })),
+    updateUser: vi.fn(async () => ({ error: null })),
     ...over,
   };
-  const run = (query: string) => handleAuthCallback(new URL(`https://getclaudia.app/auth/callback${query}`), { auth, store });
+  const run = (query: string, lang?: "bg" | "en") => handleAuthCallback(new URL(`https://getclaudia.app/auth/callback${query}`), { auth, store, lang });
   return { store, claim, auth, run };
 }
 
@@ -90,5 +91,37 @@ describe("handleAuthCallback", () => {
     vi.spyOn(store, "claimAccountInvites").mockRejectedValue(new Error("db down"));
     const res = await run("?code=abc");
     expect(res.headers.get("location")).toBe("https://getclaudia.app/dashboard");
+  });
+
+  describe("email language", () => {
+    it("saves the page language on the account when it differs, so the next sign-in email comes in it", async () => {
+      const { auth, run } = setup();
+      const res = await run("?code=abc", "en");
+      expect(auth.updateUser).toHaveBeenCalledWith({ data: { lang: "en" } });
+      expect(res.headers.get("location")).toBe("https://getclaudia.app/dashboard");
+    });
+
+    it("does not write when the account already has that language", async () => {
+      const { auth, run } = setup({
+        exchangeCodeForSession: vi.fn(async () => ({ data: { user: { ...USER, user_metadata: { lang: "bg" } } }, error: null })),
+      });
+      await run("?code=abc", "bg");
+      expect(auth.updateUser).not.toHaveBeenCalled();
+    });
+
+    it("still signs in when saving the language fails", async () => {
+      const { run } = setup({ updateUser: vi.fn(async () => { throw new Error("down"); }) });
+      const res = await run("?code=abc", "en");
+      expect(res.headers.get("location")).toBe("https://getclaudia.app/dashboard");
+    });
+
+    it("never writes for a failed sign-in or without a language", async () => {
+      const failed = setup({ exchangeCodeForSession: vi.fn(async () => ({ data: { user: null }, error: new Error("bad") })) });
+      await failed.run("?code=abc", "en");
+      expect(failed.auth.updateUser).not.toHaveBeenCalled();
+      const none = setup();
+      await none.run("?code=abc");
+      expect(none.auth.updateUser).not.toHaveBeenCalled();
+    });
   });
 });

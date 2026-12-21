@@ -26,7 +26,23 @@ npm run db:apply -- supabase/policies.sql
 - Site URL: `https://getclaudia.app`
 - Redirect URLs: `https://getclaudia.app/auth/callback`, `http://localhost:3000/auth/callback` and, for the testing window before the domain moves, `https://site-manager-lovat.vercel.app/auth/callback` (remove it once the app is only used on getclaudia.app)
 
-**Authentication, SMTP Settings:** turn on custom SMTP and point it at Resend (host `smtp.resend.com`, port 465, user `resend`, password = the Resend API key, sender `Claudia <hello@getclaudia.app>`). The built-in Supabase mailer is rate-limited to a few emails an hour and sends from a shared address; the sign-in link email would be throttled and often land in spam.
+**Authentication, SMTP Settings and Email Templates: one command.** The sign-in emails must come from Claudia, not from Supabase's
+shared mailer (which sends 2 emails an hour, from a Supabase address, with Supabase's plain text). With `RESEND_API_KEY` and
+`SUPABASE_ACCESS_TOKEN` (a personal access token from supabase.com/dashboard/account/tokens) in `.env.local`:
+
+```
+npm run auth:emails -- --apply     # Resend SMTP sender Claudia <hello@getclaudia.app>, 30 emails/hour, links valid 1 hour, the 3 templates
+npm run auth:emails -- --check     # what the project uses now; prints no secret
+```
+
+The templates (sign-in link, first sign-in confirmation, invite) are made in `src/email/auth-templates.ts` in the Claudia look
+(`src/email/layout.ts`, logo from `public/email/` on the Site URL, so deploy before applying). Each picks its language from the
+account's `user_metadata.lang` (set by `/login` on sign-up, kept current by `/auth/callback`): English, Bulgarian, or both
+(Bulgarian first) when unknown. `npm run auth:emails` alone writes them to `supabase/templates/` for review or pasting by hand
+(Authentication, Email Templates; subjects in `subjects.json`). Delete the access token in Supabase afterwards.
+
+By hand instead: Authentication, SMTP Settings: host `smtp.resend.com`, port 465, user `resend`, password = the Resend API key,
+sender `hello@getclaudia.app`, name `Claudia`; then Rate Limits, emails per hour 30.
 
 ## 3. Resend and Vercel env
 

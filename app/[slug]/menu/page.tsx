@@ -42,7 +42,7 @@ export default async function Page(props: PageProps<"/[slug]/menu">) {
       {site.draft && <DraftBanner draft={site.draft} slug={slug} />}
       {/* keyed so leaving a draft preview (Apply/Reject → router.replace) remounts with the live state instead of keeping the draft */}
       <Component key={site.draft?.id ?? "live"} {...templatePageProps(site, slug, "menu", now)} />
-      {preview && <PreviewBar daysLeft={preview.daysLeft} goLiveHref={preview.goLiveHref} />}
+      {preview && <PreviewBar daysLeft={preview.daysLeft} goLiveHref={preview.goLiveHref} reportHref={preview.reportHref} />}
     </LangProvider>
   );
 }

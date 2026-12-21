@@ -2,6 +2,7 @@
 // callbackUrl (a sanitised same-origin next); neither throws.
 import { createBrowserClient } from "@supabase/ssr";
 import { callbackUrl } from "@/src/auth/next";
+import type { PageLang } from "@/src/auth/page-lang";
 
 function browserClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -9,12 +10,16 @@ function browserClient() {
   return url && key ? createBrowserClient(url, key) : null;
 }
 
-/** Emails a sign-in link (PKCE: it must be opened in this browser). */
-export async function sendEmailLink(o: { email: string; origin: string; next: string }): Promise<{ ok: boolean }> {
+/**
+ * Emails a sign-in link (PKCE: it must be opened in this browser). `lang` is stored on a NEW account's metadata so Supabase's
+ * confirmation email comes in that language (src/email/auth-templates.ts); Supabase ignores it for existing accounts, whose
+ * language /auth/callback keeps current.
+ */
+export async function sendEmailLink(o: { email: string; origin: string; next: string; lang: PageLang }): Promise<{ ok: boolean }> {
   try {
     const supabase = browserClient();
     if (!supabase) return { ok: false };
-    const { error } = await supabase.auth.signInWithOtp({ email: o.email.trim(), options: { emailRedirectTo: callbackUrl(o.origin, o.next) } });
+    const { error } = await supabase.auth.signInWithOtp({ email: o.email.trim(), options: { emailRedirectTo: callbackUrl(o.origin, o.next), data: { lang: o.lang } } });
     return { ok: !error };
   } catch {
     return { ok: false };

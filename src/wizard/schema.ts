@@ -2,6 +2,7 @@
 // Shared by the wizard UI (client), the API routes and publish. No secrets, no store access, no template imports
 // (src/templates loads next/font, which server code and plain node never import).
 import { z } from "zod";
+import { blockedTerm } from "../domain/blocked-names";
 import { isAllergenCode } from "../domain/allergens";
 import { isValidHours } from "../domain/hours";
 import { PRICE_MAX, PRICE_MIN, round2 } from "../domain/pricing";
@@ -84,6 +85,9 @@ export type ChatBuildPart = (typeof CHAT_BUILD_PARTS)[number];
 /** Longest answer kept per question (a typed menu may be longer than the rest). */
 export const CHAT_ANSWER_MAX = 1200;
 export const CHAT_MENU_MAX = 6000;
+/** Longest caption kept with a menu-step photo, and how many are kept (a few more than the photos one build takes). */
+export const CHAT_PHOTO_NOTE_MAX = 300;
+export const CHAT_PHOTO_NOTES_MAX = 12;
 /**
  * A site being built in the chat: the open question and the owner's answers as they wrote them (src/builder turns them into the
  * draft's fields when the last one is in). Written by the server only; the wizard's PUT patch cannot write it.
@@ -98,6 +102,21 @@ export interface ChatBuild {
   attempt: number;
   /** When the current build started (ISO); a build that died is started again after BUILD_STALE_MS. */
   building_at: string | null;
+  /**
+   * Messages in a row that did not answer the open question (the owner wrote about another question, or nothing we could file):
+   * the question is asked again once, then the builder moves on (src/builder/flow.ts). Absent = 0.
+   */
+  misses?: number;
+  /**
+   * The town of an address that came without one ("ул. Шипка 12"): "open" while Claudia waits for it, "done" once it was asked
+   * (answered or not), so it is asked once per build. Absent = not asked yet.
+   */
+  ask_town?: "open" | "done";
+  /**
+   * The owner's own words sent with a photo while the menu was asked for ("нашата сьомга"), by the photo's media id. They tell the
+   * build which dish a photo shows (src/builder/dish-photos.ts). Absent = no photo came with words.
+   */
+  photo_notes?: Record<string, string>;
 }
 
 export interface WizardDraft {
@@ -173,6 +192,12 @@ export const ChatBuildSchema = z.object({
   answers: z.object({ type: Short(CHAT_ANSWER_MAX), address: Short(CHAT_ANSWER_MAX), hours: Short(CHAT_ANSWER_MAX), contact: Short(CHAT_ANSWER_MAX), special: Short(CHAT_ANSWER_MAX), menu: Short(CHAT_MENU_MAX) }),
   attempt: z.number().int().min(0).max(1000),
   building_at: z.string().max(40).nullable(),
+  misses: z.number().int().min(0).max(1000).optional(),
+  ask_town: z.enum(["open", "done"]).optional(),
+  photo_notes: z
+    .record(z.string().min(1).max(64), Short(CHAT_PHOTO_NOTE_MAX))
+    .refine((o) => Object.keys(o).length <= CHAT_PHOTO_NOTES_MAX, { message: "too many photo notes" })
+    .optional(),
 }) satisfies z.ZodType<ChatBuild>;
 
 export const WizardDraftSchema = z.object({
@@ -258,6 +283,8 @@ export function bothLangs(bg: string, en: string): { bg: string; en: string } {
 export function slugError(slug: string): { bg: string; en: string } | null {
   if (!SLUG_RE.test(slug)) return { bg: "Адресът трябва да е от 2 до 39 знака: малки латински букви, цифри и единични тирета между тях.", en: "The address must be 2–39 characters: lowercase letters, digits and single dashes between them." };
   if (RESERVED_SLUGS.includes(slug) || slug.startsWith(DRAFT_SLUG_PREFIX)) return { bg: "Този адрес е запазен. Изберете друг.", en: "This address is reserved. Choose another." };
+  // Brands, banks, the state, scam and adult words (src/domain/blocked-names.ts): a stranger's site must not pass for one of them.
+  if (blockedTerm(slug)) return { bg: "Този адрес не може да се използва. Изберете друг.", en: "This address cannot be used. Choose another." };
   return null;
 }
 

@@ -3,7 +3,7 @@
 // npm run venue:set -- --slug coffique --change-limit none    (clears it: unlimited; with billing on, a trial or subscribed venue then follows its trial or plan limit)
 // npm run venue:set -- --slug coffique --plan both --billing-status active --trial-ends 2026-11-02   (billing, 2026-10-19)
 // npm run venue:set -- --slug my-cafe --preview off          (a preview site built in the chat goes live: the owner is told, the site gets its own project)
-// npm run venue:set -- --slug my-cafe --preview on           (a hosted site becomes a preview again, for another 30 days)
+// npm run venue:set -- --slug my-cafe --preview on           (a hosted site becomes a preview again, for another 14 days)
 // Patches one venue's settings and prints the result. Never prints secrets: no admin token, no env values, no Stripe ids.
 import { parseBillingStatusArg, parsePlanArg, parseTrialEndsArg } from "../src/billing/plans";
 import { PREVIEW_CHANGE_LIMIT, PREVIEW_DAYS, previewEndsAt } from "../src/billing/preview";

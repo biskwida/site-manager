@@ -35,7 +35,7 @@ export function LoginForm({ lang, next, rememberLang, initialError }: { lang: Pa
     if (phase === "sending") return;
     setError(null);
     setPhase("sending");
-    const r = await sendEmailLink({ email, origin: window.location.origin, next });
+    const r = await sendEmailLink({ email, origin: window.location.origin, next, lang });
     if (r.ok) setPhase("sent");
     else {
       setError(t.errorSend);

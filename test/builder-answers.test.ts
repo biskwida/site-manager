@@ -1,6 +1,6 @@
 // test/builder-answers.test.ts
 import { describe, expect, it } from "vitest";
-import { cleanName, findInstagram, findPhone, guessBusinessType, isDone, isSkip, parseHoursText, parseMenuText, parsePart } from "@/src/builder/answers";
+import { cleanName, findInstagram, findPhone, guessBusinessType, isBlankAnswer, isDone, isSkip, parseHoursText, parseMenu, parseMenuText, parsePart, parsePartChange } from "@/src/builder/answers";
 import { isValidHours } from "@/src/domain/hours";
 import { WEEKDAYS } from "@/src/domain/types";
 
@@ -25,6 +25,27 @@ describe("the builder's fixed words", () => {
     expect(parsePart("и двете")).toBe("both");
     expect(parsePart("website and social media")).toBe("both");
     expect(parsePart("не знам")).toBeNull();
+  });
+
+  it("leaves out the part an owner says they do NOT want: \"no site, social media only\" is social media, not both", () => {
+    for (const t of ["no site, social media only", "No website just social media", "social media only no site", "само социални мрежи, без сайт", "без сайт, само инстаграм", "I don't need a website, only Instagram", "not both, only social", "сайт не ми трябва, само Instagram"]) {
+      expect(parsePart(t), t).toBe("social");
+      expect(parsePartChange(t), t).toBe("social");
+    }
+    for (const t of ["website only, no social media", "не искам социални мрежи, само сайт", "a website, without Instagram"]) expect(parsePart(t), t).toBe("site");
+    // Only the "no": what is left is what they want.
+    expect(parsePart("No site")).toBe("social");
+    expect(parsePart("без сайт")).toBe("social");
+    expect(parsePart("no social media")).toBe("site");
+    expect(parsePartChange("no website")).toBe("social");
+    // A comma after "no" ends it: this is an answer, not a refusal.
+    expect(parsePart("No, a website")).toBe("site");
+    expect(parsePart("Не, сайт")).toBe("site");
+    expect(parsePart("not only a website but also Instagram")).toBe("both");
+    // Nothing left to want, or a word that only looks like one.
+    expect(parsePart("no social media, no website")).toBeNull();
+    expect(parsePart("not both")).toBeNull();
+    expect(parsePart("Small cafe")).toBeNull();
   });
   it("accepts a name of 2 to 80 characters and removes the quotes around it", () => {
     expect(cleanName("  „Кафене  Ъгъла“ ")).toBe("Кафене Ъгъла");
@@ -94,5 +115,73 @@ describe("the builder's fallback readers", () => {
     expect(menu[0].items.map((i) => i.name_bg)).toEqual(["Капучино", "Еспресо"]);
     expect(parseMenuText("нямаме меню още", { bg: "Меню", en: "Menu" })).toEqual([]);
     expect(parseMenuText("", { bg: "Меню", en: "Menu" })).toEqual([]);
+  });
+});
+
+// Found by playing real owners against the builder (2026-12-21): what they type is not what the examples in the questions show.
+describe("opening hours as owners write them", () => {
+  const open = (text: string) => {
+    const h = parseHoursText(text);
+    return h ? WEEKDAYS.filter((d) => h[d] !== null).join(" ") : null;
+  };
+  it("closes the days named after “closed”, “except” and “без”, plural or not", () => {
+    expect(open("every day 11am to 11pm, closed on Mondays")).toBe("tue wed thu fri sat sun");
+    expect(open("every day 11am to 11pm. closed on Mondays")).toBe("tue wed thu fri sat sun");
+    expect(open("every day except Monday 11-23")).toBe("tue wed thu fri sat sun");
+    expect(open("всеки ден без неделя 9-18")).toBe("mon tue wed thu fri sat");
+    expect(open("всеки ден 9-18, в неделя почиваме")).toBe("mon tue wed thu fri sat");
+    expect(open("every day 9-18, closed on weekends")).toBe("mon tue wed thu fri");
+    expect(open("closed Monday to Wednesday, otherwise 10-22")).toBe("thu fri sat sun");
+    expect(parseHoursText("every day 11am to 11pm, closed on Mondays")?.tue).toEqual(day("11:00", "23:00"));
+  });
+  it("starts again after the end of a sentence", () => {
+    expect(open("Closed on Monday. Tuesday to Sunday 10-22")).toBe("tue wed thu fri sat sun");
+    expect(open("Почивен ден: понеделник.\nВторник - неделя 10-22")).toBe("tue wed thu fri sat sun");
+  });
+  it("still reads what it read before: “no day off”, day ranges with dots, plural day names", () => {
+    expect(open("Работим без почивен ден от 8 до 20")).toBe("mon tue wed thu fri sat sun");
+    expect(open("пон.-пет. 8-18, съб. 9-14")).toBe("mon tue wed thu fri sat");
+    expect(open("понеделник до петък 8:30-17:00, съботите 10-14")).toBe("mon tue wed thu fri sat");
+    expect(open("Mondays-Fridays 9-5")).toBe("mon tue wed thu fri");
+    expect(open("ul. Rakovski 12")).toBeNull();
+    for (const t of ["every day except Monday 11-23", "всеки ден без неделя 9-18", "closed Monday to Wednesday, otherwise 10-22"]) expect(isValidHours(parseHoursText(t)), t).toBe(true);
+  });
+});
+
+describe("a typed menu as owners write it", () => {
+  const read = (text: string) => parseMenu(text, { bg: "Меню", en: "Menu" });
+  const dishes = (text: string) => read(text).categories.flatMap((c) => c.items.map((i) => [i.name_bg || i.name_en, i.price_eur]));
+  it("keeps a size in the dish's name: the number with a unit is never the price", () => {
+    expect(dishes("Margherita 30cm 12.50")).toEqual([["Margherita 30cm", 12.5]]);
+    expect(dishes("Water 0.5l 2")).toEqual([["Water 0.5l", 2]]);
+    expect(dishes("Diavola 32 cm - 14 лв")).toEqual([["Diavola 32 cm", 7.16]]);
+    expect(dishes("Coca-Cola 330ml 3.50\nВино 150 мл 6 лв\nРакия 50 гр. 4")).toEqual([["Coca-Cola 330ml", 3.5], ["Вино 150 мл", 3.07], ["Ракия 50 гр.", 4]]);
+    expect(dishes("Бира 0,5 6 лв")).toEqual([["Бира 0,5", 3.07]]); // two numbers in a row: the last one is the price
+  });
+  it("still reads several dishes on one line, and takes the first of two prices", () => {
+    expect(dishes("Капучино 3,20, Еспресо 2,50")).toEqual([["Капучино", 3.2], ["Еспресо", 2.5]]);
+    expect(dishes("Капучино 3,20 / 4,20")).toEqual([["Капучино", 3.2]]);
+    expect(dishes("Чай 2 лв")).toEqual([["Чай", 1.02]]); // "лв" is a currency, not a size
+  });
+  it("counts what it had to leave out for lack of a price", () => {
+    expect(read("Tiramisu")).toMatchObject({ categories: [], unpriced: 1 });
+    expect(read("Кафе:\nЕспресо 2\nТирамису").unpriced).toBe(1);
+    expect(read("Кафе:\nЕспресо 2").unpriced).toBe(0);
+    expect(parseMenuText("Tiramisu", { bg: "Меню", en: "Menu" })).toEqual([]);
+  });
+});
+
+describe("words that are not an answer", () => {
+  it("reads a change of mind about website or social media, but not a name that holds such a word", () => {
+    expect(parsePartChange("actually I want both website and social")).toBe("both");
+    expect(parsePartChange("искам само сайт")).toBe("site");
+    expect(parsePartChange("I only want instagram")).toBe("social");
+    expect(parsePartChange("нека да е и двете")).toBe("both");
+    expect(parsePartChange("2")).toBe("social");
+    for (const name of ["Social Club", "Just a Small Café", "Both Worlds", "Кафене Мрежата", "Website Bar", "Ъгъла"]) expect(parsePartChange(name), name).toBeNull();
+  });
+  it("knows a message with nothing to make an answer of", () => {
+    for (const t of ["☕️", "?", "…", "б", "👍👍"]) expect(isBlankAnswer(t), t).toBe(true);
+    for (const t of ["ok", "да", "8-18", "Ъ2", "ул. Шипка 5"]) expect(isBlankAnswer(t), t).toBe(false);
   });
 });

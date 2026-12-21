@@ -10,7 +10,7 @@ import { previewPictures } from "../domain/social-preview";
 import { SOCIAL_TARGETS, type Change, type SocialPostRow, type SocialTarget } from "../domain/types";
 import type { Store } from "../store/types";
 import { igFeedImage, storyImage } from "./social-image";
-import { proposalText, type ToolDeps, type ToolKit } from "./tools";
+import { deliverProposal, proposalText, type ToolDeps, type ToolKit } from "./tools";
 
 export const IG_CAPTION_MAX = 2200;
 /** Instagram has allowed at most 5 hashtags per post since December 2025 (it was 30). */
@@ -136,8 +136,7 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         for (const pic of previewPictures(row, k.lang)) {
           if (!d.sentPhotos.has(pic.url)) await d.messenger.sendPhoto(d.chatRef, pic.url, pic.label);
         }
-        const messageRef = await d.messenger.sendProposal(d.chatRef, proposalText(k.mine(p), k.lang, null, s.venue.tz), cs.id, k.lang);
-        if (messageRef !== null) await d.store.updateChangeSet(cs.id, { message_ref: messageRef });
+        await deliverProposal(d, cs.id, proposalText(k.mine(p), k.lang, null, s.venue.tz), k.lang);
         return { change_set_id: cs.id, status: "proposed", preview: k.mine(p), next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
       }),
   });

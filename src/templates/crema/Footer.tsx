@@ -3,21 +3,12 @@ import Image from "next/image";
 import Link from "next/link";
 import type { SiteState } from "@/src/domain/types";
 import { useLang } from "@/src/i18n";
-import { pageHref } from "../shared/links";
+import { CLAUDIA_URL, pageHref } from "../shared/links";
 import { initialOf, InstagramIcon, PhoneIcon, pick, type MediaLookup } from "./bits";
 import { instagram } from "./Visit";
 
-/** "Site by Claudia" points at the Claudia origin: the feed URL's origin on a deployed site, "/" inside the main app. */
-function poweredHref(feedUrl: string): string {
-  try {
-    return new URL(feedUrl).origin;
-  } catch {
-    return "/";
-  }
-}
-
 /** Three columns from 768 px: the wordmark with the tagline, the footer note and the phone; where to find the place; Instagram. */
-export function Footer({ state, now, slug, feedUrl, media }: { state: SiteState; now: number; slug: string; feedUrl: string; media: MediaLookup }) {
+export function Footer({ state, now, slug, media }: { state: SiteState; now: number; slug: string; feedUrl: string; media: MediaLookup }) {
   const { lang, t } = useLang();
   const v = state.venue;
   const logo = media(v.logo_media_id);
@@ -57,7 +48,7 @@ export function Footer({ state, now, slug, feedUrl, media }: { state: SiteState;
       </div>
       <div className="cr-wrap cr-footer-base">
         <span>© <span suppressHydrationWarning>{new Date(now).getUTCFullYear()}</span> <span translate="no">{v.name}</span></span>
-        <a href={poweredHref(feedUrl)} className="cr-powered" translate="no">{t("site.poweredBy")}</a>
+        <a href={CLAUDIA_URL} className="cr-powered" translate="no">{t("site.poweredBy")}</a>
       </div>
     </footer>
   );

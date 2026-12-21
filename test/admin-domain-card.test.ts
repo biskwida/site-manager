@@ -44,10 +44,10 @@ describe("DomainCard", () => {
 
   it("disables Connect and explains why when the site is not published yet or the publish failed", () => {
     const en = render("en");
-    expect(en).toContain("Publish the site first (press Start in Telegram), then connect a domain.");
+    expect(en).toContain("Your site is not published yet. Once it is live, connect a domain here.");
     expect(en).toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""/);
     const bg = render("bg", { deploy: { ...ready, status: "error", error: "Build failed" } });
-    expect(bg).toContain("Първо публикувайте сайта");
+    expect(bg).toContain("Сайтът ви още не е публикуван");
     expect(bg).toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""/);
   });
 

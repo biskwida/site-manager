@@ -49,9 +49,12 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   const lang = baseLang(deps.member.lang);
   const held = memory.waiting;
   const correctionComments = memory.correctionFor ? await correctionCommentsOf(deps, memory.correctionFor) : undefined;
+  // The memory says what was waiting when each turn ended; the owner may have tapped ✅ or ❌ since. Without this line the model read
+  // an applied proposal as still waiting ("the holiday still waits for your ✅" right after the owner applied it).
+  const memoryText = memory.text ? `${memory.text}\n${await waitingNow(deps)}` : "";
   const text = userMessage({
     venueName: venue.name, slug: venue.slug, nowText: nowText(now, venue.tz), lang: deps.member.lang, role: deps.member.role,
-    memory: memory.text, correctionFor: memory.correctionFor, correctionComments, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
+    memory: memoryText, correctionFor: memory.correctionFor, correctionComments, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
     previewGoLive: isPreview(venue) ? goLiveLine(deps.store.billingConfig, venue.slug, lang) : undefined,
   });
   const content = [
@@ -65,7 +68,18 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   const sentPhotos = new Set<string>();
   const progress = startProgress({ messenger: deps.messenger, chatRef: deps.chatRef, lang, hasImage: !!input.image || held.length > 0, inReplyTo: input.replyTo });
   // Each tool call updates the status line ("Reading the menu…").
-  const tools = makeTools({ ...deps, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
+  // Counts what the tools put in the chat (proposals, pictures, concluded messages), so a turn that ends with no words and showed
+  // nothing gets a line instead of silence. The status line (progress) uses deps.messenger and is not counted.
+  let shown = 0;
+  const counting = new Proxy(deps.messenger, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target);
+      if (typeof v !== "function") return v;
+      if (prop === "send" || prop === "sendProposal" || prop === "sendPhoto" || prop === "conclude") return (...args: unknown[]) => { shown++; return (v as (...a: unknown[]) => unknown).apply(target, args); };
+      return v.bind(target);
+    },
+  });
+  const tools = makeTools({ ...deps, messenger: counting, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
     const run = t.run as (...args: unknown[]) => ReturnType<typeof t.run>;
     return { ...t, run: ((...args: unknown[]) => { progress.step(t.name); return run(...args); }) as typeof t.run };
   });
@@ -84,6 +98,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
     // The model's own words are already in the owner's language: sent as written (verbatim). The fixed lines are translated.
     const verbatim = answered && !!reply;
     if (keep && !reply) reply = copy(lang).photoWaiting; // the model said nothing: ask the usual question rather than stay silent
+    else if (answered && !reply && shown === 0) reply = copy(lang).noWords; // no words and nothing shown: never leave the owner in silence (a fixed line, translated)
     if (reply) await deps.messenger.send(deps.chatRef, reply, verbatim ? { verbatim: true } : undefined);
     const photos = keep ? { media_ids: [input.mediaId!, ...held], waiting: true } : {};
     const fullOutcome = [outcome, ...notes].filter(Boolean).join("; ") || undefined;
@@ -152,6 +167,15 @@ async function pendingOutcome(deps: AgentDeps, turnSets: Set<string>): Promise<s
   proposed.sort((a, b) => rank(a.id) - rank(b.id) || a.created_at.localeCompare(b.created_at));
   const names = proposed.map((cs) => unkeep(deps.member.lang === "bg" ? cs.summary_bg : cs.summary_en)).join(" | ");
   return `proposed: ${names} (waiting for the owner's ${proposed.length === 1 ? "decision" : "decisions"})`;
+}
+
+/** What is waiting for this chat's decision right now, for the end of the recent conversation. Never throws. */
+async function waitingNow(deps: AgentDeps): Promise<string> {
+  const proposed = await deps.store.listChangeSets(deps.venueId, { status: ["proposed"], limit: 50 }).catch(() => null);
+  if (!proposed) return "";
+  const mine = proposed.filter((cs) => cs.chat_ref === deps.chatRef);
+  if (mine.length === 0) return "Now: no proposal is waiting for a decision. Every proposal above was applied, cancelled or expired since; never say one still waits for ✅.";
+  return `Now waiting for the owner's decision: ${mine.map((cs) => unkeep(deps.member.lang === "bg" ? cs.summary_bg : cs.summary_en)).join(" | ")}. Any other proposal above was applied, cancelled or expired since.`;
 }
 
 /** Public https addresses of the held photos, for Claude to fetch. Photos without one (offline storage) are only named by id in the text. */

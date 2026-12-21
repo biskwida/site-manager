@@ -4,8 +4,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import type { BotDeps, RunRequest } from "@/src/bot/bot";
 import { handleInbound, type InboundMessage } from "@/src/bot/inbound";
+import { parseMetaWebhook } from "@/src/channels/meta/parse";
 import { buildSite, tidyMenu, type BuildDeps } from "@/src/builder/build";
 import type { ComposeOutput } from "@/src/builder/compose";
+import { builderCopy } from "@/src/builder/copy";
 import { BUILD_STALE_MS, BUILD_TEMPLATE, chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX, STARTS_PER_CHAT_PER_DAY } from "@/src/builder/flow";
 import { WEEKDAYS, type Venue } from "@/src/domain/types";
 import { createDraft } from "@/src/server/wizard";
@@ -46,6 +48,7 @@ interface Opts {
   builder?: boolean;
   maxPerDay?: number;
   transcribe?: BotDeps["transcribe"];
+  instagramConnect?: boolean;
 }
 async function setup(o: Opts = {}) {
   const demo = await makeDemo();
@@ -54,7 +57,7 @@ async function setup(o: Opts = {}) {
   const messenger = new FakeMessenger();
   let now = T0;
   const clock = { now: () => now, advance: (ms: number) => void (now = new Date(now.getTime() + ms)) };
-  const bd: BuildDeps = { store, messenger, client: o.client ?? null, model: "claude-haiku-5-5", baseUrl: BASE, now: clock.now };
+  const bd: BuildDeps = { store, messenger, client: o.client ?? null, model: "claude-haiku-5-5", baseUrl: BASE, now: clock.now, instagramConnect: o.instagramConnect };
   const builds: Promise<void>[] = [];
   /** `hold`: builds are queued and only run by settle(), to look at the chat while a build is "running". */
   const d: BotDeps = {
@@ -90,9 +93,10 @@ async function answerAll(t: Ctx, name = "Кафене Ъгъла") {
   await t.say("кафене");
   await t.say("ул. Раковски 5, София");
   await t.say("пон-пет 8-18, събота 9-14, неделя почивен ден");
-  await t.say("0888 123 456, @ugula.cafe");
+  await t.say("0887 654 321, @ugula.cafe");
   await t.say("Домашни сладкиши, тишина и най-доброто капучино в квартала.");
   await t.say("Кафе:\nКапучино 3,20\nЕспресо 2,50");
+  await t.say("готово"); // the menu takes as many messages as the owner needs
 }
 
 describe("starting a build", () => {
@@ -182,16 +186,23 @@ describe("the questions", () => {
     expect(t.last()).toMatch(/^Въпрос 4 от 7: Какво е работното време\?/);
     await t.say("пон-пет 8-18");
     expect(t.last()).toMatch(/^Въпрос 5 от 7: Телефон за връзка и Instagram/);
-    await t.say("0888 123 456");
+    await t.say("0887 654 321");
     expect(t.last()).toMatch(/^Въпрос 6 от 7: С какво е специално мястото\?/);
     await t.say("пропусни");
     expect(t.last()).toMatch(/^Въпрос 7 от 7: Менюто\./);
     await t.say("Капучино 3,20");
+    expect(t.last()).toBe("Записах ястията. Допишете още, пратете снимки на менюто или на ястията, или напишете „готово“."); // the menu stays open
+    await t.say("Еспресо 2,50");
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "menu", answers: { menu: "Капучино 3,20\nЕспресо 2,50" } });
+    await t.say("Лате 3.80\nЧай 2");
+    await t.say("готово");
     expect(t.last()).toMatch(/^Последно: снимки на мястото\./);
+    await t.say("Айрян 1,50"); // a dish remembered while the photos are asked for is still added
+    expect(t.last()).toBe("Записах ястията.\n\nПратете снимки или напишете „готово“.");
     const venue = await t.venueOf();
     expect(venue.status).toBe("draft");
     expect(venue.wizard_draft?.name).toBe("Кафене Ъгъла");
-    expect(chatBuildOf(venue)).toMatchObject({ step: "photos", answers: { type: "кафене", address: "ул. Раковски 5, София", hours: "пон-пет 8-18", contact: "0888 123 456", special: "", menu: "Капучино 3,20" } });
+    expect(chatBuildOf(venue)).toMatchObject({ step: "photos", answers: { type: "кафене", address: "ул. Раковски 5, София", hours: "пон-пет 8-18", contact: "0887 654 321", special: "", menu: "Капучино 3,20\nЕспресо 2,50\nЛате 3.80\nЧай 2\nАйрян 1,50" } });
     expect(t.runs).toHaveLength(0); // the agent never sees the answers
     expect(t.queued).toHaveLength(0);
   });
@@ -231,13 +242,53 @@ describe("the questions", () => {
     expect(t.last()).toMatch(/^Въпрос 3 от 7/);
     expect((await t.store.findMember(CHAT))?.lang).toBe("bg");
   });
-  it("keeps the photos for the end: one sent too early is not stored", async () => {
+  it("does not switch an English owner to Bulgarian for a menu with prices in лв", async () => {
+    const t = await setup();
+    await t.say("/new", { langHint: "en" });
+    for (const a of ["Urban", "skip", "skip", "skip", "skip", "skip"]) await t.say(a, { langHint: "en" });
+    await t.say("Margherita 30cm 12.50\nDiavola 32 cm - 14 лв", { langHint: "en" });
+    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu or of the dishes, or write “done”.");
+    expect((await t.store.findMember(CHAT))?.lang).toBe("en");
+  });
+  it("keeps a photo that arrives before the photos are asked for, so nobody sends it twice", async () => {
     const t = await setup();
     await t.say("/new");
     await t.say("Ъгъла");
+    await Promise.all([t.photo(), t.photo()]); // an album: one line for both
+    const q2 = "Въпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.";
+    expect(t.mine().filter((x) => x === `Запазих снимката за сайта.\n\n${q2}`)).toHaveLength(1);
+    await t.say("кафене");
+    await t.photo("това е менюто ни"); // the caption says what it is
+    expect(t.last()).toMatch(/^Запазих снимката на менюто\.\n\nВъпрос 3 от 7/);
+    const id = (await t.venueOf()).id;
+    expect(await t.store.listMediaByPathPrefix(id, PLACE_PREFIX)).toHaveLength(2);
+    expect(await t.store.listMediaByPathPrefix(id, MENU_PREFIX)).toHaveLength(1);
+    expect(chatBuildOf(await t.venueOf())?.step).toBe("address"); // a photo is not an answer
+    for (let i = 0; i < 5; i++) await t.say("пропусни");
+    expect(t.last()).toMatch(/^Вече имам 2 снимки от вас\.\n\nПоследно: снимки на мястото\./);
+    await t.say("готово");
+    await t.settle();
+    const venue = await t.venueOf();
+    expect(venue.status).toBe("live");
+    expect(venue.cover_media_id).not.toBeNull(); // the early photos are on the site
+  });
+  it("does not keep a photo before the owner chose a website, or for social media alone", async () => {
+    const t = await setup({ askPart: true });
+    await t.say("/new");
     await t.photo();
-    expect(t.last()).toBe("Снимките са накрая, ще ви ги поискам след малко.\n\nВъпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.");
+    expect(t.last()).toMatch(/^Продължаваме оттам, докъдето стигнахме\.\n\nЗа какво да ви помагам\?/);
+    await t.say("2");
+    await t.photo();
+    expect(t.last()).toBe("Продължаваме оттам, докъдето стигнахме.\n\nКак се казва бизнесът ви?");
     expect((await t.store.getSite((await t.venueOf()).id)).media).toHaveLength(0);
+  });
+  it("answers a file it cannot open (a PDF of the menu, a video) instead of staying silent", async () => {
+    const t = await setup();
+    await t.say("/new");
+    await t.say("Ъгъла");
+    await handleInbound(t.d, { chatRef: CHAT, kind: "other", langHint: "bg" });
+    expect(t.last()).toBe("Този файл не мога да отворя тук. Пратете го като снимка или го напишете с думи.\n\nВъпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.");
+    expect(chatBuildOf(await t.venueOf())?.step).toBe("type");
   });
   it("stores menu photos and place photos apart, and answers an album once", async () => {
     const t = await setup();
@@ -260,7 +311,7 @@ describe("the questions", () => {
     await m.say("/new");
     for (const a of ["Ъгъла", "кафене", "-", "-", "-", "-"]) await m.say(a);
     await m.photo();
-    expect(m.last()).toBe("Получих снимката на менюто. Пратете още или напишете „готово“.");
+    expect(m.last()).toBe("Получих снимката за менюто. Пратете още или напишете „готово“.");
     await m.photo("готово"); // a caption that says done ends the question
     const mid = (await m.venueOf()).id;
     expect(await m.store.listMediaByPathPrefix(mid, MENU_PREFIX)).toHaveLength(2);
@@ -274,6 +325,122 @@ describe("the questions", () => {
     await t.photo(undefined, { media: { download: async () => ({ bytes: new Uint8Array([1]), contentType: "application/pdf", name: "menu.pdf" }) } });
     expect(t.last()).toBe("Не успях да изтегля снимката. Опитайте отново.");
     expect(await t.store.listMediaByPathPrefix((await t.venueOf()).id, PLACE_PREFIX)).toHaveLength(0);
+  });
+});
+
+describe("the town of an address", () => {
+  const TOWN_Q = "В кой град или село е адресът?";
+  const Q4 = "Въпрос 4 от 7: Какво е работното време? Например „пон-пет 8-18, събота 9-14, неделя почивен ден“.";
+  /** Up to the address question, which is left open. */
+  async function toAddress(t: Ctx) {
+    await t.say("/start NEW");
+    await t.say("Кафене Ъгъла");
+    await t.say("кафене");
+  }
+
+  it("asks which town when the address names none, once, and adds the reply to the address", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    expect(t.last()).toBe(TOWN_Q);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "hours", ask_town: "open", answers: { address: "ул. Шипка 12", hours: "" } });
+    await t.say("в София");
+    expect(t.last()).toBe(`Записах адреса.\n\n${Q4}`);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "hours", ask_town: "done", answers: { address: "ул. Шипка 12, София", hours: "" } });
+    // The site is published with the whole address.
+    for (const a of ["пон-пет 8-18", "0887 654 321", "пропусни", "готово", "готово"]) await t.say(a);
+    await t.settle();
+    expect(await t.venueOf()).toMatchObject({ status: "live", address: "ул. Шипка 12, София" });
+  });
+
+  it("does not ask when the address names its town", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Раковски 5, София");
+    expect(t.last()).toBe(Q4);
+    expect(chatBuildOf(await t.venueOf())?.ask_town).toBeUndefined();
+  });
+
+  it("does not ask when the address was skipped", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("пропусни");
+    expect(t.last()).toBe(Q4);
+    expect(t.mine()).not.toContain(TOWN_Q);
+  });
+
+  it("goes on without a town for “skip”, an emoji, its own question sent back or a question, and never asks twice", async () => {
+    for (const [reply, lead] of [["пропусни", ""], ["🤷", ""], [TOWN_Q, ""], ["защо ви е градът?", "На въпроси отговарям, щом сайтът е готов; сега само събирам отговорите за него. Ако нямате отговор, напишете „пропусни“.\n\n"]] as const) {
+      const t = await setup();
+      await toAddress(t);
+      await t.say("ул. Шипка 12");
+      expect(t.last(), reply).toBe(TOWN_Q);
+      await t.say(reply);
+      expect(t.last(), reply).toBe(`${lead}${Q4}`);
+      expect(chatBuildOf(await t.venueOf()), reply).toMatchObject({ step: "hours", ask_town: "done", answers: { address: "ул. Шипка 12" } });
+      await t.say("пон-пет 8-18");
+      expect(t.last(), reply).toMatch(/^Въпрос 5 от 7/);
+      expect(t.mine().filter((x) => x.includes(TOWN_Q)), reply).toHaveLength(1);
+    }
+  });
+
+  it("takes a reply that is longer than a town's name as the answer to the question that was due", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    const long = "работим всеки ден от осем сутринта до шест вечерта, а в неделя почиваме, освен по празници";
+    await t.say(long);
+    expect(t.last()).toMatch(/^Въпрос 5 от 7/);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "contact", ask_town: "done", answers: { address: "ул. Шипка 12", hours: long } });
+  });
+
+  it("brings the town question back after a photo or a command, and keeps the photo", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    await t.photo();
+    expect(t.last()).toBe(`Запазих снимката за сайта.\n\n${TOWN_Q}`);
+    await t.say("/start");
+    expect(t.last()).toBe(`Продължаваме оттам, докъдето стигнахме.\n\n${TOWN_Q}`);
+    await t.say("Пловдив");
+    expect(t.last()).toBe(`Записах адреса.\n\n${Q4}`);
+    expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("ул. Шипка 12, Пловдив");
+  });
+
+  it("asks in English too, and takes a whole address as the new one", async () => {
+    const t = await setup();
+    await t.say("/new", { langHint: "en" });
+    await t.say("Corner Cafe", { langHint: "en" });
+    await t.say("cafe", { langHint: "en" });
+    await t.say("12 Shipka St", { langHint: "en" });
+    expect(t.last()).toBe("Which town or city is the address in?");
+    await t.say("12 Shipka Street, Sofia", { langHint: "en" });
+    expect(t.last()).toMatch(/^Noted: the address\.\n\nQuestion 4 of 7:/);
+    expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("12 Shipka Street, Sofia");
+  });
+});
+
+describe("a build on Messenger", () => {
+  it("takes an answer with a link in it: Messenger sends the link with a preview card", async () => {
+    // The first Messenger build (2026-12-21) froze at the question about the phone and Instagram: the owner pasted her Instagram
+    // link, the message arrived with a "fallback" attachment, and the whole message was dropped without a reply.
+    const t = await setup();
+    const FB = "fb:9001";
+    const fetchUrl = async () => ({ bytes: new Uint8Array([1]), contentType: "image/jpeg" });
+    const event = (mid: string, message: Record<string, unknown>) => ({ object: "page", entry: [{ id: "PAGE1", time: 1, messaging: [{ sender: { id: "9001" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid, ...message } }] }] });
+    const receive = async (mid: string, message: Record<string, unknown>) => {
+      for (const m of parseMetaWebhook(event(mid, message), { waDownload: fetchUrl, fetchUrl })) await handleInbound(t.d, m);
+    };
+    const last = () => t.messenger.sent.filter((s) => s.chatRef === FB).at(-1)?.text ?? "";
+    for (const [i, text] of ["/new", "Кафене Ъгъла", "кафене", "ул. Раковски 5, София", "пон-пет 8-18"].entries()) await receive(`m${i}`, { text });
+    expect(last()).toMatch(/^Въпрос 5 от 7: Телефон за връзка и Instagram/);
+    const link = "0887 654 321, https://www.instagram.com/ugula.cafe";
+    await receive("m9", { text: link, attachments: [{ type: "fallback", payload: { url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.instagram.com%2Fugula.cafe", title: "Кафене Ъгъла" } }] });
+    expect(last()).toMatch(/^Въпрос 6 от 7: С какво е специално мястото\?/); // answered, and the next question is asked
+    expect(chatBuildOf(await t.venueOf(FB))).toMatchObject({ step: "special", answers: { contact: link } });
+    // A file Claudia cannot open gets an answer too, and the question stays open.
+    await receive("m10", { attachments: [{ type: "file", payload: { url: "https://cdn/menu.pdf" } }] });
+    expect(last()).toMatch(/^Този файл не мога да отворя тук\.[^\n]*\n\nВъпрос 6 от 7/);
   });
 });
 
@@ -345,7 +512,7 @@ describe("the build", () => {
     const venue = await t.store.getVenue(draft.id);
     expect(venue).toMatchObject({
       status: "live", created_via: "chat", template: "crema", site_mode: "claudia", wizard_draft: null, slug: "kafene-agala", name: "Кафене Ъгъла", business_type: "cafe",
-      address: "ул. Раковски 5, София", phone: "0888 123 456", instagram: "ugula.cafe", default_lang: "bg", tz: "Europe/Sofia",
+      address: "ул. Раковски 5, София", phone: "0887 654 321", instagram: "ugula.cafe", default_lang: "bg", tz: "Europe/Sofia",
     });
     expect(venue.hours).toEqual({ ...Object.fromEntries(WEEKDAYS.map((w) => [w, { open: "08:00", close: "18:00" }])), sat: { open: "09:00", close: "14:00" }, sun: null });
     expect(venue.about_bg).toBe("Домашни сладкиши, тишина и най-доброто капучино в квартала.");
@@ -364,6 +531,12 @@ describe("the build", () => {
     expect(ready).toMatch(/^Готово! Сайтът на Кафене Ъгъла е тук:\nhttps:\/\/site\.example\/kafene-agala\n\n/);
     expect(ready).not.toContain("Какво още липсва"); // everything was given
     expect(ready).toContain("Оттук нататък просто ми пишете какво да променя");
+    // What the owner can do next, with words to copy: a price, a new dish, an offer, a promotion, a photo.
+    for (const example of ["• „Капучиното става 3,20“ (нова цена)", "• „Добави сандвич с кашкавал за 4,50“ (ново ястие)", "(оферта за деня)", "20% отстъпка на тортите до неделя“ (промоция)", "• или пратете снимка"]) expect(ready, example).toContain(example);
+    expect(builderCopy("en").next("fb")).toBe(
+      "From now on just tell me what to change. For example:\n• “Cappuccino is 3.20 now” (a new price)\n• “Add a cheese sandwich for 4.50” (a new dish)\n• “Today's special: chicken soup for 4.20” (an offer for the day)\n• “Put up a notice: 20% off all cakes until Sunday” (a promotion)\n• “The banitsa is sold out” or “We're closed on 24 December”\n• or send a photo and say where it goes\nI show you the change and you put it live with ✅.",
+    );
+    expect(builderCopy("en").next("tg")).toMatch(/put it live with ✅; \/undo reverts the last one\.$/);
     expect(ready).toContain(`Табло (пазете линка, той е вашият ключ): ${BASE}/admin/kafene-agala?key=${await t.store.getAdminToken(venue.id)}`);
     expect(t.messenger.raw.at(-1)).toContain("⟦Кафене Ъгъла⟧");
 
@@ -393,7 +566,7 @@ describe("the build", () => {
   it("lets Claude write the texts and read the menu photos when there is a key", async () => {
     const hours = Object.fromEntries(WEEKDAYS.map((w) => [w, { closed: false, open: "08:00", close: "20:00" }])) as ComposeOutput["hours"];
     const composed: ComposeOutput = {
-      business_type: "cafe", address: "ул. Раковски 5, София", phone: "0888 123 456", instagram: "ugula.cafe", hours_given: true, hours,
+      business_type: "cafe", address: "ул. Раковски 5, София", phone: "0887 654 321", instagram: "ugula.cafe", hours_given: true, hours,
       tagline_bg: "Кафе и тишина на ъгъла", tagline_en: "Coffee and quiet on the corner", about_bg: "Малко квартално кафене.", about_en: "A small neighbourhood café.",
       welcome_bg: "Добре дошли!", welcome_en: "Welcome!", footer_note_bg: "Приемаме карти.", footer_note_en: "Cards accepted.",
       menu: [{ name_bg: "Кафе", name_en: "Coffee", items: [{ name_bg: "Капучино", name_en: "Cappuccino", desc_bg: "", desc_en: "", price_eur: 3.2, currency_seen: "EUR", allergens: [7] }] }],
@@ -409,14 +582,15 @@ describe("the build", () => {
     const fake = fakeClient({ compose_site: toolUse("compose_site", composed), extract_menu: toolUse("extract_menu", read) });
     const t = await setup({ client: fake.client });
     await t.say("/new");
-    for (const a of ["Кафене Мария", "кафене", "ул. Раковски 5, София", "всеки ден 8-20", "0888 123 456 @ugula.cafe", "Тихо квартално място."]) await t.say(a);
+    for (const a of ["Кафене Мария", "кафене", "ул. Раковски 5, София", "всеки ден 8-20", "0887 654 321 @ugula.cafe", "Тихо квартално място."]) await t.say(a);
     await t.photo();
     await t.photo();
     await t.say("готово");
     await t.say("пропусни");
     await t.settle();
 
-    expect(fake.calls.map((c) => c.tool)).toEqual(["compose_site", "extract_menu"]);
+    // The third call asks what each photo shows (a dish, the place, a written menu); it has no reply here, so nothing is placed.
+    expect(fake.calls.map((c) => c.tool)).toEqual(["compose_site", "extract_menu", "place_photos"]);
     const images = (fake.calls[1].params.messages as { content: { type: string; source?: { media_type: string; data: string } }[] }[])[0].content.filter((b) => b.type === "image");
     expect(images).toHaveLength(2);
     expect(images[0].source).toEqual({ type: "base64", media_type: "image/jpeg", data: Buffer.from([1, 2, 3]).toString("base64") });
@@ -431,9 +605,75 @@ describe("the build", () => {
     expect(t.last()).toContain("• Пропуснах ястията без цена.");
     expect(t.last()).toContain("• Няма снимки.");
     expect(t.last()).not.toContain("Менюто е празно");
-    // Two paid calls from the server's daily allowance.
-    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 3, T0.toISOString())).toBe(true);
-    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 3, T0.toISOString())).toBe(false);
+    expect(site.items.every((i) => i.image_media_id === null)).toBe(true);
+    expect(t.last()).not.toContain("Сложих");
+    // Three paid calls from the server's daily allowance.
+    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 4, T0.toISOString())).toBe(true);
+    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 4, T0.toISOString())).toBe(false);
+  });
+  it("puts a photo of a dish sent while the menu was asked for on that dish, and shows the other pictures with the photos of the place", async () => {
+    const nothingRead: ExtractResult = { categories: [], notes_bg: "", notes_en: "" };
+    const shows = { photos: [{ photo: 1, shows: "dish", dish: 2 }, { photo: 2, shows: "menu", dish: 0 }, { photo: 3, shows: "dish", dish: 0 }, { photo: 4, shows: "place", dish: 0 }] };
+    const fake = fakeClient({ extract_menu: toolUse("extract_menu", nothingRead), place_photos: toolUse("place_photos", shows) }); // compose_site throws: the rules write the site
+    const t = await setup({ client: fake.client });
+    await t.say("/new");
+    for (const a of ["Ъгъла", "ресторант", "-", "-", "-", "-"]) await t.say(a);
+    await t.say("Вода 3\nСьомга 20");
+    await t.photo("нашата сьомга"); // the dish itself, with the owner's words
+    expect(t.last()).toBe("Получих снимката за менюто. Пратете още или напишете „готово“.");
+    await t.photo(); // a page of the written menu
+    await t.photo(); // a dessert that is not on the menu
+    await t.photo(); // the terrace, sent early
+    const draft = await t.venueOf();
+    const [salmon, , dessert, terrace] = await t.store.listMediaByPathPrefix(draft.id, MENU_PREFIX);
+    expect(chatBuildOf(draft)?.photo_notes).toEqual({ [salmon.id]: "нашата сьомга" });
+    await t.say("готово");
+    await t.say("пропусни"); // no photos of the place
+    await t.settle();
+
+    // The model saw the four photos in order, the owner's words with the first, and the dishes by number.
+    const asked = fake.calls.find((c) => c.tool === "place_photos")!;
+    const content = (asked.params.messages as { content: { type: string; text?: string }[] }[])[0].content;
+    expect(content.filter((b) => b.type === "image")).toHaveLength(4);
+    expect(content[0].text).toBe('Photo 1. The owner wrote with it: "нашата сьомга":');
+    expect(content[2].text).toBe("Photo 2:");
+    expect(content.at(-1)?.text).toContain("1. Вода");
+    expect(content.at(-1)?.text).toContain("2. Сьомга");
+
+    const venue = await t.venueOf();
+    const site = await t.store.getSite(venue.id);
+    expect(site.items.map((i) => [i.name_bg, i.image_media_id])).toEqual([["Вода", null], ["Сьомга", salmon.id]]);
+    // The dessert and the terrace are shown (first = cover); the written menu is not.
+    expect(venue.cover_media_id).toBe(dessert.id);
+    expect(site.media.filter((m) => m.is_gallery).map((m) => m.id)).toEqual([terrace.id]);
+    const ready = t.last();
+    expect(ready).toContain("Сложих снимката ви на „Сьомга“.");
+    expect(ready).not.toContain("Няма снимки");
+    expect(ready).not.toContain("Не успях да прочета");
+  });
+  it("adds a dish written with its price under a photo to the menu, and keeps the photos of the place first", async () => {
+    const shows = { photos: [{ photo: 1, shows: "dish", dish: 1 }, { photo: 2, shows: "dish", dish: 1 }] }; // the same dish twice: the first keeps it
+    const fake = fakeClient({ extract_menu: { stop_reason: "refusal", content: [] }, place_photos: toolUse("place_photos", shows) });
+    const t = await setup({ client: fake.client });
+    await t.say("/new");
+    for (const a of ["Ъгъла", "ресторант", "-", "-", "-", "-"]) await t.say(a);
+    await t.photo("Сьомга 20");
+    expect(t.last()).toBe("Записах ястията. Допишете още, пратете снимки на менюто или на ястията, или напишете „готово“.");
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "menu", answers: { menu: "Сьомга 20" } });
+    await t.photo();
+    await t.say("готово");
+    await t.photo(); // a photo of the place
+    await t.say("готово");
+    await t.settle();
+    const venue = await t.venueOf();
+    const site = await t.store.getSite(venue.id);
+    const [first, second] = await t.store.listMediaByPathPrefix(venue.id, MENU_PREFIX);
+    const [room] = await t.store.listMediaByPathPrefix(venue.id, PLACE_PREFIX);
+    expect(site.items.map((i) => [i.name_bg, i.price_eur, i.image_media_id])).toEqual([["Сьомга", 20, first.id]]);
+    expect(venue.cover_media_id).toBe(room.id);
+    expect(site.media.filter((m) => m.is_gallery).map((m) => m.id)).toEqual([second.id]);
+    // The menu reader refused, but no photo was a written menu: there is nothing to send again.
+    expect(t.last()).not.toContain("Не успях да прочета");
   });
   it("still publishes when the menu photos cannot be read, and asks for them again", async () => {
     const fake = fakeClient({ extract_menu: { stop_reason: "refusal", content: [] } }); // compose_site throws: the rules write the site
@@ -558,6 +798,32 @@ describe("a website, social media or both", () => {
     await site.settle();
     expect(await site.venueOf()).toMatchObject({ status: "live", site_mode: "claudia" });
     expect(site.last()).not.toContain("Instagram и Facebook");
+  });
+  it("sends a link that opens Instagram's login in one tap, when Instagram is set up on the server", async () => {
+    const social = await setup({ askPart: true, instagramConnect: true });
+    await social.say("/new");
+    await social.say("2");
+    await social.say("Студио Мария");
+    await social.settle();
+    const key = await social.store.getAdminToken((await social.venueOf()).id);
+    expect(social.last()).toBe(`Първа стъпка: свържете вашия Instagram с едно докосване:\n${BASE}/api/admin/studio-mariya/social/instagram/start?key=${key}\n\nFacebook се свързва от таблото. След това ми пращате снимка или ми пишете какво да публикуваме.`);
+
+    const both = await setup({ askPart: true, instagramConnect: true });
+    await both.say("/new");
+    await both.say("3");
+    await both.say("Ъгъла");
+    for (let i = 0; i < 7; i++) await both.say("пропусни");
+    await both.settle();
+    const venue = await both.venueOf();
+    expect(both.last().endsWith(`За публикации в Instagram го свържете с едно докосване:\n${BASE}/api/admin/${venue.slug}/social/instagram/start?key=${await both.store.getAdminToken(venue.id)}\nFacebook се свързва от таблото.`)).toBe(true);
+
+    const site = await setup({ askPart: true, instagramConnect: true }); // a website alone: no word about Instagram
+    await site.say("/new");
+    await site.say("1");
+    await site.say("Ъгъла");
+    for (let i = 0; i < 7; i++) await site.say("-");
+    await site.settle();
+    expect(site.last()).not.toContain("instagram/start");
   });
 });
 

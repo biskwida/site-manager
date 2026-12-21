@@ -29,11 +29,35 @@ export function waitingMediaIds(turns: ConversationTurn[]): string[] {
  * Plain-text memory for the next user message, plus the photos held for it. Expired memory is dropped (and cleared in the store).
  * `own` = the photo this turn carries itself: it is not held for itself, and the silent hold made for it is not shown.
  */
+/** Read-change-write attempts before giving up; each lost race means another request wrote in between, so a few are plenty. */
+const SWAP_TRIES = 8;
+
+/**
+ * Changes the conversation with `fn` without losing a parallel write: an album's photos and quick messages arrive as parallel
+ * webhooks, and a plain read-then-write kept only the last one (3 of 4 album photos were dropped). `fn` gets the stored
+ * conversation (or null) and returns the new one, or undefined to write nothing; it may run more than once. updated_at always
+ * moves forward, so two writes in the same millisecond still tell apart. Returns what was written (undefined = nothing).
+ */
+export async function updateConversation(store: Store, venueId: string, chatRef: string, fn: (c: Conversation | null) => Conversation | undefined): Promise<Conversation | undefined> {
+  for (let i = 0; i < SWAP_TRIES; i++) {
+    const cur = await store.getConversation(venueId, chatRef);
+    const next = fn(cur);
+    if (!next) return undefined;
+    const prev = cur ? Date.parse(cur.updated_at) : NaN;
+    const at = Date.parse(next.updated_at);
+    const updated_at = cur && !(at > prev) ? new Date(prev + 1).toISOString() : next.updated_at;
+    const row = { ...next, updated_at };
+    if (await store.swapConversation(venueId, chatRef, cur?.updated_at ?? null, row)) return row;
+  }
+  throw new Error(`conversation update lost ${SWAP_TRIES} races in a row`);
+}
+
 export async function loadMemory(store: Store, venueId: string, chatRef: string, now: Date, own?: string): Promise<{ text: string; correctionFor: string | null; waiting: string[] }> {
   const c = await store.getConversation(venueId, chatRef);
   if (!c) return { text: "", correctionFor: null, waiting: [] };
   if (now.getTime() - Date.parse(c.updated_at) > MEMORY_TTL_MS) {
-    await store.setConversation(venueId, chatRef, { turns: [], correction_for: null, updated_at: now.toISOString() });
+    // Cleared only if still expired when written: a photo held meanwhile by a parallel request stays.
+    await updateConversation(store, venueId, chatRef, (x) => (x && now.getTime() - Date.parse(x.updated_at) > MEMORY_TTL_MS ? { turns: [], correction_for: null, updated_at: now.toISOString() } : undefined));
     return { text: "", correctionFor: null, waiting: [] };
   }
   const mine = (t: ConversationTurn) => own !== undefined && !!t.waiting && (t.media_ids ?? []).includes(own);
@@ -60,9 +84,11 @@ function release(t: ConversationTurn, claimed: string[]): ConversationTurn | nul
 
 /** `claimed` = the held photos this turn was given; they stop being held. */
 export async function appendMemory(store: Store, venueId: string, chatRef: string, turn: ConversationTurn, now: Date, claimed: string[] = []): Promise<void> {
-  const c = await store.getConversation(venueId, chatRef);
-  const turns = [...freshTurns(c, now).flatMap((t) => release(t, claimed) ?? []), turn].slice(-MEMORY_TURNS);
-  await store.setConversation(venueId, chatRef, { turns, correction_for: null, updated_at: now.toISOString() });
+  await updateConversation(store, venueId, chatRef, (c) => ({
+    turns: [...freshTurns(c, now).flatMap((t) => release(t, claimed) ?? []), turn].slice(-MEMORY_TURNS),
+    correction_for: null,
+    updated_at: now.toISOString(),
+  }));
 }
 
 /**
@@ -81,21 +107,23 @@ export async function followsAgentReply(store: Store, venueId: string, chatRef: 
  * (followsAgentReply) and the hold only gathers the rest of an album, so those photos do not each start a turn.
  */
 export async function holdPhoto(store: Store, venueId: string, chatRef: string, mediaId: string, ack: string, now: Date): Promise<boolean> {
-  const c = await store.getConversation(venueId, chatRef);
-  const fresh = freshTurns(c, now);
-  const last = fresh.at(-1);
-  const correction_for = c?.correction_for ?? null;
-  if (last?.waiting) {
-    const ids = [...(last.media_ids ?? []), mediaId];
-    await store.setConversation(venueId, chatRef, { turns: [...fresh.slice(0, -1), { ...last, media_ids: ids, owner: heldPhotoLine(ids) }], correction_for, updated_at: now.toISOString() });
-    return false;
-  }
-  const turn: ConversationTurn = { at: now.toISOString(), owner: heldPhotoLine([mediaId]), agent: ack, media_ids: [mediaId], waiting: true };
-  await store.setConversation(venueId, chatRef, { turns: [...fresh, turn].slice(-MEMORY_TURNS), correction_for, updated_at: now.toISOString() });
-  return true;
+  let first = false;
+  await updateConversation(store, venueId, chatRef, (c) => {
+    const fresh = freshTurns(c, now);
+    const last = fresh.at(-1);
+    const correction_for = c?.correction_for ?? null;
+    if (last?.waiting) {
+      first = false;
+      const ids = [...new Set([...(last.media_ids ?? []), mediaId])];
+      return { turns: [...fresh.slice(0, -1), { ...last, media_ids: ids, owner: heldPhotoLine(ids) }], correction_for, updated_at: now.toISOString() };
+    }
+    first = true;
+    const turn: ConversationTurn = { at: now.toISOString(), owner: heldPhotoLine([mediaId]), agent: ack, media_ids: [mediaId], waiting: true };
+    return { turns: [...fresh, turn].slice(-MEMORY_TURNS), correction_for, updated_at: now.toISOString() };
+  });
+  return first;
 }
 
 export async function setCorrection(store: Store, venueId: string, chatRef: string, setId: string | null, now: Date): Promise<void> {
-  const c = await store.getConversation(venueId, chatRef);
-  await store.setConversation(venueId, chatRef, { turns: c?.turns ?? [], correction_for: setId, updated_at: now.toISOString() });
+  await updateConversation(store, venueId, chatRef, (c) => ({ turns: c?.turns ?? [], correction_for: setId, updated_at: now.toISOString() }));
 }

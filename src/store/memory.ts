@@ -90,6 +90,7 @@ export class InMemoryStore implements Store {
       created_via: v.created_via ?? "operator",
       preview_since: v.preview_since ?? null,
       preview_reminder_sent: null,
+      preview_delete_warned_at: null,
       plan: null,
       billing_status: null,
       trial_started_at: null,
@@ -467,6 +468,13 @@ export class InMemoryStore implements Store {
   }
   async setConversation(venueId: string, chatRef: string, c: Conversation) {
     this.conversations.set(`${venueId}:${chatRef}`, clone(c));
+  }
+  async swapConversation(venueId: string, chatRef: string, expected: string | null, next: Conversation) {
+    const key = `${venueId}:${chatRef}`;
+    const cur = this.conversations.get(key);
+    if ((cur?.updated_at ?? null) !== expected) return false;
+    this.conversations.set(key, clone(next));
+    return true;
   }
 
   async bumpRateLimit(key: string, windowMs: number, max: number, now: string) {

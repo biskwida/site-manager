@@ -1,10 +1,10 @@
 // test/preview-until-paid.test.ts — preview until paid (src/billing/preview.ts): a site built in the chat is a preview with its own change limit
-// and a 30-day life; the owner hears before it ends; it goes live when they pay or when the operator says so. Social media is free.
+// and a 14-day life; the owner hears before it ends; it goes live when they pay or when the operator says so. Social media is free.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { makeTools, type AgentDeps } from "@/src/agent/tools";
 import { billingUrl, effectiveLimit, entitlement, type BillingConfig } from "@/src/billing/entitlements";
-import { isPreview, PREVIEW_CHANGE_LIMIT, PREVIEW_DAYS, PREVIEW_SOON_DAYS, previewDaysLeft, previewEndsAt, previewOver, previewWindow } from "@/src/billing/preview";
+import { isPreview, PREVIEW_CHANGE_LIMIT, PREVIEW_DAYS, PREVIEW_LAST_DAYS, PREVIEW_SOON_DAYS, previewDaysLeft, previewEndsAt, previewOver, previewWindow } from "@/src/billing/preview";
 import { duePreviewReminder, sendPreviewReminders } from "@/src/billing/preview-reminders";
 import { applyStripeEvent, type StripeLike, type StripeSubscription } from "@/src/billing/stripe";
 import { handleDecision } from "@/src/bot/approvals";
@@ -72,29 +72,29 @@ describe("the rules of a preview", () => {
     expect(previewDaysLeft(v(null), T0)).toBeNull();
   });
 
-  it("lasts 30 days from the moment it began, to the millisecond", () => {
+  it("lasts 14 days from the moment it began, to the millisecond", () => {
     const p = v("2026-12-01T10:00:00.000Z");
-    expect([PREVIEW_DAYS, PREVIEW_CHANGE_LIMIT, PREVIEW_SOON_DAYS]).toEqual([30, 20, 3]);
+    expect([PREVIEW_DAYS, PREVIEW_CHANGE_LIMIT, PREVIEW_SOON_DAYS, PREVIEW_LAST_DAYS]).toEqual([14, 20, 3, 1]);
     expect(isPreview(p)).toBe(true);
-    expect(previewEndsAt(p)).toBe("2026-12-31T10:00:00.000Z");
-    expect(previewWindow(p)).toEqual({ from: "2026-12-01T10:00:00.000Z", to: "2026-12-31T10:00:00.000Z" });
-    expect(previewOver(p, new Date("2026-12-31T09:59:59.999Z"))).toBe(false);
-    expect(previewOver(p, new Date("2026-12-31T10:00:00.000Z"))).toBe(true);
+    expect(previewEndsAt(p)).toBe("2026-12-15T10:00:00.000Z");
+    expect(previewWindow(p)).toEqual({ from: "2026-12-01T10:00:00.000Z", to: "2026-12-15T10:00:00.000Z" });
+    expect(previewOver(p, new Date("2026-12-15T09:59:59.999Z"))).toBe(false);
+    expect(previewOver(p, new Date("2026-12-15T10:00:00.000Z"))).toBe(true);
   });
 
   it("counts the days left rounded up, and 0 once it is over", () => {
     const p = v("2026-12-01T10:00:00.000Z");
-    expect(previewDaysLeft(p, new Date("2026-12-01T10:00:00.000Z"))).toBe(30);
-    expect(previewDaysLeft(p, new Date("2026-12-21T09:00:00.000Z"))).toBe(11); // 10 days and an hour
-    expect(previewDaysLeft(p, new Date("2026-12-31T09:00:00.000Z"))).toBe(1);
-    expect(previewDaysLeft(p, new Date("2026-12-31T10:00:00.000Z"))).toBe(0);
+    expect(previewDaysLeft(p, new Date("2026-12-01T10:00:00.000Z"))).toBe(14);
+    expect(previewDaysLeft(p, new Date("2026-12-05T09:00:00.000Z"))).toBe(11); // 10 days and an hour
+    expect(previewDaysLeft(p, new Date("2026-12-15T09:00:00.000Z"))).toBe(1);
+    expect(previewDaysLeft(p, new Date("2026-12-15T10:00:00.000Z"))).toBe(0);
     expect(previewDaysLeft(p, new Date("2027-02-01T10:00:00.000Z"))).toBe(0);
   });
 });
 
 describe("the preview's change limit", () => {
   const since = iso(-5);
-  const window = { from: since, to: iso(25) };
+  const window = { from: since, to: iso(9) };
 
   it("is 20 changes over the whole preview, with billing off or on, and nothing at all once the preview is over", () => {
     const venue = { change_limit: null, preview_since: since };
@@ -113,14 +113,15 @@ describe("the preview's change limit", () => {
   });
 
   it("counts from the start of the preview, across the month's end, and never undo or automatic sets", async () => {
-    const s = await setup({ daysAgo: 25 }); // began on 26 November
+    const at = new Date("2026-12-05T09:00:00.000Z");
+    const s = await setup({ daysAgo: 25 }); // began on 26 November, read on 5 December
     await applied(s.store, s.venue.id, iso(-24)); // November
-    await applied(s.store, s.venue.id, iso(-2)); // December
-    await applied(s.store, s.venue.id, iso(-2), "undo");
-    await applied(s.store, s.venue.id, iso(-2), "auto");
-    expect(await changeUsage(s.store, await s.fresh(), T0)).toMatchObject({ used: 2, limit: 20, reached: false, kind: "preview", resets_on: "2026-12-26" });
-    expect(await usageLine(s.store, s.venue.id, T0, "bg")).toBe("Промени в прегледа: 2/20");
-    expect(await usageLine(s.store, s.venue.id, T0, "en")).toBe("Changes in your preview: 2/20");
+    await applied(s.store, s.venue.id, iso(-18)); // December
+    await applied(s.store, s.venue.id, iso(-18), "undo");
+    await applied(s.store, s.venue.id, iso(-18), "auto");
+    expect(await changeUsage(s.store, await s.fresh(), at)).toMatchObject({ used: 2, limit: 20, reached: false, kind: "preview", resets_on: "2026-12-10" });
+    expect(await usageLine(s.store, s.venue.id, at, "bg")).toBe("Промени в прегледа: 2/20");
+    expect(await usageLine(s.store, s.venue.id, at, "en")).toBe("Changes in your preview: 2/20");
   });
 
   it("takes the 20th change and refuses the 21st with the go-live line; undo still works", async () => {
@@ -229,9 +230,9 @@ describe("publishing a site as a preview", () => {
   it("the dashboard shows the days left and the preview's count, then that it ended", async () => {
     const s = await setup({ used: 3 });
     const o = await adminOverview(s.store, await s.fresh(), T0, BASE);
-    expect(o.preview).toEqual({ days_left: 25, ends_at: iso(25), over: false });
+    expect(o.preview).toEqual({ days_left: 9, ends_at: iso(9), over: false });
     expect(o.changes_this_month).toEqual({ used: 3, limit: 20, preview: true });
-    const late = await adminOverview(s.store, await s.fresh(), new Date(T0.getTime() + 26 * DAY), BASE);
+    const late = await adminOverview(s.store, await s.fresh(), new Date(T0.getTime() + 10 * DAY), BASE);
     expect(late.preview).toMatchObject({ days_left: 0, over: true });
     expect(late.changes_this_month).toEqual({ used: 20, limit: 20, preview: true });
     const normal = await setup({ preview: false });
@@ -264,7 +265,7 @@ describe("a site built in the chat", () => {
     if (o.part) await say(o.part);
     await say("Кафене Ъгъла");
     if (o.part !== "2") {
-      for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0888 123 456", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово"]) await say(a);
+      for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0887 654 321", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово", "готово"]) await say(a);
     }
     for (const [venueId, chatRef] of queued.splice(0)) await buildSite(bd, venueId, chatRef);
     const venue = await store.getVenue((await store.findMember(CHAT))!.venue_id);
@@ -277,9 +278,9 @@ describe("a site built in the chat", () => {
     expect(t.venue).toMatchObject({ status: "live", created_via: "chat", slug: "kafene-agala", preview_since: T0.toISOString(), billing_status: null });
     const ready = t.texts().at(-1) as string;
     expect(ready).toContain(`${BASE}/kafene-agala`);
-    expect(ready).toContain(builderCopy("bg").previewNote(30, 20, copy("bg").goLiveAsk));
-    expect(builderCopy("bg").previewNote(30, 20, copy("bg").goLiveAsk)).toBe("Засега това е преглед: всеки с линка може да го отвори, на него има лента „Преглед“, а Google още не го показва. Остава 30 дни и можете да направите до 20 промени. За да стане сайтът истински, напишете ми /live.");
-    expect(builderCopy("en").previewNote(30, 20, copy("en").goLiveAsk)).toBe('For now this is a preview: anyone with the link can open it, it carries a "Preview" bar, and Google does not show it yet. It stays for 30 days and you can make up to 20 changes. To put the site live, write /live to me.');
+    expect(ready).toContain(builderCopy("bg").previewNote(14, 20, copy("bg").goLiveAsk));
+    expect(builderCopy("bg").previewNote(14, 20, copy("bg").goLiveAsk)).toBe("Засега това е преглед: всеки с линка може да го отвори, на него има лента „Преглед“, а Google още не го показва. Остава 14 дни и можете да направите до 20 промени. За да стане сайтът истински, напишете ми /live.");
+    expect(builderCopy("en").previewNote(14, 20, copy("en").goLiveAsk)).toBe('For now this is a preview: anyone with the link can open it, it carries a "Preview" bar, and Google does not show it yet. It stays for 14 days and you can make up to 20 changes. To put the site live, write /live to me.');
     expect(t.deployed).toEqual([]); // no project of its own while it is a preview
   });
 
@@ -330,7 +331,7 @@ describe("a site built in the chat", () => {
       };
       const say = (text: string) => handleInbound(d, { chatRef: CHAT, kind: "text", text, langHint: "bg" });
       for (const a of ["/start NEW", part, "Кафене Ъгъла"]) await say(a);
-      if (part === "3") for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0888 123 456", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово"]) await say(a);
+      if (part === "3") for (const a of ["кафене", "ул. Раковски 5, София", "пон-пет 8-18", "0887 654 321", "Домашни сладкиши и тишина.", "Капучино 3,20", "готово", "готово"]) await say(a);
       for (const [venueId, chatRef] of queued.splice(0)) await buildSite(bd, venueId, chatRef);
       return { store, venue: await store.getVenue((await store.findMember(CHAT))!.venue_id) };
     }
@@ -490,41 +491,65 @@ describe("going live", () => {
 describe("the preview's reminders", () => {
   const v = (daysAgo: number, sent: Venue["preview_reminder_sent"] = null, status: Venue["status"] = "live") => ({ status, preview_since: iso(-daysAgo), preview_reminder_sent: sent });
 
-  it("are due 3 days before the end and when it is over, each once", () => {
+  it("are due 3 days before the end, the day before, and when it is over", () => {
     expect(duePreviewReminder(v(5), T0)).toBeNull();
-    expect(duePreviewReminder(v(26.9), T0)).toBeNull();
-    expect(duePreviewReminder(v(27), T0)).toBe("soon");
-    expect(duePreviewReminder(v(29.9), T0)).toBe("soon");
-    expect(duePreviewReminder(v(27, "soon"), T0)).toBeNull();
-    expect(duePreviewReminder(v(30), T0)).toBe("ended");
+    expect(duePreviewReminder(v(10.9), T0)).toBeNull();
+    expect(duePreviewReminder(v(11), T0)).toBe("soon");
+    expect(duePreviewReminder(v(12.9), T0)).toBe("soon");
+    expect(duePreviewReminder(v(11, "soon"), T0)).toBeNull();
+    // The last day: due whether or not "soon" went out (the tick's one-time claim sends it once).
+    expect(duePreviewReminder(v(13, "soon"), T0)).toBe("tomorrow");
+    expect(duePreviewReminder(v(13.9), T0)).toBe("tomorrow");
+    expect(duePreviewReminder(v(14), T0)).toBe("ended");
     expect(duePreviewReminder(v(45, "soon"), T0)).toBe("ended");
     expect(duePreviewReminder(v(45, "ended"), T0)).toBeNull();
     expect(duePreviewReminder({ status: "live", preview_since: null, preview_reminder_sent: null }, T0)).toBeNull();
     expect(duePreviewReminder(v(45, null, "draft"), T0)).toBeNull();
   });
 
-  it("the tick tells the owner once that it ends soon, then once that it ended, with billing off", async () => {
-    const s = await setup({ daysAgo: 27.5 });
+  it("the tick tells the owner once 3 days before, once the day before, then once that it ended, with billing off", async () => {
+    const s = await setup({ daysAgo: 11.5 });
     const tick = (now: Date) => runTick({ store: s.store, messenger: s.messenger, now });
     expect((await tick(T0)).preview_reminders).toBe(1);
-    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва след 3 дни, на 23 декември. След това страницата се скрива (нищо не се изтрива). За да стане сайтът истински, напишете ми /live."]);
+    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва след 3 дни, на 23 декември. След това страницата се скрива, а всичко се пази още 90 дни. За да стане сайтът истински, напишете ми /live."]);
     expect(s.messenger.sent[0].proactive).toBe(true);
     expect(s.texts(STAFF)).toEqual([]);
     expect((await tick(T0)).preview_reminders).toBeUndefined();
-    expect((await tick(new Date(T0.getTime() + DAY))).preview_reminders).toBeUndefined();
+    expect((await tick(new Date(T0.getTime() + DAY))).preview_reminders).toBeUndefined(); // 1.5 days left: not the last day yet
+    // The day before (22 December 23:14 in Sofia; the preview ends on the 23rd at 23:00): once, however many ticks run in that day.
+    const dayBefore = new Date(T0.getTime() + 1.51 * DAY);
+    expect((await tick(dayBefore)).preview_reminders).toBe(1);
+    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви свършва утре, на 23 декември. След това страницата се скрива, а всичко се пази още 90 дни. За да стане сайтът истински, напишете ми /live.");
+    expect((await tick(dayBefore)).preview_reminders).toBeUndefined();
+    // The same day as the end: still nothing new.
+    expect((await tick(new Date(T0.getTime() + 2.4 * DAY))).preview_reminders).toBeUndefined();
+    expect(s.texts()).toHaveLength(2);
     const after = new Date(T0.getTime() + 3 * DAY);
     expect((await tick(after)).preview_reminders).toBe(1);
-    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви приключи и страницата е скрита засега. Нищо не е изтрито. За да стане сайтът истински, напишете ми /live.");
+    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви приключи и страницата е скрита засега. Всичко се пази 90 дни. За да стане сайтът истински, напишете ми /live.");
     expect((await tick(new Date(after.getTime() + 10 * DAY))).preview_reminders).toBeUndefined();
-    expect(s.texts()).toHaveLength(2);
+    expect(s.texts()).toHaveLength(3);
     expect((await s.fresh()).preview_reminder_sent).toBe("ended");
   });
 
+  it("a preview first seen on its last day gets the day-before reminder alone, saying \"today\" when the end is the same day", async () => {
+    const s = await setup({ daysAgo: 13.9 }); // ends in 2.4 hours, today in Sofia
+    expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(1);
+    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва днес, на 21 декември. След това страницата се скрива, а всичко се пази още 90 дни. За да стане сайтът истински, напишете ми /live."]);
+    expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(0);
+    // Made a preview again by the operator: a new preview, so its reminders start over.
+    await s.store.updateVenue(s.venue.id, { preview_since: iso(-13.5), preview_reminder_sent: null });
+    expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(1);
+    expect(s.texts()).toHaveLength(2);
+  });
+
   it("with billing on the reminders carry the plan page, in English for an English owner", async () => {
-    const s = await setup({ daysAgo: 29.5, billing: true });
+    const s = await setup({ daysAgo: 12.5, billing: true });
     await s.store.setMemberLang(s.venue.id, OWNER, "en");
     expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(1);
-    expect(s.texts()).toEqual([`Your site preview ends in 1 day, on 21 December. After that the page is hidden (nothing is deleted). To put the site live, choose a plan: ${BASE}/billing/agala`]);
+    expect(s.texts()).toEqual([`Your site preview ends in 2 days, on 22 December. After that the page is hidden, and everything is kept for 90 more days. To put the site live, choose a plan: ${BASE}/billing/agala`]);
+    expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, new Date(T0.getTime() + 0.51 * DAY))).toBe(1);
+    expect(s.texts().at(-1)).toBe(`Your site preview ends tomorrow, on 22 December. After that the page is hidden, and everything is kept for 90 more days. To put the site live, choose a plan: ${BASE}/billing/agala`);
   });
 
   it("a venue with no owner in a chat is not marked, so a later tick tries again; a site that went live gets nothing", async () => {

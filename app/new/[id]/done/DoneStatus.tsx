@@ -1,12 +1,13 @@
 "use client";
 // app/new/[id]/done/DoneStatus.tsx: the moment the owner connects their messaging app(s). Renders inside app/new/layout.tsx,
-// so the .sm-brand scope gives it the brand accent and faces (Commissioner headings, Sofia Sans body) over the shared app
+// so the .sm-brand scope gives it the brand accent and face (Geologica) over the shared app
 // tokens (ink, card, paper). The connect block itself is app/components/ConnectApps.tsx (shared with the dashboard).
 // Polls GET /api/new/[id]/status every 5 s until live (and while a fresh "another app" code is open); while publishing it
 // also nudges the tick (app/components/tickNudge.ts). Hosted mode (no deployer): live as soon as the owner joined.
 import { useEffect, useRef, useState } from "react";
 import type { DeployInfo, VenueStatus } from "@/src/domain/types";
 import { LangToggle, useLang } from "@/src/i18n";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import type { AppChannel, ConnectedApp } from "@/src/server/connect-apps";
 import { AppIcon, APP_NAMES, ConnectApps, parseOwnerCode, type AppLink } from "@/app/components/ConnectApps";
 import { venuePublicUrl } from "@/src/server/host";
@@ -159,7 +160,7 @@ export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, sit
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 sm:py-10">
       <div className="flex items-center justify-between gap-3">
-        <span className="font-display text-base font-semibold tracking-tight text-ink/80">Claudia</span>
+        <ClaudiaLogo height={34} />
         <LangToggle />
       </div>
       <h1 className="mt-6 text-3xl font-semibold leading-tight text-balance sm:mt-8 sm:text-4xl">{t("done.title")}</h1>

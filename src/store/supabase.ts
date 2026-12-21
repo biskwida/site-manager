@@ -64,6 +64,8 @@ export function toVenue(r: Row): Venue {
     // Missing before the migration is applied: not a preview.
     preview_since: isoOrNull(r.preview_since),
     preview_reminder_sent: r.preview_reminder_sent === "soon" || r.preview_reminder_sent === "ended" ? r.preview_reminder_sent : null,
+    // Missing before the 2026-12-21 migration is applied: no warning stands.
+    preview_delete_warned_at: isoOrNull(r.preview_delete_warned_at),
     // Billing (2026-10-19). Missing before the migration is applied (or any unknown value): not set.
     plan: PLAN_IDS.includes(r.plan as Plan) ? (r.plan as Plan) : null,
     billing_status: BILLING_STATUSES.includes(r.billing_status as BillingStatus) ? (r.billing_status as BillingStatus) : null,
@@ -270,15 +272,29 @@ export class SupabaseStore implements Store {
     const { error } = await this.db.from("venues").delete().eq("id", id);
     if (error) throw new Error(`deleteVenue ${id}: ${error.message}`);
   }
-  /** Removes every object under `<venueId>/` in the media bucket (saveMedia's layout), page by page. */
+  /**
+   * Removes every object under `<venueId>/` in the media bucket (saveMedia's layout), page by page, folders included: a site built
+   * in the chat keeps its photos under build/menu/ and build/place/, and a listing shows a folder as an entry without an id.
+   */
   private async removeVenueObjects(venueId: string) {
-    for (let round = 0; round < 50; round++) {
-      const { data, error } = await this.db.storage.from("media").list(venueId, { limit: 100 });
+    const folders = [venueId];
+    const seen = new Set(folders);
+    for (let round = 0; round < 200 && folders.length > 0; round++) {
+      const folder = folders[folders.length - 1];
+      const { data, error } = await this.db.storage.from("media").list(folder, { limit: 100 });
       if (error) throw new Error(`deleteVenue storage list ${venueId}: ${error.message}`);
-      const paths = (data ?? []).filter((o) => o.id !== null).map((o) => `${venueId}/${o.name}`);
-      if (paths.length === 0) return;
-      const { error: removeError } = await this.db.storage.from("media").remove(paths);
-      if (removeError) throw new Error(`deleteVenue storage remove ${venueId}: ${removeError.message}`);
+      const paths = (data ?? []).filter((o) => o.id !== null).map((o) => `${folder}/${o.name}`);
+      if (paths.length > 0) {
+        const { error: removeError } = await this.db.storage.from("media").remove(paths);
+        if (removeError) throw new Error(`deleteVenue storage remove ${venueId}: ${removeError.message}`);
+        continue; // the same folder again: its next page
+      }
+      folders.pop();
+      for (const o of data ?? []) {
+        const sub = `${folder}/${o.name}`;
+        if (o.id === null && !seen.has(sub)) folders.push(sub);
+        seen.add(sub);
+      }
     }
   }
     async getSite(venueId: string): Promise<SiteState> {
@@ -559,7 +575,8 @@ export class SupabaseStore implements Store {
     const escaped = `${venueId}/${prefix}`.replace(/[\\%_]/g, (c) => `\\${c}`); // like wildcards and the escape character itself
     let q = this.db.from("media").select("*").eq("venue_id", venueId).like("storage_path", `${escaped}%`);
     if (range) q = q.gte("created_at", range.from).lt("created_at", range.to);
-    return (await mustRows(q.order("created_at", { ascending: true }), "listMediaByPathPrefix")).map(toMedia);
+    // `must`, not `mustRows`: no rows is the normal answer (no restyled photo yet, a chat-built site without menu photos), never an error.
+    return (await must(q.order("created_at", { ascending: true }), "listMediaByPathPrefix")).map(toMedia);
   }
   async getMedia(id: string) {
     const { data, error } = await this.db.from("media").select("*").eq("id", id).maybeSingle();
@@ -576,6 +593,19 @@ export class SupabaseStore implements Store {
   async setConversation(venueId: string, chatRef: string, c: Conversation) {
     const row = { venue_id: venueId, chat_ref: chatRef, chat_id: legacyTelegramId(chatRef), turns: c.turns, correction_for: c.correction_for, updated_at: c.updated_at }; // legacy chat_id: remove in phase 2
     await must(this.db.from("conversations").upsert(row, { onConflict: "venue_id,chat_ref" }).select("chat_ref"), "setConversation");
+  }
+
+  async swapConversation(venueId: string, chatRef: string, expected: string | null, next: Conversation) {
+    const row = { venue_id: venueId, chat_ref: chatRef, chat_id: legacyTelegramId(chatRef), turns: next.turns, correction_for: next.correction_for, updated_at: next.updated_at }; // legacy chat_id: remove in phase 2
+    if (expected === null) {
+      const { error } = await this.db.from("conversations").insert(row).select("chat_ref");
+      if (!error) return true;
+      if (error.code === "23505") return false; // another request created it first
+      throw new Error(`swapConversation: ${error.message}`);
+    }
+    const { data, error } = await this.db.from("conversations").update(row).eq("venue_id", venueId).eq("chat_ref", chatRef).eq("updated_at", expected).select("chat_ref");
+    if (error) throw new Error(`swapConversation: ${error.message}`);
+    return (data ?? []).length === 1;
   }
 
   async bumpRateLimit(key: string, windowMs: number, max: number, now: string) {

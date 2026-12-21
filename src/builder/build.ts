@@ -1,8 +1,9 @@
 // src/builder/build.ts
 // Server-only. The last step of a site built in the chat (src/builder/flow.ts): the owner's answers become a published venue.
 //   - a website: details and texts (src/builder/compose.ts), the menu (typed dishes and the menu photos, read like the wizard reads
-//     them), the photos of the place (first = cover, the rest = gallery), an address from the name, then the wizard's own
-//     updateDraft and publishDraft, so a chat-built site is exactly what the web wizard would have published;
+//     them), a photo of a dish sent with the menu put on its dish (src/builder/dish-photos.ts), the photos of the place (first =
+//     cover, the rest = gallery), an address from the name, then the wizard's own updateDraft and publishDraft, so a chat-built
+//     site is exactly what the web wizard would have published;
 //   - social media only: a live venue without a website, like path C of /start (src/server/onboarding.ts).
 // Runs after the webhook answered (ServerDeps wires it to after()). Never throws: when anything fails the owner is told and their
 // last question is opened again, so "done" tries once more with the same answers.
@@ -15,15 +16,18 @@ import type { Messenger } from "../bot/messenger";
 import { channelOf, maskRef } from "../channels/ref";
 import { baseLang, keep } from "../domain/format";
 import type { Lang, Media, Venue } from "../domain/types";
+import type { Moderator } from "../server/moderation";
+import { deleteCommand, type NotifyOps } from "../ops/notify";
 import { pickSlug } from "../server/onboarding";
 import { publishDraft, updateDraft, WizardError } from "../server/wizard";
 import { AI_GLOBAL_PER_DAY, aiRateLimitKeys } from "../server/wizard-ai";
 import { SlugTakenError, type Store } from "../store/types";
 import { mergeExtracted } from "../wizard/edit";
-import { EXTRACT_MAX_FILES, EXTRACT_MAX_IMAGE_BYTES, extractMenu, IMAGE_MEDIA_TYPES, type ExtractFile, type ExtractResult } from "../wizard/extract";
+import { EXTRACT_MAX_FILES, EXTRACT_MAX_IMAGE_BYTES, extractMenu, IMAGE_MEDIA_TYPES, type ExtractFile } from "../wizard/extract";
 import { slugError, type ChatBuild, type WizardCategory, type WizardDraft } from "../wizard/schema";
 import { builderCopy, type Todo } from "./copy";
 import { composeSite, dropUnpriced } from "./compose";
+import { placeMenuPhotos, type PhotoPlacement } from "./dish-photos";
 import { chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX } from "./flow";
 
 export interface BuildDeps {
@@ -42,7 +46,7 @@ export interface BuildDeps {
   afterCreated?: (venue: Venue) => Promise<void>;
   /**
    * The new website starts as a PREVIEW (src/billing/preview.ts): a bar on the page, hidden from search engines, a few changes, taken
-   * down after 30 days unless the owner pays. Default true; false publishes a normal site (CHAT_BUILDER_PREVIEW=false).
+   * down after 14 days unless the owner pays. Default true; false publishes a normal site (CHAT_BUILDER_PREVIEW=false).
    */
   preview?: boolean;
   /**
@@ -51,9 +55,34 @@ export interface BuildDeps {
    * Deferred; must not throw.
    */
   startDeploy?: (venueId: string) => void;
+  /**
+   * Instagram's login is set up on this server (socialAvailability): the owner who wants social media gets a link that opens it
+   * straight from the chat, instead of having to find the button in the dashboard.
+   */
+  instagramConnect?: boolean;
+  /**
+   * The check a new site passes before anything is built (src/server/moderation.ts): blocked words, then the small model. A refused
+   * build is not published; the owner is told and asked for another name. Absent = no check (tests).
+   */
+  moderate?: Moderator;
+  /** A note to the operator (src/ops/notify.ts): every new site, and the first refused build of a chat each day. Must not throw. */
+  notifyOps?: NotifyOps;
+}
+
+/** Opens Instagram's login for this venue in one tap; the dashboard key is in it, like in the dashboard link (src/server/admin-auth.ts). */
+export function instagramConnectUrl(baseUrl: string, slug: string, token: string): string {
+  return `${baseUrl}/api/admin/${slug}/social/instagram/start?key=${token}`;
 }
 
 const DAY_MS = 24 * 3_600_000;
+
+/** Told to an owner whose site the check refused (src/server/moderation.ts); the name question is open again. */
+const REFUSED: Record<Lang, (channel: string) => string> = {
+  bg: (ch) =>
+    `Не можем да публикуваме този сайт. Името или текстовете нарушават правилата ни: без измами, без чужди марки, банки или институции, без съдържание за възрастни и без обиди.\n\nАко е грешка, изпратете друго име за обекта и ще опитаме пак. ${ch === "tg" ? "За да спрете: /cancel" : "За да спрете, напишете „отказ“."}`,
+  en: (ch) =>
+    `We can't publish this site. Its name or texts break our rules: no scams, no brands, banks or public bodies that aren't yours, no adult content and no insults.\n\nIf this is a mistake, send another name for the place and we'll try again. ${ch === "tg" ? "To stop: /cancel" : "To stop, write \u201ccancel\u201d."}`,
+};
 /** Menu photos sent to the model in one request, all together (the request itself may hold about 32 MB; chat photos are far smaller). */
 const MENU_READ_MAX_BYTES = 12 * 1024 * 1024;
 const MAX_CATEGORIES = 40;
@@ -67,9 +96,15 @@ async function takeAiQuota(d: BuildDeps, venueId: string): Promise<boolean> {
   return ok;
 }
 
-/** The dishes read from the owner's menu photos; null when there is nothing usable (no readable file, a failed or refused call). */
-async function readMenuPhotos(d: BuildDeps, client: Anthropic, photos: Media[]): Promise<ExtractResult | null> {
-  const files: ExtractFile[] = [];
+/** A photo sent while the menu was asked for, loaded for the model. */
+interface MenuPhoto {
+  media: Media;
+  file: ExtractFile;
+}
+
+/** The owner's menu-step photos the model can take (a readable image, within the sizes), oldest first. Both model calls get the same list, so a photo keeps its number. */
+async function loadMenuPhotos(d: BuildDeps, photos: Media[]): Promise<MenuPhoto[]> {
+  const out: MenuPhoto[] = [];
   let total = 0;
   for (const p of photos.slice(0, EXTRACT_MAX_FILES)) {
     const obj = await d.store.readMediaObject(p.storage_path).catch(() => null);
@@ -78,11 +113,28 @@ async function readMenuPhotos(d: BuildDeps, client: Anthropic, photos: Media[]):
     if (!IMAGE_MEDIA_TYPES.includes(type) || obj.bytes.byteLength > EXTRACT_MAX_IMAGE_BYTES) continue;
     if (total + obj.bytes.byteLength > MENU_READ_MAX_BYTES) break;
     total += obj.bytes.byteLength;
-    files.push({ media_type: type, data: Buffer.from(obj.bytes).toString("base64") });
+    out.push({ media: p, file: { media_type: type, data: Buffer.from(obj.bytes).toString("base64") } });
   }
-  if (files.length === 0) return null;
-  const r = await extractMenu(client, { model: d.model }, files);
-  return typeof r === "string" ? null : r;
+  return out;
+}
+
+/**
+ * Puts the menu-step photos where they belong (src/builder/dish-photos.ts): a photo of a dish on that dish (one that has no picture
+ * yet), a photo of food that matches no dish and a photo of the place into `extra` (shown with the photos of the place). A photo of a
+ * written menu, anything else, and a photo the model did not mention are shown nowhere, as before.
+ */
+export function applyPlacements(categories: WizardCategory[], photos: readonly Media[], placed: readonly PhotoPlacement[]): { categories: WizardCategory[]; extra: Media[] } {
+  const out = categories.map((c) => ({ ...c, items: c.items.map((it) => ({ ...it })) }));
+  const flat = out.flatMap((c) => c.items);
+  const extra: Media[] = [];
+  for (const p of placed) {
+    const media = photos[p.photo - 1];
+    if (!media || (p.shows !== "dish" && p.shows !== "place")) continue;
+    const item = p.shows === "dish" && p.dish > 0 ? flat[p.dish - 1] : undefined;
+    if (item && item.image_media_id === null) item.image_media_id = media.id;
+    else extra.push(media);
+  }
+  return { categories: out, extra };
 }
 
 /** The menu as the wizard draft accepts it: named sections, names and descriptions within their lengths, nothing empty, within the counts. */
@@ -104,6 +156,8 @@ export function tidyMenu(categories: WizardCategory[]): WizardCategory[] {
 interface Built {
   venue: Venue;
   todos: Todo[];
+  /** The dishes that got the owner's own photo, by name in the owner's language (told in the "ready" message). */
+  pictured: string[];
 }
 
 async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lang): Promise<Built> {
@@ -118,18 +172,40 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
   let unpriced = composed.unpriced;
   let unread = false;
   const menuPhotos = await d.store.listMediaByPathPrefix(venue.id, MENU_PREFIX);
+  const loaded = menuPhotos.length > 0 && d.client ? await loadMenuPhotos(d, menuPhotos) : [];
+  const files = loaded.map((p) => p.file);
   if (menuPhotos.length > 0) {
-    const read = d.client && (await takeAiQuota(d, venue.id)) ? await readMenuPhotos(d, d.client, menuPhotos) : null;
-    if (read) {
-      const priced = dropUnpriced(read);
+    const r = d.client && loaded.length > 0 && (await takeAiQuota(d, venue.id)) ? await extractMenu(d.client, { model: d.model }, files) : null;
+    if (r && typeof r !== "string") {
+      const priced = dropUnpriced(r);
       unpriced += priced.unpriced;
       categories = mergeExtracted(categories, priced.result);
     } else unread = true;
   }
   categories = tidyMenu(categories);
 
+  // 2b. Not every photo sent with the menu is a written menu: many owners send a picture of the dish itself. Such a photo goes on its
+  //     dish; food that matches no dish, and a photo of the place sent early, join the photos of the place. One more paid call; when
+  //     it cannot be made or fails, nothing is placed (the photos stay stored, and the owner can put them on a dish by chat).
+  let extra: Media[] = [];
+  const pictured: string[] = [];
+  if (d.client && loaded.length > 0 && (await takeAiQuota(d, venue.id))) {
+    const dishes = categories.flatMap((c) => c.items.map((it) => ({ name_bg: it.name_bg, name_en: it.name_en, section: c.name_en || c.name_bg })));
+    const notes = chat.photo_notes ?? {};
+    const placed = await placeMenuPhotos(d.client, { model: d.model }, files, dishes, loaded.map((p) => notes[p.media.id] ?? ""));
+    if (placed) {
+      const applied = applyPlacements(categories, loaded.map((p) => p.media), placed);
+      const had = new Set(categories.flatMap((c) => c.items.filter((it) => it.image_media_id !== null).map((it) => it.key)));
+      categories = applied.categories;
+      extra = applied.extra;
+      for (const it of categories.flatMap((c) => c.items)) if (it.image_media_id !== null && !had.has(it.key)) pictured.push((lang === "bg" ? it.name_bg || it.name_en : it.name_en || it.name_bg).trim());
+      // "I could not read your menu photos" is said only when one of them was a written menu.
+      if (unread && loaded.length === menuPhotos.length && placed.length === loaded.length && !placed.some((p) => p.shows === "menu")) unread = false;
+    }
+  }
+
   // 3. The photos of the place, listed last: the end of an album may still have been arriving when the owner wrote "done".
-  const place = (await d.store.listMediaByPathPrefix(venue.id, PLACE_PREFIX)).slice(0, MAX_PLACE_PHOTOS);
+  const place = [...(await d.store.listMediaByPathPrefix(venue.id, PLACE_PREFIX)), ...extra].slice(0, MAX_PLACE_PHOTOS);
 
   // 4. The wizard's own draft and publish. The address comes from the name; one taken between the check and the write gets the next.
   const patch: Partial<WizardDraft> = {
@@ -175,7 +251,7 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
   if (!composed.about_bg && !composed.about_en) todos.push("texts");
   // A preview site starts no trial of its own (publishDraft). Its social media part follows billing when that is not free.
   if (isPreview(live) && chat.part === "both" && d.afterCreated) await d.afterCreated(live).catch((e) => console.error(`[builder] afterCreated failed: ${e instanceof Error ? e.message : "error"}`));
-  return { venue: live, todos };
+  return { venue: live, todos, pictured };
 }
 
 /** Social media only: the draft becomes a live venue without a website (site_mode "none"), at an address from its name. */
@@ -193,7 +269,7 @@ async function createSocial(d: BuildDeps, venue: Venue, lang: Lang): Promise<Bui
     }
   }
   if (d.afterCreated) await d.afterCreated(live).catch((e) => console.error(`[builder] afterCreated failed: ${e instanceof Error ? e.message : "error"}`));
-  return { venue: live, todos: [] };
+  return { venue: live, todos: [], pictured: [] };
 }
 
 /** Builds what the chat's answers ask for and tells the owner. Does nothing when the build is not waiting (cancelled, already built). */
@@ -211,21 +287,51 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
   const c = builderCopy(lang);
   const channel = channelOf(chatRef);
   const social = chat.part === "social";
+  const name = (venue.wizard_draft as WizardDraft).name.trim();
+  if (d.moderate) {
+    const verdict = await d.moderate({ name, texts: social ? [] : Object.values(chat.answers) });
+    if (!verdict.ok) {
+      console.log(`[builder] refused for ${maskRef(chatRef)} (${verdict.by}): ${verdict.reason}`);
+      // The name question is open again: another name starts another try (and another check). Nothing was published.
+      try {
+        await d.store.updateVenue(venueId, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), chat: { ...chat, step: "name", building_at: null } } });
+      } catch (r) {
+        console.error(`[builder] could not reopen the refused build of ${venueId}: ${r instanceof Error ? r.message : String(r)}`);
+      }
+      await d.messenger.send(chatRef, REFUSED[lang](channel));
+      // One note per chat per day: a stranger who keeps trying does not flood the operator's chat.
+      const first = await d.store.bumpRateLimit(`ops:refused:${chatRef}`, DAY_MS, 1, d.now().toISOString()).catch(() => true);
+      if (first && d.notifyOps)
+        await d.notifyOps({ subject: `Refused a chat-built site: ${name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Chat: ${maskRef(chatRef)}`, "Nothing was published. The owner was asked for another name."] }).catch(() => {});
+      return;
+    }
+  }
   try {
-    const { venue: live, todos } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
-    const admin = adminUrl(d.baseUrl, live.slug, await d.store.getAdminToken(live.id));
+    const { venue: live, todos, pictured } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
+    const token = await d.store.getAdminToken(live.id);
+    const admin = adminUrl(d.baseUrl, live.slug, token);
+    const connect = d.instagramConnect ? instagramConnectUrl(d.baseUrl, live.slug, token) : null;
     console.log(`[builder] ${social ? "venue" : "site"} created for ${maskRef(chatRef)}: ${live.slug}`);
+    if (d.notifyOps)
+      await d
+        .notifyOps({
+          subject: `New ${social ? "social media venue" : isPreview(live) ? "preview site" : "site"}: ${live.name}`,
+          lines: [social ? `Address: ${live.slug} (no website)` : publicUrl(d.baseUrl, live.slug), `Built in the chat (${channel}).`, "", "To delete it:", deleteCommand(live.slug)],
+        })
+        .catch(() => {});
     if (social) {
       await d.messenger.send(chatRef, copy(lang).welcomeSocial(keep(live.name), admin, channel));
-      await d.messenger.send(chatRef, c.socialNext);
+      await d.messenger.send(chatRef, connect ? c.socialNextLink(connect) : c.socialNext);
       return;
     }
     if (!isPreview(live)) d.startDeploy?.(live.id);
     const parts = [c.ready(keep(live.name), publicUrl(d.baseUrl, live.slug))];
+    if (pictured.length > 0) parts.push(c.dishPhotos(pictured.map((n) => keep(n))));
     if (isPreview(live)) parts.push(c.previewNote(PREVIEW_DAYS, PREVIEW_CHANGE_LIMIT, goLiveLine(d.store.billingConfig, live.slug, lang)));
     if (todos.length > 0) parts.push([c.todoHead, ...todos.map((t) => `• ${c.todo[t]}`)].join("\n"));
     parts.push(c.next(channel));
-    parts.push(chat.part === "both" ? `${c.dashboard(admin)}\n${c.socialToo}` : c.dashboard(admin));
+    parts.push(c.dashboard(admin));
+    if (chat.part === "both") parts.push(connect ? c.socialTooLink(connect) : c.socialToo);
     await d.messenger.send(chatRef, parts.join("\n\n"));
   } catch (e) {
     console.error(`[builder] build failed for ${venueId}: ${e instanceof WizardError ? `${e.code} ${e.errors.map((x) => x.path).join(",")}` : e instanceof Error ? e.message : String(e)}`);

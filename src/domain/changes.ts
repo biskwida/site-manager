@@ -328,6 +328,50 @@ export function applyChange(s: SiteState, c: Change): SiteState {
   }
 }
 
+/** The stored row a change targets, or undefined when it does not exist (external and record-only entities: null, never checked). */
+function currentRow(s: SiteState, c: Change): Row | null | undefined {
+  if (isExternalEntity(c.entity) || isRecordOnlyEntity(c.entity)) return null;
+  switch (c.entity) {
+    case "venue": return s.venue as unknown as Row;
+    case "item": return s.items.find((x) => x.id === c.entity_id) as Row | undefined;
+    case "category": return s.categories.find((x) => x.id === c.entity_id) as Row | undefined;
+    case "holiday": return s.holidays.find((x) => x.id === c.entity_id) as Row | undefined;
+    case "announcement": return s.announcements.find((x) => x.id === c.entity_id) as Row | undefined;
+    case "media": return s.media.find((x) => x.id === c.entity_id) as Row | undefined;
+    case "site_text": return s.texts.find((t) => t.key === c.entity_id) as Row | undefined;
+  }
+  return null;
+}
+
+/** JSON with sorted keys: the database may hand objects (hours, theme) back in another key order. */
+const canon = (v: unknown): string =>
+  v === null || v === undefined ? "null" : Array.isArray(v) ? `[${v.map(canon).join(",")}]` : typeof v === "object" ? `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(",")}}` : JSON.stringify(v);
+const same = (a: unknown, b: unknown) => canon(a) === canon(b);
+
+/**
+ * Whether a proposal still fits the site: every field it changes still holds the value it was planned from, a row it adds is not
+ * there yet, and a row it removes still is. An old ✅ tapped after a newer change, or a second undo of a change already undone,
+ * fails this and must not be applied (it would overwrite the newer value, or apply the same undo twice). Not used for a scheduled
+ * set that comes due: "from Monday 3,40" is meant to win over whatever the price is by then.
+ */
+export function isStale(s: SiteState, changes: Change[]): boolean {
+  let work = s;
+  for (const c of [...changes].sort((a, b) => a.position - b.position)) {
+    const cur = currentRow(work, c);
+    if (cur !== null) {
+      if (c.before === null) {
+        if (cur !== undefined) return true; // already added
+      } else if (cur === undefined) {
+        return true; // gone since
+      } else if (c.after !== null) {
+        for (const k of Object.keys(c.after)) if (k in c.before && !same(cur[k], c.before[k])) return true;
+      }
+    }
+    work = applyChange(work, c);
+  }
+  return false;
+}
+
 export function applyChanges(s: SiteState, changes: Change[]): SiteState {
   return [...changes].sort((a, b) => a.position - b.position).reduce(applyChange, s);
 }
