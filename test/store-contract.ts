@@ -211,6 +211,18 @@ export function storeContract(
       expect(await s.findMediaByPath(`${v.id}/cutouts/p1.png`)).toEqual(m);
     });
 
+    it("lists media under a path prefix, and answers [] (not an error) when there is none", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t8p", name: "Test" });
+      // Seen live twice: the Supabase store threw "not found" on an empty result, so every first restyle failed (2026-10-24), and so
+      // did every site built in the chat, at its first photo and at the build itself (2026-12-21).
+      expect(await s.listMediaByPathPrefix(v.id, "build/menu/")).toEqual([]);
+      const m = await s.saveMedia(v.id, new Uint8Array([1]), "image/jpeg", { name: "build/menu/1.jpg" });
+      await s.saveMedia(v.id, new Uint8Array([2]), "image/jpeg");
+      expect((await s.listMediaByPathPrefix(v.id, "build/menu/")).map((x) => x.id)).toEqual([m.id]);
+      expect(await s.listMediaByPathPrefix(v.id, "build/place/")).toEqual([]);
+    });
+
     it("stores media and conversations", async () => {
       const s = await make();
       const v = await s.createVenue({ slug: "t8", name: "Test" });
