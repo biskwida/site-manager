@@ -1,6 +1,7 @@
 // src/config.ts
 // Server-only: never import from app/ client components or src/i18n.
 import { resolveAppHost } from "./server/host";
+import { parseOpsChats } from "./ops/notify";
 
 export type Effort = "low" | "medium" | "high";
 
@@ -61,6 +62,8 @@ export interface Config {
    * really answers (src/builder/sort.ts): a correction of an earlier answer, an answer to a later question, several at once.
    */
   chatBuilderSortModel: string;
+  /** MODERATION_MODEL: the small model that reads a new site's name and texts before it is published (src/server/moderation.ts). */
+  moderationModel: string;
   /**
    * CHAT_BUILDER_PREVIEW (default true): a website built in the chat starts as a PREVIEW (src/billing/preview.ts): a "Preview" bar on
    * the page, hidden from search engines, PREVIEW_CHANGE_LIMIT changes, taken down after PREVIEW_DAYS. It becomes a normal site when the
@@ -151,6 +154,11 @@ export interface Config {
   backupKeep: number;
   /** OPS_EMAILS (comma separated, lower case): signed-in accounts that may open /ops/backups and restore any venue. Empty = nobody. */
   opsEmails: string[];
+  /**
+   * OPS_TELEGRAM_CHATS (comma separated Telegram chat ids): the operator's chats with the bot. Every new site, every site the check
+   * refused and every visitor's report is sent there (src/ops/notify.ts). Empty = only the log (and OPS_EMAILS when RESEND_API_KEY is set).
+   */
+  opsTelegramChats: string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -247,6 +255,7 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
     chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
     chatBuilderSortModel: optional("CHAT_BUILDER_SORT_MODEL") ?? "claude-haiku-5-5",
+    moderationModel: optional("MODERATION_MODEL") ?? "claude-haiku-5-5",
     chatBuilderPreview: !/^(0|false)$/i.test(optional("CHAT_BUILDER_PREVIEW") ?? ""),
     chatSocialFree: !/^(0|false)$/i.test(optional("CHAT_SOCIAL_FREE") ?? ""),
     metaAppSecret,
@@ -283,5 +292,6 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     backupHour,
     backupKeep,
     opsEmails: (optional("OPS_EMAILS") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+    opsTelegramChats: parseOpsChats(optional("OPS_TELEGRAM_CHATS")),
   };
 }

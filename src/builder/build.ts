@@ -15,6 +15,8 @@ import type { Messenger } from "../bot/messenger";
 import { channelOf, maskRef } from "../channels/ref";
 import { baseLang, keep } from "../domain/format";
 import type { Lang, Media, Venue } from "../domain/types";
+import type { Moderator } from "../server/moderation";
+import { deleteCommand, type NotifyOps } from "../ops/notify";
 import { pickSlug } from "../server/onboarding";
 import { publishDraft, updateDraft, WizardError } from "../server/wizard";
 import { AI_GLOBAL_PER_DAY, aiRateLimitKeys } from "../server/wizard-ai";
@@ -56,6 +58,13 @@ export interface BuildDeps {
    * straight from the chat, instead of having to find the button in the dashboard.
    */
   instagramConnect?: boolean;
+  /**
+   * The check a new site passes before anything is built (src/server/moderation.ts): blocked words, then the small model. A refused
+   * build is not published; the owner is told and asked for another name. Absent = no check (tests).
+   */
+  moderate?: Moderator;
+  /** A note to the operator (src/ops/notify.ts): every new site, and the first refused build of a chat each day. Must not throw. */
+  notifyOps?: NotifyOps;
 }
 
 /** Opens Instagram's login for this venue in one tap; the dashboard key is in it, like in the dashboard link (src/server/admin-auth.ts). */
@@ -64,6 +73,14 @@ export function instagramConnectUrl(baseUrl: string, slug: string, token: string
 }
 
 const DAY_MS = 24 * 3_600_000;
+
+/** Told to an owner whose site the check refused (src/server/moderation.ts); the name question is open again. */
+const REFUSED: Record<Lang, (channel: string) => string> = {
+  bg: (ch) =>
+    `Не можем да публикуваме този сайт. Името или текстовете нарушават правилата ни: без измами, без чужди марки, банки или институции, без съдържание за възрастни и без обиди.\n\nАко е грешка, изпратете друго име за обекта и ще опитаме пак. ${ch === "tg" ? "За да спрете: /cancel" : "За да спрете, напишете „отказ“."}`,
+  en: (ch) =>
+    `We can't publish this site. Its name or texts break our rules: no scams, no brands, banks or public bodies that aren't yours, no adult content and no insults.\n\nIf this is a mistake, send another name for the place and we'll try again. ${ch === "tg" ? "To stop: /cancel" : "To stop, write \u201ccancel\u201d."}`,
+};
 /** Menu photos sent to the model in one request, all together (the request itself may hold about 32 MB; chat photos are far smaller). */
 const MENU_READ_MAX_BYTES = 12 * 1024 * 1024;
 const MAX_CATEGORIES = 40;
@@ -221,12 +238,38 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
   const c = builderCopy(lang);
   const channel = channelOf(chatRef);
   const social = chat.part === "social";
+  const name = (venue.wizard_draft as WizardDraft).name.trim();
+  if (d.moderate) {
+    const verdict = await d.moderate({ name, texts: social ? [] : Object.values(chat.answers) });
+    if (!verdict.ok) {
+      console.log(`[builder] refused for ${maskRef(chatRef)} (${verdict.by}): ${verdict.reason}`);
+      // The name question is open again: another name starts another try (and another check). Nothing was published.
+      try {
+        await d.store.updateVenue(venueId, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), chat: { ...chat, step: "name", building_at: null } } });
+      } catch (r) {
+        console.error(`[builder] could not reopen the refused build of ${venueId}: ${r instanceof Error ? r.message : String(r)}`);
+      }
+      await d.messenger.send(chatRef, REFUSED[lang](channel));
+      // One note per chat per day: a stranger who keeps trying does not flood the operator's chat.
+      const first = await d.store.bumpRateLimit(`ops:refused:${chatRef}`, DAY_MS, 1, d.now().toISOString()).catch(() => true);
+      if (first && d.notifyOps)
+        await d.notifyOps({ subject: `Refused a chat-built site: ${name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Chat: ${maskRef(chatRef)}`, "Nothing was published. The owner was asked for another name."] }).catch(() => {});
+      return;
+    }
+  }
   try {
     const { venue: live, todos } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
     const token = await d.store.getAdminToken(live.id);
     const admin = adminUrl(d.baseUrl, live.slug, token);
     const connect = d.instagramConnect ? instagramConnectUrl(d.baseUrl, live.slug, token) : null;
     console.log(`[builder] ${social ? "venue" : "site"} created for ${maskRef(chatRef)}: ${live.slug}`);
+    if (d.notifyOps)
+      await d
+        .notifyOps({
+          subject: `New ${social ? "social media venue" : isPreview(live) ? "preview site" : "site"}: ${live.name}`,
+          lines: [social ? `Address: ${live.slug} (no website)` : publicUrl(d.baseUrl, live.slug), `Built in the chat (${channel}).`, "", "To delete it:", deleteCommand(live.slug)],
+        })
+        .catch(() => {});
     if (social) {
       await d.messenger.send(chatRef, copy(lang).welcomeSocial(keep(live.name), admin, channel));
       await d.messenger.send(chatRef, connect ? c.socialNextLink(connect) : c.socialNext);
