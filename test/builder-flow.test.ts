@@ -326,6 +326,98 @@ describe("the questions", () => {
   });
 });
 
+describe("the town of an address", () => {
+  const TOWN_Q = "В кой град или село е адресът?";
+  const Q4 = "Въпрос 4 от 7: Какво е работното време? Например „пон-пет 8-18, събота 9-14, неделя почивен ден“.";
+  /** Up to the address question, which is left open. */
+  async function toAddress(t: Ctx) {
+    await t.say("/start NEW");
+    await t.say("Кафене Ъгъла");
+    await t.say("кафене");
+  }
+
+  it("asks which town when the address names none, once, and adds the reply to the address", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    expect(t.last()).toBe(TOWN_Q);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "hours", ask_town: "open", answers: { address: "ул. Шипка 12", hours: "" } });
+    await t.say("в София");
+    expect(t.last()).toBe(`Записах адреса.\n\n${Q4}`);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "hours", ask_town: "done", answers: { address: "ул. Шипка 12, София", hours: "" } });
+    // The site is published with the whole address.
+    for (const a of ["пон-пет 8-18", "0887 654 321", "пропусни", "готово", "готово"]) await t.say(a);
+    await t.settle();
+    expect(await t.venueOf()).toMatchObject({ status: "live", address: "ул. Шипка 12, София" });
+  });
+
+  it("does not ask when the address names its town", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Раковски 5, София");
+    expect(t.last()).toBe(Q4);
+    expect(chatBuildOf(await t.venueOf())?.ask_town).toBeUndefined();
+  });
+
+  it("does not ask when the address was skipped", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("пропусни");
+    expect(t.last()).toBe(Q4);
+    expect(t.mine()).not.toContain(TOWN_Q);
+  });
+
+  it("goes on without a town for “skip”, an emoji, its own question sent back or a question, and never asks twice", async () => {
+    for (const [reply, lead] of [["пропусни", ""], ["🤷", ""], [TOWN_Q, ""], ["защо ви е градът?", "На въпроси отговарям, щом сайтът е готов; сега само събирам отговорите за него. Ако нямате отговор, напишете „пропусни“.\n\n"]] as const) {
+      const t = await setup();
+      await toAddress(t);
+      await t.say("ул. Шипка 12");
+      expect(t.last(), reply).toBe(TOWN_Q);
+      await t.say(reply);
+      expect(t.last(), reply).toBe(`${lead}${Q4}`);
+      expect(chatBuildOf(await t.venueOf()), reply).toMatchObject({ step: "hours", ask_town: "done", answers: { address: "ул. Шипка 12" } });
+      await t.say("пон-пет 8-18");
+      expect(t.last(), reply).toMatch(/^Въпрос 5 от 7/);
+      expect(t.mine().filter((x) => x.includes(TOWN_Q)), reply).toHaveLength(1);
+    }
+  });
+
+  it("takes a reply that is longer than a town's name as the answer to the question that was due", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    const long = "работим всеки ден от осем сутринта до шест вечерта, а в неделя почиваме, освен по празници";
+    await t.say(long);
+    expect(t.last()).toMatch(/^Въпрос 5 от 7/);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "contact", ask_town: "done", answers: { address: "ул. Шипка 12", hours: long } });
+  });
+
+  it("brings the town question back after a photo or a command, and keeps the photo", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    await t.photo();
+    expect(t.last()).toBe(`Запазих снимката за сайта.\n\n${TOWN_Q}`);
+    await t.say("/start");
+    expect(t.last()).toBe(`Продължаваме оттам, докъдето стигнахме.\n\n${TOWN_Q}`);
+    await t.say("Пловдив");
+    expect(t.last()).toBe(`Записах адреса.\n\n${Q4}`);
+    expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("ул. Шипка 12, Пловдив");
+  });
+
+  it("asks in English too, and takes a whole address as the new one", async () => {
+    const t = await setup();
+    await t.say("/new", { langHint: "en" });
+    await t.say("Corner Cafe", { langHint: "en" });
+    await t.say("cafe", { langHint: "en" });
+    await t.say("12 Shipka St", { langHint: "en" });
+    expect(t.last()).toBe("Which town or city is the address in?");
+    await t.say("12 Shipka Street, Sofia", { langHint: "en" });
+    expect(t.last()).toMatch(/^Noted: the address\.\n\nQuestion 4 of 7:/);
+    expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("12 Shipka Street, Sofia");
+  });
+});
+
 describe("commands while building", () => {
   it("/cancel deletes what was started; the chat is a stranger again", async () => {
     const t = await setup();

@@ -103,6 +103,11 @@ export interface ChatBuild {
    * the question is asked again once, then the builder moves on (src/builder/flow.ts). Absent = 0.
    */
   misses?: number;
+  /**
+   * The town of an address that came without one ("ул. Шипка 12"): "open" while Claudia waits for it, "done" once it was asked
+   * (answered or not), so it is asked once per build. Absent = not asked yet.
+   */
+  ask_town?: "open" | "done";
 }
 
 export interface WizardDraft {
@@ -179,6 +184,7 @@ export const ChatBuildSchema = z.object({
   attempt: z.number().int().min(0).max(1000),
   building_at: z.string().max(40).nullable(),
   misses: z.number().int().min(0).max(1000).optional(),
+  ask_town: z.enum(["open", "done"]).optional(),
 }) satisfies z.ZodType<ChatBuild>;
 
 export const WizardDraftSchema = z.object({

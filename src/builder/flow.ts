@@ -16,6 +16,7 @@ import { CHAT_ANSWER_MAX, CHAT_MENU_MAX, type ChatBuild, type ChatBuildStep, typ
 import { cleanName, isBlankAnswer, isDone, isSkip, looksLikeMenu, parsePart, parsePartChange } from "./answers";
 import { builderCopy, hasExampleContact, isOwnQuestion, notedLine, questionText } from "./copy";
 import { fileSorted, SORT_MAX_CHARS, type SortedAnswer, type Sorted, type SortField, type SortInput } from "./sort";
+import { cleanTown, namesTown, withTown } from "./town";
 
 /** The one design a chat-built site gets (Coffique's look); the owner can switch it in the dashboard afterwards. */
 export const BUILD_TEMPLATE: TemplateId = "crema";
@@ -54,7 +55,17 @@ async function saveChat(d: BotDeps, venue: Venue, chat: ChatBuild, patch: Partia
 }
 
 function question(lang: Lang, chat: ChatBuild): string {
+  if (chat.ask_town === "open") return builderCopy(lang).whichTown;
   return questionText(lang, chat.step, chat.part === "social", chat.answers.menu.trim() !== "");
+}
+
+/**
+ * An address is in and it does not say which town it is in ("ул. Шипка 12"): the town is asked for, once per build, before the next
+ * question. A site that shows a street without its town is of no use to a guest, and the map link goes nowhere.
+ */
+function townDue(chat: ChatBuild): boolean {
+  const address = chat.answers.address.trim();
+  return chat.part !== "social" && chat.ask_town === undefined && chat.step !== "building" && address !== "" && !namesTown(address);
 }
 
 /**
@@ -246,11 +257,16 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
   const lang = baseLang(member.lang);
   const c = builderCopy(lang);
   const say = (t: string) => d.messenger.send(member.chat_ref, t);
-  /** Stores the chat state (and the draft's fields) and asks the question that is open in it. */
-  const ask = async (next: ChatBuild, patch: Partial<WizardDraft> = {}, lead = "") => {
+  /**
+   * Stores the chat state (and the draft's fields) and asks the question that is open in it. When the address is in without its
+   * town, the town is asked for first (townDue): the question that was due is asked after the owner's reply.
+   */
+  const ask = async (due: ChatBuild, patch: Partial<WizardDraft> = {}, lead = "") => {
+    const next: ChatBuild = townDue(due) ? { ...due, ask_town: "open" } : due;
     await saveChat(d, venue, next, patch);
     // Photos that arrived before they were asked for were kept (takePhoto): the owner is told how many there are.
-    const early = next.step === "photos" && chat.step !== "photos" ? (await d.store.listMediaByPathPrefix(venue.id, PLACE_PREFIX)).length : 0;
+    const arriving = next.ask_town !== "open" && next.step === "photos" && (chat.step !== "photos" || chat.ask_town === "open");
+    const early = arriving ? (await d.store.listMediaByPathPrefix(venue.id, PLACE_PREFIX)).length : 0;
     const head = [lead, early > 0 ? c.photosHave(early) : ""].filter(Boolean).join(" ");
     await say(`${head ? `${head}\n\n` : ""}${question(lang, next)}`);
   };
@@ -294,6 +310,27 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
     return;
   }
   if (chat.step === "building") return;
+
+  // "Which town is the address in?" was asked: these words are the town. Asked once: whatever comes back, the builder goes on.
+  if (chat.ask_town === "open") {
+    const closed: ChatBuild = { ...chat, ask_town: "done" };
+    if (isDone(text) || isSkip(text) || isOwnQuestion(text) || isBlankAnswer(text)) {
+      await ask(closed);
+      return;
+    }
+    if (/[?？]\s*$/.test(text)) {
+      await ask(closed, {}, c.askLater);
+      return;
+    }
+    const town = cleanTown(text);
+    if (town) {
+      await ask({ ...closed, answers: { ...chat.answers, address: withTown(chat.answers.address, town, CHAT_ANSWER_MAX) } }, {}, notedLine(lang, ["address"]));
+      return;
+    }
+    // Longer than a town's name: it is handled like any other message, under the question that was due.
+    venue = await saveChat(d, venue, closed);
+    chat = closed;
+  }
 
   /** The name is in: social media only needs nothing more (the venue is created right away); a website goes on to the next question. */
   const named = async (name: string, answers: ChatBuild["answers"], others: SortField[]) => {

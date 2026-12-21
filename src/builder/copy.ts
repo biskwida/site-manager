@@ -24,6 +24,8 @@ const BG = {
   nameBad: "Трябва ми името на заведението, от 2 до 80 знака. Как се казва?",
   type: "Какво е заведението? Например кафене, бар, ресторант или пекарна.",
   address: "Какъв е адресът? Улица, номер и град.",
+  /** The address came without its town: asked once, before the next question. */
+  whichTown: "В кой град или село е адресът?",
   hours: "Какво е работното време? Например „пон-пет 8-18, събота 9-14, неделя почивен ден“.",
   contact: "Телефон за връзка и Instagram, ако имате. Например „0888 123 456, @vasheto_kafene“.",
   special: "С какво е специално мястото? Две-три изречения с ваши думи: какво предлагате, каква е атмосферата, с какво се гордеете.",
@@ -105,6 +107,7 @@ const EN: typeof BG = {
   nameBad: "I need the venue's name, 2 to 80 characters. What is it called?",
   type: "What kind of place is it? For example a café, a bar, a restaurant or a bakery.",
   address: "What is the address? Street, number and town.",
+  whichTown: "Which town or city is the address in?",
   hours: "What are the opening hours? For example “Mon-Fri 8-18, Saturday 9-14, Sunday closed”.",
   contact: "A phone number and your Instagram, if you have one. For example “0888 123 456, @yourcafe”.",
   special: "What makes the place special? Two or three sentences in your own words: what you serve, the atmosphere, what you are proud of.",
@@ -200,7 +203,7 @@ export function hasExampleContact(text: string): boolean {
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const QUESTIONS: readonly string[] = [BG, EN].flatMap((c) => [c.name, c.nameSocial, c.type, c.address, c.hours, c.contact, c.special, c.menu, c.menuMore, c.photos, c.part]).map(squash);
+const QUESTIONS: readonly string[] = [BG, EN].flatMap((c) => [c.name, c.nameSocial, c.type, c.address, c.whichTown, c.hours, c.contact, c.special, c.menu, c.menuMore, c.photos, c.part]).map(squash);
 
 /** Whether a message is one of Claudia's own questions sent back (copied, quoted or forwarded): never an answer. */
 export function isOwnQuestion(text: string): boolean {
