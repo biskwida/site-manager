@@ -244,6 +244,7 @@ Other scripts:
 | `npm run demo:reset` | Wipes the demo venue's content and change log, re-seeds the menu, texts, hours and theme. Linked phones, invite codes and the admin link stay. |
 | `npm run smoke -- --dry` | One real agent turn ("Капучиното става 3,20" by default, `--text "…"` to change it) against an in-memory demo venue; prints the model, effort, reply and resulting proposal. |
 | `npm run smoke -- --chat <chat id>` | The same against Supabase, with the preview really sent to that linked Telegram chat. |
+| `npm run agent:eval` | Real-model check before a deploy: 29 owner messages (spoken Bulgarian prices, sold out, holidays, bulk, specials, allergens, undo, staff limits, off-topic and rule-bending attempts) each on a fresh in-memory demo venue; prints PASS/FAIL per case, exit 1 on any failure. `--only <word>`, `--verbose`. Nothing reaches Telegram, Supabase or a site. |
 | `npm run cleanup:test-venues` | Deletes venues whose slug starts with `test-` (left by the live store contract test) and their images. |
 | `npm run telegram:set-webhook -- --delete` | Removes the webhook so `bot:dev` can poll again. |
 | `npm run wp:zip` | Rebuilds `public/wp/site-manager.zip` from `integrations/wordpress/site-manager` deterministically; `npm test` fails while the committed zip is stale. |

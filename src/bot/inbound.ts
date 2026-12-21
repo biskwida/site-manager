@@ -87,6 +87,34 @@ async function languageOf(d: BotDeps, text: string, current: ChatLang): Promise<
     return byLetters;
   }
 }
+/**
+ * Cost guard for agent turns (each is a model call of up to 30 tool steps, and voice notes are transcribed first): per chat per
+ * hour and per venue per day. Generous for a real owner (a busy day is a few dozen messages); it stops a looping client, a
+ * leaked chat or a stuck forwarder from running up the bill. The notice is sent at most once an hour per chat.
+ */
+export const TURNS_PER_CHAT_PER_HOUR = 40;
+export const TURNS_PER_VENUE_PER_DAY = 250;
+const HOUR_MS = 3_600_000;
+/** Invite-code attempts per chat per hour (a real owner needs one or two). */
+export const CODE_TRIES_PER_HOUR = 10;
+
+/** true = the turn may run. A failing rate-limit store never costs the owner's message. */
+export async function turnAllowed(d: BotDeps, member: Member): Promise<boolean> {
+  const nowIso = d.now().toISOString();
+  try {
+    const ok =
+      (await d.store.bumpRateLimit(`turns:chat:${member.chat_ref}`, HOUR_MS, TURNS_PER_CHAT_PER_HOUR, nowIso)) &&
+      (await d.store.bumpRateLimit(`turns:venue:${member.venue_id}`, 24 * HOUR_MS, TURNS_PER_VENUE_PER_DAY, nowIso));
+    if (ok) return true;
+    console.warn(`[bot] turn limit reached for ${maskRef(member.chat_ref)} (venue ${member.venue_id})`);
+    if (await d.store.bumpRateLimit(`turns:notice:${member.chat_ref}`, HOUR_MS, 1, nowIso)) await d.messenger.send(member.chat_ref, copy(baseLang(member.lang)).tooManyTurns);
+    return false;
+  } catch (e) {
+    console.error(`[bot] turn limit check failed: ${e instanceof Error ? e.message : String(e)}`);
+    return true;
+  }
+}
+
 const COMMANDS = new Set(["lang", "help", "menu", "undo", "connect", "members", "live"]);
 /** Command words for Meta channels, where there is no command menu. No word for undo: a plain "отмени" may be meant for a proposal, not the last applied change; "/undo" or asking the agent ("върни последната промяна") still works. */
 const WORDS: [RegExp, string][] = [
@@ -168,6 +196,11 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   if (code !== null) {
     // A code is tried first, even from a linked chat: the owner may be setting up another venue (the demo phone, a second
     // café). redeemInvite moves the chat to the code's venue. Only without a usable code does a linked chat get welcome-back.
+    // Codes are random and expire, but nothing stopped a chat from guessing: 10 tries an hour, then a pause. A failing limit store never blocks linking.
+    if (code && !(await d.store.bumpRateLimit(`invite:try:${m.chatRef}`, HOUR_MS, CODE_TRIES_PER_HOUR, now.toISOString()).catch(() => true))) {
+      await say(copy(baseLang(uiLang)).tooManyCodes);
+      return;
+    }
     const linked = code ? await d.store.redeemInvite(code, m.chatRef, uiLang, now.toISOString()) : null;
     if (!linked) {
       // A bad code from a chat that is building its site: the code is refused and the open question is asked again.
@@ -207,6 +240,7 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
     }
     // The owner's language, saved before the run so that what Claudia sends on its own later follows it.
     const speaker = await followWords(d, member, text, m);
+    if (!(await turnAllowed(d, speaker))) return;
     // Start first: a failed acknowledgement must not lose the message.
     d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member: speaker, text, source: "text", replyTo: m.messageRef });
     await d.messenger.typing(m.chatRef, m.messageRef);
@@ -369,6 +403,7 @@ async function runCommand(d: BotDeps, member: Member, channel: Channel, cmd: str
       return;
     }
     case "undo":
+      if (!(await turnAllowed(d, member))) return;
       d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: "Undo the last change.", source: "text" });
       await d.messenger.typing(member.chat_ref);
       return;
@@ -453,6 +488,7 @@ async function handlePhoto(d: BotDeps, stored: Member, m: InboundMessage) {
       return;
     }
   }
+  if (!(await turnAllowed(d, member))) return;
   d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: caption || PHOTO_NO_CAPTION, source: "photo", image, mediaId: media.id, replyTo: m.messageRef });
   await d.messenger.typing(member.chat_ref, m.messageRef);
 }
@@ -463,6 +499,7 @@ async function handleVoice(d: BotDeps, member: Member, m: InboundMessage) {
     await d.messenger.send(member.chat_ref, c.voiceUnavailable);
     return;
   }
+  if (!(await turnAllowed(d, member))) return; // before the transcription, which costs too
   let text: string;
   let spoken: ChatLang | null;
   try {

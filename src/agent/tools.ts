@@ -377,6 +377,8 @@ export function makeTools(deps: AgentDeps) {
           throw new Error(`Change set ${cs.id} is a comment reply proposal; cancel_change_set does not cancel those, and no tool ignores a comment. Tell the owner in one short sentence: ${say}`);
         }
         if (cs.status !== "proposed" && cs.status !== "scheduled") throw new Error(`Change set is "${cs.status}"; only proposed or scheduled sets can be cancelled.`);
+        // Staff may withdraw only what their own chat proposed: an owner's proposal or scheduled change (a holiday, a price from Monday) is the owner's to cancel.
+        if (d.member.role !== "owner" && cs.chat_ref !== d.chatRef) throw new Error("Only the owner can cancel a change someone else proposed or scheduled; tell the staff member to ask the owner.");
         await cancelPending(cs, tr(lang, "❌ Отказано.", "❌ Cancelled."));
         return { change_set_id: cs.id, status: "cancelled" };
       }),

@@ -93,10 +93,23 @@ export async function handleDecision(d: DecisionDeps, chatRef: string, decision:
   // A saved ad plan changed nothing and used no change: it says so, with no "applied" and no usage line.
   if (isBoostPlanSet(cs.changes)) return { edit: { full: `${preview}\n\n${c.planSaved}`, short: c.planSaved }, toast: c.planSaved };
   if (isBoostPlanUndoSet(cs.changes)) return { edit: { full: `${preview}\n\n${c.planRemoved}`, short: c.planRemoved }, toast: c.planRemoved };
+  if (!isComment && member.role !== "owner") await tellOwners(d, cs);
   const lines = await syncLines(d.store, cs.id, lang);
   // Comment sets do not use up changes, so the change usage line would mislead there.
   const usage = isComment ? null : await usageLine(d.store, cs.venue_id, now, lang);
   if (usage) lines.push(usage);
   const tail = lines.length ? `\n${lines.join("\n")}` : "";
   return { edit: { full: `${preview}\n\n${c.applied}${tail}`, short: `${c.applied}${tail}` }, toast: c.applied };
+}
+
+/** Staff apply their own specials (src/agent/tools.ts STAFF_OPS): the owners hear about it, with the way back. Best-effort, never throws. */
+async function tellOwners(d: DecisionDeps, cs: { venue_id: string; summary_bg: string; summary_en: string }): Promise<void> {
+  try {
+    for (const o of (await d.store.listMembers(cs.venue_id)).filter((m) => m.role === "owner")) {
+      const l = baseLang(o.lang);
+      await d.messenger.send(o.chat_ref, copy(l).staffApplied(l === "bg" ? cs.summary_bg : cs.summary_en), { proactive: true });
+    }
+  } catch (e) {
+    console.error("[bot] telling the owners about a staff change failed:", e instanceof Error ? e.message : e);
+  }
 }

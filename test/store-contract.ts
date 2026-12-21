@@ -236,6 +236,14 @@ export function storeContract(
       const conv = { turns: [{ at: NOW, owner: "hi", agent: "hello" }], correction_for: null, updated_at: NOW };
       await s.setConversation(v.id, "tg:10", conv);
       expect(await s.getConversation(v.id, "tg:10")).toEqual(conv);
+      // Compare-and-swap: only against the updated_at read; a new row only when there is none.
+      const later = "2026-10-09T09:00:01.000Z";
+      expect(await s.swapConversation(v.id, "tg:10", "2026-01-01T00:00:00.000Z", { ...conv, updated_at: later })).toBe(false);
+      expect(await s.swapConversation(v.id, "tg:10", null, { ...conv, updated_at: later })).toBe(false);
+      expect(await s.swapConversation(v.id, "tg:10", NOW, { turns: [], correction_for: "cs1", updated_at: later })).toBe(true);
+      expect(await s.getConversation(v.id, "tg:10")).toEqual({ turns: [], correction_for: "cs1", updated_at: later });
+      expect(await s.swapConversation(v.id, "tg:11", null, conv)).toBe(true);
+      expect(await s.getConversation(v.id, "tg:11")).toEqual(conv);
     });
 
     it("clears venue content but keeps members", async () => {

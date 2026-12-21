@@ -593,6 +593,19 @@ export class SupabaseStore implements Store {
     await must(this.db.from("conversations").upsert(row, { onConflict: "venue_id,chat_ref" }).select("chat_ref"), "setConversation");
   }
 
+  async swapConversation(venueId: string, chatRef: string, expected: string | null, next: Conversation) {
+    const row = { venue_id: venueId, chat_ref: chatRef, chat_id: legacyTelegramId(chatRef), turns: next.turns, correction_for: next.correction_for, updated_at: next.updated_at }; // legacy chat_id: remove in phase 2
+    if (expected === null) {
+      const { error } = await this.db.from("conversations").insert(row).select("chat_ref");
+      if (!error) return true;
+      if (error.code === "23505") return false; // another request created it first
+      throw new Error(`swapConversation: ${error.message}`);
+    }
+    const { data, error } = await this.db.from("conversations").update(row).eq("venue_id", venueId).eq("chat_ref", chatRef).eq("updated_at", expected).select("chat_ref");
+    if (error) throw new Error(`swapConversation: ${error.message}`);
+    return (data ?? []).length === 1;
+  }
+
   async bumpRateLimit(key: string, windowMs: number, max: number, now: string) {
     const { data, error } = await this.db.rpc("bump_rate_limit", { p_key: key, p_window_ms: windowMs, p_max: max, p_now: now });
     if (error) throw new Error(`bumpRateLimit: ${error.message}`);

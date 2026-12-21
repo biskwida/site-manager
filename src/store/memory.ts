@@ -468,6 +468,13 @@ export class InMemoryStore implements Store {
   async setConversation(venueId: string, chatRef: string, c: Conversation) {
     this.conversations.set(`${venueId}:${chatRef}`, clone(c));
   }
+  async swapConversation(venueId: string, chatRef: string, expected: string | null, next: Conversation) {
+    const key = `${venueId}:${chatRef}`;
+    const cur = this.conversations.get(key);
+    if ((cur?.updated_at ?? null) !== expected) return false;
+    this.conversations.set(key, clone(next));
+    return true;
+  }
 
   async bumpRateLimit(key: string, windowMs: number, max: number, now: string) {
     const t = Date.parse(now);

@@ -236,6 +236,11 @@ export interface Store {
   // conversations
   getConversation(venueId: string, chatRef: string): Promise<Conversation | null>;
   setConversation(venueId: string, chatRef: string, c: Conversation): Promise<void>;
+  /**
+   * Compare-and-swap: writes `next` only if the stored conversation's updated_at is still `expected` (null = no row yet). false = another
+   * request wrote in between; read again and retry (src/agent/memory.ts updateConversation). An album's photos arrive as parallel webhooks.
+   */
+  swapConversation(venueId: string, chatRef: string, expected: string | null, next: Conversation): Promise<boolean>;
 
   // rate limits
   /** Fixed window counter (the window restarts at the first call after it elapses). Returns true when the call is allowed (count after increment <= max). */

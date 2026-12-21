@@ -39,6 +39,7 @@ const BG = {
       ? "Този бот управлява сайта на конкретно заведение. Изпратете /start <код> с кода, който получихте от нас."
       : "Този бот управлява сайта на конкретно заведение. Изпратете кода, който получихте от нас.",
   badCode: "Кодът е невалиден, изтекъл или вече използван. Поискайте нов от нас.",
+  tooManyCodes: "Твърде много опити с код. Опитайте отново след час.",
   welcome: (name: string, adminUrl: string, publicUrl: string, ch: Channel, account = false) =>
     `Свързахте се като собственик на ${name}.\n\nКак работи:\n1. Пишете или пращате гласово: „Капучиното става 3,20“, „Баницата свърши“, „Затворени сме на 24 декември“.\n2. Получавате преглед и го потвърждавате с ✅.\n3. Сайтът се обновява веднага; ${ch === "tg" ? "/undo връща последната промяна" : "„върни последната промяна“ (или /undo) я отменя"}.\n\nСайт: ${publicUrl}\n${account ? `Табло: ${adminUrl} (влизате с имейла си)` : `Табло (пазете линка, той е вашият ключ): ${adminUrl}`}`,
   /** Owner welcome for a venue with no website (social media only): no site line, the posts go to their Instagram. */
@@ -58,6 +59,7 @@ const BG = {
   changePrompt: "Напишете какво да променя в предложението.",
   notYours: "Това предложение не е от този чат.",
   applied: "✅ Приложено",
+  staffApplied: (summary: string) => `ℹ️ Персоналът приложи на сайта: ${summary}. Ако не е наред, напишете „върни последната промяна“.`,
   /** ✅ on a boost_plan set: phase 1 only saves the ad plan. */
   planSaved: "✅ Планът е запазен — ще може да се пусне, щом рекламите са свързани.",
   /** ✅ on the undo of a boost_plan set. */
@@ -148,6 +150,7 @@ const BG = {
   photoTooBig: "Снимката е над 5 MB. Изпратете по-малка или я пратете като снимка, а не като файл.",
   photoWaiting: "📷 Получих снимката. Какво да направя с нея? Напишете или изпратете гласово съобщение.",
   error: "Възникна грешка. Опитайте отново.",
+  tooManyTurns: "Получих много съобщения за кратко време. Изчакайте малко и опитайте отново.",
   connectUsage: "Свържете сайта си на WordPress: инсталирайте плъгина Claudia, отворете Настройки → Claudia, натиснете „Генерирай код“ и изпратете тук реда, който плъгинът показва:\n/connect https://вашият-сайт.bg КОД",
   connectOwnerOnly: "Само собственикът може да свързва сайта.",
   membersOwnerOnly: "Само собственикът може да вижда кой има достъп.",
@@ -167,6 +170,7 @@ const EN: typeof BG = {
   noAccess: (ch) =>
     ch === "tg" ? "This bot manages one venue's website. Send /start <code> with the code you received from us." : "This bot manages one venue's website. Send the code you received from us.",
   badCode: "That code is invalid, expired or already used. Ask us for a new one.",
+  tooManyCodes: "Too many code attempts. Please try again in an hour.",
   welcome: (name, adminUrl, publicUrl, ch, account = false) =>
     `You are linked as the owner of ${name}.\n\nHow it works:\n1. Type or send a voice note: “Cappuccino is 3.20 now”, “Banitsa is sold out”, “We're closed on 24 December”.\n2. You get a preview and confirm it with ✅.\n3. The site updates right away; ${ch === "tg" ? "/undo reverts the last change" : "“undo the last change” (or /undo) reverts it"}.\n\nSite: ${publicUrl}\n${account ? `Dashboard: ${adminUrl} (log in with your email)` : `Dashboard (keep this link, it is your key): ${adminUrl}`}`,
   welcomeSocial: (name, adminUrl, ch, account = false) =>
@@ -182,6 +186,7 @@ const EN: typeof BG = {
   changePrompt: "Tell me what to change in the proposal.",
   notYours: "That proposal is not from this chat.",
   applied: "✅ Applied",
+  staffApplied: (summary: string) => `ℹ️ Staff applied on the site: ${summary}. If it's not right, write “undo the last change”.`,
   planSaved: "✅ Plan saved — it can run once ads are connected.",
   planRemoved: "✅ Plan removed.",
   scheduled: (when) => `⏰ Scheduled for ${when}`,
@@ -240,6 +245,7 @@ const EN: typeof BG = {
   photoTooBig: "The photo is over 5 MB. Send a smaller one, or send it as a photo rather than a file.",
   photoWaiting: "📷 Got the photo. What should I do with it? Type it or send a voice note.",
   error: "Something went wrong. Please try again.",
+  tooManyTurns: "That's a lot of messages in a short time. Please wait a little and try again.",
   connectUsage: "Connect your WordPress site: install the Claudia plugin, open Settings → Claudia, press “Generate code” and send me the line the plugin shows:\n/connect https://your-site.com CODE",
   connectOwnerOnly: "Only the owner can connect the site.",
   membersOwnerOnly: "Only the owner can see who has access.",
