@@ -4,6 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import type { BotDeps, RunRequest } from "@/src/bot/bot";
 import { handleInbound, type InboundMessage } from "@/src/bot/inbound";
+import { parseMetaWebhook } from "@/src/channels/meta/parse";
 import { buildSite, tidyMenu, type BuildDeps } from "@/src/builder/build";
 import type { ComposeOutput } from "@/src/builder/compose";
 import { BUILD_STALE_MS, BUILD_TEMPLATE, chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX, STARTS_PER_CHAT_PER_DAY } from "@/src/builder/flow";
@@ -415,6 +416,30 @@ describe("the town of an address", () => {
     await t.say("12 Shipka Street, Sofia", { langHint: "en" });
     expect(t.last()).toMatch(/^Noted: the address\.\n\nQuestion 4 of 7:/);
     expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("12 Shipka Street, Sofia");
+  });
+});
+
+describe("a build on Messenger", () => {
+  it("takes an answer with a link in it: Messenger sends the link with a preview card", async () => {
+    // The first Messenger build (2026-12-21) froze at the question about the phone and Instagram: the owner pasted her Instagram
+    // link, the message arrived with a "fallback" attachment, and the whole message was dropped without a reply.
+    const t = await setup();
+    const FB = "fb:9001";
+    const fetchUrl = async () => ({ bytes: new Uint8Array([1]), contentType: "image/jpeg" });
+    const event = (mid: string, message: Record<string, unknown>) => ({ object: "page", entry: [{ id: "PAGE1", time: 1, messaging: [{ sender: { id: "9001" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid, ...message } }] }] });
+    const receive = async (mid: string, message: Record<string, unknown>) => {
+      for (const m of parseMetaWebhook(event(mid, message), { waDownload: fetchUrl, fetchUrl })) await handleInbound(t.d, m);
+    };
+    const last = () => t.messenger.sent.filter((s) => s.chatRef === FB).at(-1)?.text ?? "";
+    for (const [i, text] of ["/new", "Кафене Ъгъла", "кафене", "ул. Раковски 5, София", "пон-пет 8-18"].entries()) await receive(`m${i}`, { text });
+    expect(last()).toMatch(/^Въпрос 5 от 7: Телефон за връзка и Instagram/);
+    const link = "0887 654 321, https://www.instagram.com/ugula.cafe";
+    await receive("m9", { text: link, attachments: [{ type: "fallback", payload: { url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.instagram.com%2Fugula.cafe", title: "Кафене Ъгъла" } }] });
+    expect(last()).toMatch(/^Въпрос 6 от 7: С какво е специално мястото\?/); // answered, and the next question is asked
+    expect(chatBuildOf(await t.venueOf(FB))).toMatchObject({ step: "special", answers: { contact: link } });
+    // A file Claudia cannot open gets an answer too, and the question stays open.
+    await receive("m10", { attachments: [{ type: "file", payload: { url: "https://cdn/menu.pdf" } }] });
+    expect(last()).toMatch(/^Този файл не мога да отворя тук\.[^\n]*\n\nВъпрос 6 от 7/);
   });
 });
 
