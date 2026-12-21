@@ -369,7 +369,7 @@ function Compare({ t }: { t: Copy }) {
         onPointerUp={() => (drag.current = false)}
         onPointerCancel={() => (drag.current = false)}
       >
-        <Image className="a" src="/landing/photos/photo-after.jpg" alt={t.photo.afterAlt} width={782} height={980} sizes="460px" />
+        <Image className="a" src="/landing/photos/photo-after.jpg" alt={t.photo.afterAlt} width={1600} height={2005} sizes="(min-width: 1024px) 800px, 130vw" />
         <Image className="b" src="/landing/photos/photo-before.jpg" alt={t.photo.beforeAlt} width={800} height={1000} sizes="460px" />
         <span className="lay-b" aria-hidden>
           <span className="tag l">{t.photo.yours}</span>
@@ -489,7 +489,7 @@ function Jobs({ t }: { t: Copy }) {
               <figcaption className="lp-phcap">{t.photo.yours}</figcaption>
             </figure>
             <figure className="relative m-0">
-              <Image src="/landing/photos/photo-after.jpg" alt={j.photo.afterAlt} width={782} height={980} sizes="240px" className="block aspect-square h-auto w-full rounded-[14px] object-cover" />
+              <Image src="/landing/photos/photo-after.jpg" alt={j.photo.afterAlt} width={1600} height={2005} sizes="240px" className="block aspect-square h-auto w-full rounded-[14px] object-cover" />
               <figcaption className="lp-phcap">{t.photo.hers}</figcaption>
             </figure>
           </div>
