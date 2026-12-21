@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { LangToggle, useLang } from "@/src/i18n";
 import type { AdminOverview } from "@/src/server/admin";
 import { formatDateTime } from "@/src/time";
@@ -35,12 +37,14 @@ export function AdminPanel({ slug, adminKey, initial, showAccountBanner = false,
   return (
     <div className="flex flex-1 flex-col">
       <header className="bg-accent-soft">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pb-6 pt-4 sm:px-6">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold uppercase tracking-wide text-ink-soft">{t("admin.title")}</p>
-            <h1 className="break-words text-3xl font-semibold leading-tight">{o.venue.name}</h1>
+        <div className="mx-auto w-full max-w-3xl px-4 pb-6 pt-4 sm:px-6">
+          <div className="flex items-center justify-between gap-3">
+            {/* The account dashboard's logo leads back to the owner's list of businesses; the key page has no account to go back to. */}
+            {adminKey ? <ClaudiaLogo height={32} /> : <Link href="/dashboard" className="inline-flex min-h-11 items-center"><ClaudiaLogo height={32} /></Link>}
+            <LangToggle />
           </div>
-          <LangToggle />
+          <p className="mt-5 text-sm font-semibold uppercase tracking-wide text-ink-soft">{t("admin.title")}</p>
+          <h1 className="break-words text-3xl font-semibold leading-tight">{o.venue.name}</h1>
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16 sm:px-6">

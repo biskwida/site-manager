@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { LangToggle, useLang } from "@/src/i18n";
 import type { MessageKey } from "@/src/i18n/dicts";
 
@@ -15,9 +16,10 @@ export function VenueList({ venues }: { venues: VenueRow[] }) {
   return (
     <main className="mx-auto w-full max-w-xl px-4 py-8 sm:px-6">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold leading-tight">{t("dashboard.title")}</h1>
+        <ClaudiaLogo height={34} />
         <LangToggle />
       </div>
+      <h1 className="mt-8 text-3xl font-semibold leading-tight">{t("dashboard.title")}</h1>
       {venues.length === 0 ? (
         <section className="mt-8 rounded-3xl bg-card p-5 ring-1 ring-ink/10">
           <p className="text-lg font-semibold">{t("dashboard.empty")}</p>
