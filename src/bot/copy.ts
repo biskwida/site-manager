@@ -59,6 +59,7 @@ const BG = {
   changePrompt: "Напишете какво да променя в предложението.",
   notYours: "Това предложение не е от този чат.",
   applied: "✅ Приложено",
+  staffApplied: (summary: string) => `ℹ️ Персоналът приложи на сайта: ${summary}. Ако не е наред, напишете „върни последната промяна“.`,
   /** ✅ on a boost_plan set: phase 1 only saves the ad plan. */
   planSaved: "✅ Планът е запазен — ще може да се пусне, щом рекламите са свързани.",
   /** ✅ on the undo of a boost_plan set. */
@@ -184,6 +185,7 @@ const EN: typeof BG = {
   changePrompt: "Tell me what to change in the proposal.",
   notYours: "That proposal is not from this chat.",
   applied: "✅ Applied",
+  staffApplied: (summary: string) => `ℹ️ Staff applied on the site: ${summary}. If it's not right, write “undo the last change”.`,
   planSaved: "✅ Plan saved — it can run once ads are connected.",
   planRemoved: "✅ Plan removed.",
   scheduled: (when) => `⏰ Scheduled for ${when}`,
