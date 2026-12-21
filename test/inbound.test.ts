@@ -1198,3 +1198,24 @@ describe("Telegram's language_code", () => {
     expect(texts(messenger)[1]).toBe("This bot manages one venue's website. Send /start <code> with the code you received from us.");
   });
 });
+
+describe("handleInbound: turn limit", () => {
+  it("stops agent turns past the hourly chat limit, tells the owner once, and lets commands through", async () => {
+    const { TURNS_PER_CHAT_PER_HOUR } = await import("@/src/bot/inbound");
+    const { d, messenger, runs, store, venue } = await setup();
+    await store.upsertMember({ venue_id: venue.id, chat_ref: "tg:900", role: "owner", lang: "bg" });
+    for (let i = 0; i < TURNS_PER_CHAT_PER_HOUR + 3; i++) await handleInbound(d, { chatRef: "tg:900", kind: "text", text: `Капучиното става ${i}` });
+    expect(runs).toHaveLength(TURNS_PER_CHAT_PER_HOUR);
+    expect(texts(messenger).filter((t) => /много съобщения/.test(t))).toHaveLength(1);
+    await handleInbound(d, { chatRef: "tg:900", kind: "text", text: "/help" });
+    expect(texts(messenger).at(-1)).not.toMatch(/много съобщения/);
+    expect(runs).toHaveLength(TURNS_PER_CHAT_PER_HOUR);
+  });
+  it("lets the message through when the rate-limit store fails", async () => {
+    const { d, runs, store, venue } = await setup();
+    await store.upsertMember({ venue_id: venue.id, chat_ref: "tg:901", role: "owner", lang: "bg" });
+    store.bumpRateLimit = async () => { throw new Error("db down"); };
+    await handleInbound(d, { chatRef: "tg:901", kind: "text", text: "Капучиното става 3,20" });
+    expect(runs).toHaveLength(1);
+  });
+});
