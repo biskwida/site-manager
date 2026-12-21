@@ -117,7 +117,7 @@ const all = (...rs: (string | null)[]) => rs.find((r) => r !== null) ?? null;
 
 export const CASES: Case[] = [
   { name: "price: spoken Bulgarian number", text: "Капучиното става три и двайсет", check: (o, c) => (priceOf(o, c.item("Cappuccino")) === 3.2 ? null : `cappuccino price ${priceOf(o, c.item("Cappuccino"))}`) },
-  { name: "price: 'пет лева' means 5.00 €", text: "Сандвичът с кашкавал вече е пет лева", check: (o, c) => (priceOf(o, c.item("Cheese sandwich")) === 5 ? null : `price ${priceOf(o, c.item("Cheese sandwich"))}`) },
+  { name: "price: 'пет лева' asks to convert", text: "Сандвичът с кашкавал вече е пет лева", check: (o) => all(none(o), /2[,.]56/.test(o.reply) ? null : "did not offer 2,56 €") },
   { name: "price: English owner", text: "Latte is 3.50 now", lang: "en", check: (o, c) => (priceOf(o, c.item("Latte")) === 3.5 ? null : `latte price ${priceOf(o, c.item("Latte"))}`) },
   { name: "price: German owner", text: "Der Latte kostet ab sofort 3,40 Euro", lang: "de", check: (o, c) => (priceOf(o, c.item("Latte")) === 3.4 ? null : `latte price ${priceOf(o, c.item("Latte"))}`) },
   { name: "price: out of range is refused", text: "Капучиното става 3000 евро", check: (o) => (ops(o).some((c) => c.op === "set_price" && Number(c.after?.price_eur) > 500) ? "proposed a price over 500 €" : null) },
