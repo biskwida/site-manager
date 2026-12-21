@@ -191,7 +191,7 @@ describe("the questions", () => {
     await t.say("пропусни");
     expect(t.last()).toMatch(/^Въпрос 7 от 7: Менюто\./);
     await t.say("Капучино 3,20");
-    expect(t.last()).toBe("Записах ястията. Допишете още, пратете снимки на менюто или напишете „готово“."); // the menu stays open
+    expect(t.last()).toBe("Записах ястията. Допишете още, пратете снимки на менюто или на ястията, или напишете „готово“."); // the menu stays open
     await t.say("Еспресо 2,50");
     expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "menu", answers: { menu: "Капучино 3,20\nЕспресо 2,50" } });
     await t.say("Лате 3.80\nЧай 2");
@@ -247,7 +247,7 @@ describe("the questions", () => {
     await t.say("/new", { langHint: "en" });
     for (const a of ["Urban", "skip", "skip", "skip", "skip", "skip"]) await t.say(a, { langHint: "en" });
     await t.say("Margherita 30cm 12.50\nDiavola 32 cm - 14 лв", { langHint: "en" });
-    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu, or write “done”.");
+    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu or of the dishes, or write “done”.");
     expect((await t.store.findMember(CHAT))?.lang).toBe("en");
   });
   it("keeps a photo that arrives before the photos are asked for, so nobody sends it twice", async () => {
@@ -311,7 +311,7 @@ describe("the questions", () => {
     await m.say("/new");
     for (const a of ["Ъгъла", "кафене", "-", "-", "-", "-"]) await m.say(a);
     await m.photo();
-    expect(m.last()).toBe("Получих снимката на менюто. Пратете още или напишете „готово“.");
+    expect(m.last()).toBe("Получих снимката за менюто. Пратете още или напишете „готово“.");
     await m.photo("готово"); // a caption that says done ends the question
     const mid = (await m.venueOf()).id;
     expect(await m.store.listMediaByPathPrefix(mid, MENU_PREFIX)).toHaveLength(2);
@@ -589,7 +589,8 @@ describe("the build", () => {
     await t.say("пропусни");
     await t.settle();
 
-    expect(fake.calls.map((c) => c.tool)).toEqual(["compose_site", "extract_menu"]);
+    // The third call asks what each photo shows (a dish, the place, a written menu); it has no reply here, so nothing is placed.
+    expect(fake.calls.map((c) => c.tool)).toEqual(["compose_site", "extract_menu", "place_photos"]);
     const images = (fake.calls[1].params.messages as { content: { type: string; source?: { media_type: string; data: string } }[] }[])[0].content.filter((b) => b.type === "image");
     expect(images).toHaveLength(2);
     expect(images[0].source).toEqual({ type: "base64", media_type: "image/jpeg", data: Buffer.from([1, 2, 3]).toString("base64") });
@@ -604,9 +605,75 @@ describe("the build", () => {
     expect(t.last()).toContain("• Пропуснах ястията без цена.");
     expect(t.last()).toContain("• Няма снимки.");
     expect(t.last()).not.toContain("Менюто е празно");
-    // Two paid calls from the server's daily allowance.
-    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 3, T0.toISOString())).toBe(true);
-    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 3, T0.toISOString())).toBe(false);
+    expect(site.items.every((i) => i.image_media_id === null)).toBe(true);
+    expect(t.last()).not.toContain("Сложих");
+    // Three paid calls from the server's daily allowance.
+    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 4, T0.toISOString())).toBe(true);
+    expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 4, T0.toISOString())).toBe(false);
+  });
+  it("puts a photo of a dish sent while the menu was asked for on that dish, and shows the other pictures with the photos of the place", async () => {
+    const nothingRead: ExtractResult = { categories: [], notes_bg: "", notes_en: "" };
+    const shows = { photos: [{ photo: 1, shows: "dish", dish: 2 }, { photo: 2, shows: "menu", dish: 0 }, { photo: 3, shows: "dish", dish: 0 }, { photo: 4, shows: "place", dish: 0 }] };
+    const fake = fakeClient({ extract_menu: toolUse("extract_menu", nothingRead), place_photos: toolUse("place_photos", shows) }); // compose_site throws: the rules write the site
+    const t = await setup({ client: fake.client });
+    await t.say("/new");
+    for (const a of ["Ъгъла", "ресторант", "-", "-", "-", "-"]) await t.say(a);
+    await t.say("Вода 3\nСьомга 20");
+    await t.photo("нашата сьомга"); // the dish itself, with the owner's words
+    expect(t.last()).toBe("Получих снимката за менюто. Пратете още или напишете „готово“.");
+    await t.photo(); // a page of the written menu
+    await t.photo(); // a dessert that is not on the menu
+    await t.photo(); // the terrace, sent early
+    const draft = await t.venueOf();
+    const [salmon, , dessert, terrace] = await t.store.listMediaByPathPrefix(draft.id, MENU_PREFIX);
+    expect(chatBuildOf(draft)?.photo_notes).toEqual({ [salmon.id]: "нашата сьомга" });
+    await t.say("готово");
+    await t.say("пропусни"); // no photos of the place
+    await t.settle();
+
+    // The model saw the four photos in order, the owner's words with the first, and the dishes by number.
+    const asked = fake.calls.find((c) => c.tool === "place_photos")!;
+    const content = (asked.params.messages as { content: { type: string; text?: string }[] }[])[0].content;
+    expect(content.filter((b) => b.type === "image")).toHaveLength(4);
+    expect(content[0].text).toBe('Photo 1. The owner wrote with it: "нашата сьомга":');
+    expect(content[2].text).toBe("Photo 2:");
+    expect(content.at(-1)?.text).toContain("1. Вода");
+    expect(content.at(-1)?.text).toContain("2. Сьомга");
+
+    const venue = await t.venueOf();
+    const site = await t.store.getSite(venue.id);
+    expect(site.items.map((i) => [i.name_bg, i.image_media_id])).toEqual([["Вода", null], ["Сьомга", salmon.id]]);
+    // The dessert and the terrace are shown (first = cover); the written menu is not.
+    expect(venue.cover_media_id).toBe(dessert.id);
+    expect(site.media.filter((m) => m.is_gallery).map((m) => m.id)).toEqual([terrace.id]);
+    const ready = t.last();
+    expect(ready).toContain("Сложих снимката ви на „Сьомга“.");
+    expect(ready).not.toContain("Няма снимки");
+    expect(ready).not.toContain("Не успях да прочета");
+  });
+  it("adds a dish written with its price under a photo to the menu, and keeps the photos of the place first", async () => {
+    const shows = { photos: [{ photo: 1, shows: "dish", dish: 1 }, { photo: 2, shows: "dish", dish: 1 }] }; // the same dish twice: the first keeps it
+    const fake = fakeClient({ extract_menu: { stop_reason: "refusal", content: [] }, place_photos: toolUse("place_photos", shows) });
+    const t = await setup({ client: fake.client });
+    await t.say("/new");
+    for (const a of ["Ъгъла", "ресторант", "-", "-", "-", "-"]) await t.say(a);
+    await t.photo("Сьомга 20");
+    expect(t.last()).toBe("Записах ястията. Допишете още, пратете снимки на менюто или на ястията, или напишете „готово“.");
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "menu", answers: { menu: "Сьомга 20" } });
+    await t.photo();
+    await t.say("готово");
+    await t.photo(); // a photo of the place
+    await t.say("готово");
+    await t.settle();
+    const venue = await t.venueOf();
+    const site = await t.store.getSite(venue.id);
+    const [first, second] = await t.store.listMediaByPathPrefix(venue.id, MENU_PREFIX);
+    const [room] = await t.store.listMediaByPathPrefix(venue.id, PLACE_PREFIX);
+    expect(site.items.map((i) => [i.name_bg, i.price_eur, i.image_media_id])).toEqual([["Сьомга", 20, first.id]]);
+    expect(venue.cover_media_id).toBe(room.id);
+    expect(site.media.filter((m) => m.is_gallery).map((m) => m.id)).toEqual([second.id]);
+    // The menu reader refused, but no photo was a written menu: there is nothing to send again.
+    expect(t.last()).not.toContain("Не успях да прочета");
   });
   it("still publishes when the menu photos cannot be read, and asks for them again", async () => {
     const fake = fakeClient({ extract_menu: { stop_reason: "refusal", content: [] } }); // compose_site throws: the rules write the site

@@ -367,14 +367,14 @@ describe("answers out of order", () => {
     await t.say("/new");
     for (const a of ["Urban", "cafe", "12 Shipka St", "9-18", "0885553490"]) await t.say(a);
     await t.say("bagels and specialty coffee, Cappuccino 3.20");
-    expect(t.last()).toBe("Noted: the dishes.\n\nQuestion 7 of 7: The menu. I have the dishes you typed. Send photos of the menu or type more dishes with prices. When that is all, write “done”.");
+    expect(t.last()).toBe("Noted: the dishes.\n\nQuestion 7 of 7: The menu. I have the dishes you typed. Send photos of the menu or of the dishes themselves, or type more dishes with prices. When that is all, write “done”.");
     await t.say("we close at 7 on Sundays"); // a correction while the menu is open
     expect(t.last()).toMatch(/^Noted: the opening hours\.\n\nQuestion 7 of 7: The menu\./);
     expect(await t.chat()).toMatchObject({ step: "menu", answers: { hours: "9-18, Sundays until 7", menu: "Cappuccino 3.20" } });
     const before = t.sorts.length;
     await t.say("Espresso 2.50\nBagel 4");
     expect(t.sorts).toHaveLength(before); // dishes with prices: nothing to sort
-    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu, or write “done”."); // the menu stays open
+    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu or of the dishes, or write “done”."); // the menu stays open
     expect(await t.chat()).toMatchObject({ step: "menu", answers: { menu: "Cappuccino 3.20\nEspresso 2.50\nBagel 4" } });
     await t.say("done");
     expect(t.last()).toMatch(/^Last thing: photos of the place\./);
@@ -486,7 +486,7 @@ describe("answers out of order", () => {
     for (const a of ["Urban", "cafe", "12 Shipka St", "9-18", "0885553490", "specialty coffee"]) await t.say(a);
     expect(t.last()).toMatch(/^Question 7 of 7: The menu\./);
     await t.say("cappuccino and espresso are three euro each");
-    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu, or write “done”.");
+    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu or of the dishes, or write “done”.");
     expect(await t.chat()).toMatchObject({ step: "menu", answers: { menu: "Cappuccino 3\nEspresso 3" } });
     await t.say("hello there"); // about nothing: the menu is still what is asked, however often
     await t.say("hello there");

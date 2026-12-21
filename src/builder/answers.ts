@@ -326,6 +326,16 @@ export function looksLikeMenu(text: string): boolean {
   return priced.length >= 2 || CLEAR_PRICE.test(priced[0]);
 }
 
+/**
+ * Whether the words sent with a photo for the menu are dishes with their prices ("Сьомга 20", "Salmon - 20 €"): every line ends
+ * with a price. Looser than looksLikeMenu, because the photo and the open question already say what the words are about. A year or
+ * another long number is no price ("Нашата тераса 2024").
+ */
+export function isDishCaption(text: string): boolean {
+  const lines = text.split(/[\n;]+/).map((l) => l.trim()).filter(Boolean);
+  return lines.length > 0 && lines.length <= 6 && lines.every((l) => ENDS_WITH_PRICE.test(l) && !/\d{4,}\s*[.,;]?\s*$/.test(l));
+}
+
 const PRICED = /([^\d\n;]*)(\d{1,3}(?:[.,]\d{1,2})?)\s*(лв\.?|лева|bgn|€|eur|евро|euro)?(?![\d.,]*\d)/giu;
 /** A size inside a dish's name ("30cm", "0.5 l", "200 г", "2 бр"): a number with a unit is never the price. */
 const SIZE = /\d+(?:[.,]\d+)?\s*(?:cm|см|mm|мм|ml|мл|cl|kg|кг|гр|oz|pcs|pc|бр|l|л|g|г)\.?(?![\p{L}\d])/giu;
