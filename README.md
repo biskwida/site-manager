@@ -72,8 +72,8 @@ A website built in the chat starts as a **preview** (`CHAT_BUILDER_PREVIEW=false
 - Anyone with the link can open it, and every page carries a "Preview" bar with the days left.
 - Search engines are asked to stay away (`noindex`), and the site gets no Vercel project of its own: it is served from the hosted `/<slug>` only.
 - The owner can make **20 changes** over the whole preview (counted like the monthly limit: undo and automatic sets never count, marking a dish sold out is never refused).
-- After **30 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Nothing is deleted: the site is back the moment it goes live.
-- The owner hears in the chat 3 days before the end and once more when it ended.
+- After **14 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Nothing is deleted: the site is back the moment it goes live.
+- The owner hears in the chat 3 days before the end, again the day before, and once more when it ended.
 
 The site goes live, with the bar gone and its own project started, in one of two ways:
 
@@ -82,7 +82,7 @@ The site goes live, with the bar gone and its own project started, in one of two
 
 ```bash
 npm run venue:set -- --slug my-cafe --preview off   # live: the owner is told in the chat, the site's own project starts
-npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 30 days
+npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 14 days
 ```
 
 Only the website is limited. **Social media is free for now** (`CHAT_SOCIAL_FREE`, default `true`): no free trial is started for a venue made in the chat, so with billing on its posts and comment replies are neither limited nor paused. With `CHAT_SOCIAL_FREE=false` the social part follows billing like a venue made on `/start`: the free trial starts when the venue is created.
@@ -187,7 +187,7 @@ npm run env:set -- ANTHROPIC_API_KEY   # asks for the value with echo off, write
 | `CHAT_BUILDER_ENABLED` | `true` lets a chat with no venue build a site by answering questions (`t.me/<bot>?start=NEW` or `/new`); default off. See "Building a site in the chat" | No |
 | `CHAT_BUILDER_ASK_PART` | Default `true`: the builder first asks "a website, social media or both" | No |
 | `CHAT_BUILDER_SORT_MODEL` | Default `claude-haiku-5-5`: the small model that files each message of a chat build under the question it really answers | No |
-| `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 30 days) until the owner pays or the operator puts it live | No |
+| `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 14 days) until the owner pays or the operator puts it live | No |
 | `CHAT_SOCIAL_FREE` | Default `true`: no free trial is started for the social media part of a venue made in the chat; only matters with `BILLING_ENABLED` | No |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@` (from @BotFather). Builds the `https://t.me/<bot>?start=<code>` link and QR on the wizard's done page | For the done page's Start link; without it only the code is shown |
 | `INSTAGRAM_APP_ID` | developers.facebook.com → your Business app → Instagram → API setup with Instagram login → **Instagram app ID** (not the Facebook app id). See [Instagram import](#instagram-import) | No: without it (or the secret) the wizard hides "Import photos from Instagram" |

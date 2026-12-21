@@ -42,7 +42,7 @@ export interface BuildDeps {
   afterCreated?: (venue: Venue) => Promise<void>;
   /**
    * The new website starts as a PREVIEW (src/billing/preview.ts): a bar on the page, hidden from search engines, a few changes, taken
-   * down after 30 days unless the owner pays. Default true; false publishes a normal site (CHAT_BUILDER_PREVIEW=false).
+   * down after 14 days unless the owner pays. Default true; false publishes a normal site (CHAT_BUILDER_PREVIEW=false).
    */
   preview?: boolean;
   /**

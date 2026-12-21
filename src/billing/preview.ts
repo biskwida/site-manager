@@ -8,11 +8,13 @@ import type { Venue } from "../domain/types";
 
 const DAY = 86_400_000;
 /** How long a preview stays up. */
-export const PREVIEW_DAYS = 30;
+export const PREVIEW_DAYS = 14;
 /** Applied changes the owner gets over the whole preview (the same counting as the monthly limit, src/domain/limits.ts). */
 export const PREVIEW_CHANGE_LIMIT = 20;
 /** The "it ends soon" reminder goes out this many days before the end. */
 export const PREVIEW_SOON_DAYS = 3;
+/** The last reminder goes out this many days before the end: the day before. */
+export const PREVIEW_LAST_DAYS = 1;
 
 type PreviewFields = Pick<Venue, "preview_since">;
 

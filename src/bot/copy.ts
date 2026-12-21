@@ -82,6 +82,8 @@ const BG = {
   previewEndedRefusal: (how: string) => `Прегледът на сайта ви приключи, затова не приемам нови промени. Всичко е запазено. ${how}`,
   /** Reminder "soon": `days` whole days left, `when` = "19 януари". */
   previewEndsSoon: (days: number, when: string, how: string) => `Прегледът на сайта ви свършва след ${days === 1 ? "1 ден" : `${days} дни`}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
+  /** The last reminder, the day before the end (`today` when the end falls on the same calendar day). */
+  previewEndsTomorrow: (today: boolean, when: string, how: string) => `Прегледът на сайта ви свършва ${today ? "днес" : "утре"}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
   /** Reminder "ended". */
   previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Нищо не е изтрито. ${how}`,
   /** /live answers. */
@@ -199,6 +201,7 @@ const EN: typeof BG = {
   previewLimitReached: (limit, how) => `You've used all ${limit} changes of the preview, so new changes wait until the site is live. Undo still works. ${how}`,
   previewEndedRefusal: (how) => `Your site preview has ended, so I'm not taking new changes. Everything is saved. ${how}`,
   previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
+  previewEndsTomorrow: (today, when, how) => `Your site preview ends ${today ? "today" : "tomorrow"}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
   previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Nothing is deleted. ${how}`,
   liveAlready: (url) => `Your site is already live: ${url}`,
   liveNoSite: "There is no preview site in this chat.",

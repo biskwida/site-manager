@@ -7,3 +7,6 @@ export function pageHref(slug: string, page: "home" | "menu"): string {
   if (STANDALONE) return page === "home" ? "/" : "/menu";
   return page === "home" ? `/${slug}` : `/${slug}/menu`;
 }
+
+/** Where the "Site by Claudia" credit in every design's footer leads: Claudia's own page, whichever host serves the venue's site. */
+export const CLAUDIA_URL = "https://getclaudia.app";

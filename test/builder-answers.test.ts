@@ -26,6 +26,27 @@ describe("the builder's fixed words", () => {
     expect(parsePart("website and social media")).toBe("both");
     expect(parsePart("не знам")).toBeNull();
   });
+
+  it("leaves out the part an owner says they do NOT want: \"no site, social media only\" is social media, not both", () => {
+    for (const t of ["no site, social media only", "No website just social media", "social media only no site", "само социални мрежи, без сайт", "без сайт, само инстаграм", "I don't need a website, only Instagram", "not both, only social", "сайт не ми трябва, само Instagram"]) {
+      expect(parsePart(t), t).toBe("social");
+      expect(parsePartChange(t), t).toBe("social");
+    }
+    for (const t of ["website only, no social media", "не искам социални мрежи, само сайт", "a website, without Instagram"]) expect(parsePart(t), t).toBe("site");
+    // Only the "no": what is left is what they want.
+    expect(parsePart("No site")).toBe("social");
+    expect(parsePart("без сайт")).toBe("social");
+    expect(parsePart("no social media")).toBe("site");
+    expect(parsePartChange("no website")).toBe("social");
+    // A comma after "no" ends it: this is an answer, not a refusal.
+    expect(parsePart("No, a website")).toBe("site");
+    expect(parsePart("Не, сайт")).toBe("site");
+    expect(parsePart("not only a website but also Instagram")).toBe("both");
+    // Nothing left to want, or a word that only looks like one.
+    expect(parsePart("no social media, no website")).toBeNull();
+    expect(parsePart("not both")).toBeNull();
+    expect(parsePart("Small cafe")).toBeNull();
+  });
   it("accepts a name of 2 to 80 characters and removes the quotes around it", () => {
     expect(cleanName("  „Кафене  Ъгъла“ ")).toBe("Кафене Ъгъла");
     expect(cleanName("COFFIQUE")).toBe("COFFIQUE");

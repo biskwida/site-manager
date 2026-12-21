@@ -7,6 +7,7 @@ import { handleInbound, type InboundMessage } from "@/src/bot/inbound";
 import { parseMetaWebhook } from "@/src/channels/meta/parse";
 import { buildSite, tidyMenu, type BuildDeps } from "@/src/builder/build";
 import type { ComposeOutput } from "@/src/builder/compose";
+import { builderCopy } from "@/src/builder/copy";
 import { BUILD_STALE_MS, BUILD_TEMPLATE, chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX, STARTS_PER_CHAT_PER_DAY } from "@/src/builder/flow";
 import { WEEKDAYS, type Venue } from "@/src/domain/types";
 import { createDraft } from "@/src/server/wizard";
@@ -530,6 +531,12 @@ describe("the build", () => {
     expect(ready).toMatch(/^Готово! Сайтът на Кафене Ъгъла е тук:\nhttps:\/\/site\.example\/kafene-agala\n\n/);
     expect(ready).not.toContain("Какво още липсва"); // everything was given
     expect(ready).toContain("Оттук нататък просто ми пишете какво да променя");
+    // What the owner can do next, with words to copy: a price, a new dish, an offer, a promotion, a photo.
+    for (const example of ["• „Капучиното става 3,20“ (нова цена)", "• „Добави сандвич с кашкавал за 4,50“ (ново ястие)", "(оферта за деня)", "20% отстъпка на тортите до неделя“ (промоция)", "• или пратете снимка"]) expect(ready, example).toContain(example);
+    expect(builderCopy("en").next("fb")).toBe(
+      "From now on just tell me what to change. For example:\n• “Cappuccino is 3.20 now” (a new price)\n• “Add a cheese sandwich for 4.50” (a new dish)\n• “Today's special: chicken soup for 4.20” (an offer for the day)\n• “Put up a notice: 20% off all cakes until Sunday” (a promotion)\n• “The banitsa is sold out” or “We're closed on 24 December”\n• or send a photo and say where it goes\nI show you the change and you put it live with ✅.",
+    );
+    expect(builderCopy("en").next("tg")).toMatch(/put it live with ✅; \/undo reverts the last one\.$/);
     expect(ready).toContain(`Табло (пазете линка, той е вашият ключ): ${BASE}/admin/kafene-agala?key=${await t.store.getAdminToken(venue.id)}`);
     expect(t.messenger.raw.at(-1)).toContain("⟦Кафене Ъгъла⟧");
 

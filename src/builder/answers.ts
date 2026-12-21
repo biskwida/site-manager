@@ -28,39 +28,64 @@ export function isDone(text: string): boolean {
   return DONE.has(bare(text));
 }
 
+const SITE_ALT = "уеб ?сайт\\p{L}*|сайт\\p{L}*|web ?sites?|sites?|web ?pages?";
+const SOCIAL_ALT = "социалн\\p{L}*(?: (?:мрежи|медии)\\p{L}*)?|мрежи\\p{L}*|инстаграм\\p{L}*|фейсбук\\p{L}*|social(?: media| networks?)?|socials|instagram|facebook";
+const BOTH_ALT = "и двете|двете|both";
+const whole = (alternatives: string, flags = "iu") => new RegExp(`(?<![\\p{L}])(?:${alternatives})(?![\\p{L}])`, flags);
+/** "no", "without", "не искам" … right before the part (a comma or a full stop in between ends it: "No, a website" is a website). */
+const NOT_BEFORE = "без|не(?: искам| искаме| ми трябва| ни трябва| трябва| ща)?|нямам нужда от|no(?: need for)?|not|without|(?:do not|don'?t|dont|does not|doesn'?t) (?:need|want)";
+const FILLER = "(?: (?:a|an|the|any|my|our|new|един|една|никакъв|никакви|нов))*";
+/** "сайт не ми трябва": the same said after the part. */
+const NOT_AFTER = "не (?:ми |ни )?(?:трябва|искам|искаме)";
+const negated = (alt: string, flags = "iu") => new RegExp(`(?<![\\p{L}])(?:(?:${NOT_BEFORE})${FILLER} (?:${alt})(?![\\p{L}])|(?:${alt}) ${NOT_AFTER}(?![\\p{L}]))`, flags);
+const NO_SITE = negated(SITE_ALT);
+const NO_SOCIAL = negated(SOCIAL_ALT);
+const NO_BOTH = negated(BOTH_ALT);
+const NO_ANY = negated(`${SITE_ALT}|${SOCIAL_ALT}|${BOTH_ALT}`, "giu");
+const SITE_WORD = whole(SITE_ALT);
+const SOCIAL_WORD = whole(SOCIAL_ALT);
+const BOTH_WORD = whole(BOTH_ALT);
+const ALL_WORD = whole(`${BOTH_ALT}|всичко|all|everything`);
+
+/**
+ * What the words ask for. The part an owner says they do NOT want is left out first: "no site, social media only" is social media,
+ * not both, and "no website" alone leaves social media. `loose` also takes a part written inside a longer word ("уебсайтче").
+ */
+function partIn(t: string, loose: boolean): ChatBuildPart | null {
+  const noSite = NO_SITE.test(t);
+  const noSocial = NO_SOCIAL.test(t);
+  const rest = t.replace(NO_ANY, " ");
+  if ((loose ? ALL_WORD : BOTH_WORD).test(rest)) return "both";
+  const site = SITE_WORD.test(rest) || (loose && /сайт|website|\bweb\b/.test(rest));
+  const social = SOCIAL_WORD.test(rest) || (loose && /социалн|мрежи|инстаграм|фейсбук|social|instagram|facebook/.test(rest));
+  if (site && social) return "both";
+  if (site) return "site";
+  if (social) return "social";
+  if (noSite !== noSocial && !NO_BOTH.test(t)) return noSite ? "social" : "site";
+  return null;
+}
+
 /** The answer to "website, social media or both": 1 / 2 / 3 or the words; null when it is none of them. */
 export function parsePart(text: string): ChatBuildPart | null {
   const t = bare(text);
   if (/^1\b/.test(t)) return "site";
   if (/^2\b/.test(t)) return "social";
   if (/^3\b/.test(t)) return "both";
-  if (/двете|и двете|всичко|both|all|everything/.test(t)) return "both";
-  const site = /сайт|уебсайт|website|web ?site|\bsite\b|\bweb\b/.test(t);
-  const social = /социалн|мрежи|инстаграм|фейсбук|social|instagram|facebook/.test(t);
-  if (site && social) return "both";
-  if (site) return "site";
-  if (social) return "social";
-  return null;
+  return partIn(t, true);
 }
 
 const PART_INTENT = /(?<![\p{L}])(?:искам|искаме|всъщност|предпочитам|само|също|смени|промени|нека|actually|i want|we want|i'd like|i would like|instead|rather|only|just|also|as well|change|switch|let's)(?![\p{L}])/iu;
-const SITE_WORD = /(?<![\p{L}])(?:сайт\p{L}*|уебсайт\p{L}*|web ?site|site)(?![\p{L}])/iu;
-const SOCIAL_WORD = /(?<![\p{L}])(?:социалн\p{L}*|мрежи\p{L}*|инстаграм\p{L}*|фейсбук\p{L}*|social(?: media)?|instagram|facebook)(?![\p{L}])/iu;
-const BOTH_WORD = /(?<![\p{L}])(?:и двете|двете|both)(?![\p{L}])/iu;
 
 /**
  * A change of mind about "website, social media or both" written where the name is asked: a bare 1 / 2 / 3, or a sentence that says
- * so ("actually I want both", "искам само сайт"). Stricter than parsePart, because here the words could be a name: it takes a word
- * of intent and a whole word for the part ("Just a Small Café" and "Social Club" are names). null when it is not one.
+ * so ("actually I want both", "искам само сайт", "no website"). Stricter than parsePart, because here the words could be a name: it
+ * takes a word of intent (or a "no") and a whole word for the part ("Just a Small Café" and "Social Club" are names). null when it is not one.
  */
 export function parsePartChange(text: string): ChatBuildPart | null {
   const t = bare(text);
   if (/^[123]$/.test(t)) return parsePart(t);
-  if (!PART_INTENT.test(t)) return null;
-  const site = SITE_WORD.test(t);
-  const social = SOCIAL_WORD.test(t);
-  if (BOTH_WORD.test(t) || (site && social)) return "both";
-  return site ? "site" : social ? "social" : null;
+  if (!PART_INTENT.test(t) && !NO_SITE.test(t) && !NO_SOCIAL.test(t)) return null;
+  return partIn(t, false);
 }
 
 /** Whether a message has nothing an answer could be made of: no letters or digits (an emoji, "?", "…"), or a single character. */
