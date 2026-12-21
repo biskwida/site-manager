@@ -1,0 +1,123 @@
+{{ $l := "" }}{{ with .Data }}{{ with .lang }}{{ $l = . }}{{ end }}{{ end }}{{ if eq $l "en" }}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;600&amp;display=swap" rel="stylesheet">
+<title>Claudia</title>
+</head>
+<body style="margin:0;padding:0;background:#F7F2E9;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;color:#352C3A">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">One last step: confirm this email is yours, and you'll go straight to your account.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F7F2E9">
+<tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+<tr><td style="padding:0 8px 20px"><img src="{{ .SiteURL }}/email/claudia-logo.png" width="132" height="53" alt="Claudia" style="display:block;border:0;width:132px;height:53px"></td></tr>
+<tr><td style="background:#ffffff;border:1px solid #E6DDE8;border-radius:16px;padding:32px 28px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<div lang="en">
+<h1 style="margin:0 0 16px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:32px;font-weight:600;color:#352C3A">Welcome to Claudia</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:#352C3A">One last step: confirm this email is yours, and you'll go straight to your account.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td style="border-radius:999px;background:#684479">
+<a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:#684479;color:#ffffff;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Confirm and sign in</a>
+</td></tr></table>
+<p style="margin:0 0 8px;font-size:14px;line-height:20px;color:#6A5E70">The link works once and is valid for one hour. Open it in the same browser you signed up from.</p>
+<p style="margin:16px 0 4px;font-size:13px;line-height:18px;color:#6A5E70">Button not working? Copy this link into your browser:</p>
+<p style="margin:0;font-size:13px;line-height:18px;word-break:break-all"><a href="{{ .ConfirmationURL }}" style="color:#684479">{{ .ConfirmationURL }}</a></p>
+</div>
+</td></tr>
+<tr><td style="padding:20px 8px 0;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<p style="margin:0 0 6px;font-size:12px;line-height:18px;color:#6A5E70">Claudia · Run it all from one chat.<br>Didn't ask for this? Just ignore this email, nothing will change.</p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#6A5E70">HALFMOON SOLUTIONS EOOD, UIC 209052922 · <a href="{{ .SiteURL }}" style="color:#6A5E70">getclaudia.app</a></p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+{{ else if eq $l "bg" }}<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;600&amp;display=swap" rel="stylesheet">
+<title>Claudia</title>
+</head>
+<body style="margin:0;padding:0;background:#F7F2E9;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;color:#352C3A">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">Остава само да потвърдите, че този имейл е ваш. След това влизате направо в профила си.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F7F2E9">
+<tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+<tr><td style="padding:0 8px 20px"><img src="{{ .SiteURL }}/email/claudia-logo.png" width="132" height="53" alt="Claudia" style="display:block;border:0;width:132px;height:53px"></td></tr>
+<tr><td style="background:#ffffff;border:1px solid #E6DDE8;border-radius:16px;padding:32px 28px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<div lang="bg">
+<h1 style="margin:0 0 16px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:32px;font-weight:600;color:#352C3A">Добре дошли в Claudia</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:#352C3A">Остава само да потвърдите, че този имейл е ваш. След това влизате направо в профила си.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td style="border-radius:999px;background:#684479">
+<a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:#684479;color:#ffffff;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Потвърдете и влезте</a>
+</td></tr></table>
+<p style="margin:0 0 8px;font-size:14px;line-height:20px;color:#6A5E70">Линкът работи веднъж и е валиден един час. Отворете го в същия браузър, от който се регистрирахте.</p>
+<p style="margin:16px 0 4px;font-size:13px;line-height:18px;color:#6A5E70">Бутонът не работи? Копирайте този линк в браузъра:</p>
+<p style="margin:0;font-size:13px;line-height:18px;word-break:break-all"><a href="{{ .ConfirmationURL }}" style="color:#684479">{{ .ConfirmationURL }}</a></p>
+</div>
+</td></tr>
+<tr><td style="padding:20px 8px 0;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<p style="margin:0 0 6px;font-size:12px;line-height:18px;color:#6A5E70">Claudia · Всичко от един чат.<br>Не сте го заявили вие? Просто игнорирайте този имейл, нищо няма да се промени.</p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#6A5E70">„Халфмун Солюшънс“ ЕООД, ЕИК 209052922 · <a href="{{ .SiteURL }}" style="color:#6A5E70">getclaudia.app</a></p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+{{ else }}<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;600&amp;display=swap" rel="stylesheet">
+<title>Claudia</title>
+</head>
+<body style="margin:0;padding:0;background:#F7F2E9;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;color:#352C3A">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">Остава само да потвърдите, че този имейл е ваш. След това влизате направо в профила си. · One last step: confirm this email is yours, and you'll go straight to your account.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F7F2E9">
+<tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+<tr><td style="padding:0 8px 20px"><img src="{{ .SiteURL }}/email/claudia-logo.png" width="132" height="53" alt="Claudia" style="display:block;border:0;width:132px;height:53px"></td></tr>
+<tr><td style="background:#ffffff;border:1px solid #E6DDE8;border-radius:16px;padding:32px 28px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<div lang="bg">
+<h1 style="margin:0 0 16px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:32px;font-weight:600;color:#352C3A">Добре дошли в Claudia</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:#352C3A">Остава само да потвърдите, че този имейл е ваш. След това влизате направо в профила си.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td style="border-radius:999px;background:#684479">
+<a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:#684479;color:#ffffff;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Потвърдете и влезте</a>
+</td></tr></table>
+<p style="margin:0 0 8px;font-size:14px;line-height:20px;color:#6A5E70">Линкът работи веднъж и е валиден един час. Отворете го в същия браузър, от който се регистрирахте.</p>
+<p style="margin:16px 0 4px;font-size:13px;line-height:18px;color:#6A5E70">Бутонът не работи? Копирайте този линк в браузъра:</p>
+<p style="margin:0;font-size:13px;line-height:18px;word-break:break-all"><a href="{{ .ConfirmationURL }}" style="color:#684479">{{ .ConfirmationURL }}</a></p>
+</div>
+<hr style="border:none;border-top:1px solid #E6DDE8;margin:32px 0">
+<div lang="en">
+<h1 style="margin:0 0 16px;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:32px;font-weight:600;color:#352C3A">Welcome to Claudia</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:#352C3A">One last step: confirm this email is yours, and you'll go straight to your account.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td style="border-radius:999px;background:#684479">
+<a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:#684479;color:#ffffff;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:20px;font-weight:600;text-decoration:none">Confirm and sign in</a>
+</td></tr></table>
+<p style="margin:0 0 8px;font-size:14px;line-height:20px;color:#6A5E70">The link works once and is valid for one hour. Open it in the same browser you signed up from.</p>
+<p style="margin:16px 0 4px;font-size:13px;line-height:18px;color:#6A5E70">Button not working? Copy this link into your browser:</p>
+<p style="margin:0;font-size:13px;line-height:18px;word-break:break-all"><a href="{{ .ConfirmationURL }}" style="color:#684479">{{ .ConfirmationURL }}</a></p>
+</div>
+</td></tr>
+<tr><td style="padding:20px 8px 0;font-family:Geologica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<p style="margin:0 0 6px;font-size:12px;line-height:18px;color:#6A5E70">Claudia · Всичко от един чат.<br>Не сте го заявили вие? Просто игнорирайте този имейл, нищо няма да се промени.<br>Claudia · Run it all from one chat.<br>Didn't ask for this? Just ignore this email, nothing will change.</p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#6A5E70">„Халфмун Солюшънс“ ЕООД, ЕИК 209052922 · <a href="{{ .SiteURL }}" style="color:#6A5E70">getclaudia.app</a></p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+{{ end }}
