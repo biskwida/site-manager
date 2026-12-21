@@ -3,6 +3,7 @@
 // social media") create a LIVE venue directly, the way scripts/venue-create.mts does, with one owner invite and the signed-in account as
 // the owner; the checklist (/onboarding/[slug]) reads its status from onboardingStatus. Path A is the wizard (src/server/wizard.ts).
 // Billing (Task 6) hooks in at afterVenueCreated (./after-venue-created.ts) and fills `plan` in onboardingStatus.
+import { blockedTerm } from "../domain/blocked-names";
 import { INVITE_TTL_MS } from "../bot/bot";
 import type { Config } from "../config";
 import { parseTypedSiteUrl } from "../domain/site-url";
@@ -45,7 +46,8 @@ export function slugBase(name: string): string {
 /** The first free address for this name: the base, then base-2, base-3 … Reserved words (RESERVED_SLUGS) and draft placeholders are skipped like taken addresses. */
 export async function pickSlug(store: Store, name: string, skip: ReadonlySet<string> = new Set()): Promise<string> {
   const raw = slugBase(name).replace(/^draft-/, ""); // "draft-…" is the wizard's placeholder, never a final address
-  const base = raw.length >= 2 ? raw : "biz";
+  // A name with a blocked word (src/domain/blocked-names.ts) would get "<base>-<random>" below, which carries the word too: "biz" instead.
+  const base = raw.length >= 2 && !blockedTerm(raw) ? raw : "biz";
   for (let n = 1; n <= 40; n++) {
     const candidate = n === 1 ? base : `${base}-${n}`;
     if (slugError(candidate) || skip.has(candidate)) continue;

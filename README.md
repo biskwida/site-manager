@@ -77,12 +77,21 @@ A website built in the chat starts as a **preview** (`CHAT_BUILDER_PREVIEW=false
 The site goes live, with the bar gone and its own project started, in one of two ways:
 
 - **The owner pays.** With `BILLING_ENABLED=true` the bar, the reminders and `/live` link the plan page; an active Stripe subscription ends the preview (the webhook), and the owner gets "Your site is live now" in the chat. Choosing a plan needs a signed-in owner account, which a chat-only owner does not have yet: invite them with `npm run account:invite` first.
-- **The operator says so.** While billing is off the owner writes `/live`; the addresses in `OPS_EMAILS` get a short mail (needs `RESEND_API_KEY`; the server log always has the line `[preview] <slug> asks to go live`). Then:
+- **The operator says so.** While billing is off the owner writes `/live`; the operator's Telegram chats in `OPS_TELEGRAM_CHATS` get a short note, and so do the addresses in `OPS_EMAILS` when `RESEND_API_KEY` is set (the server log always has the line `[preview] <slug> asks to go live`). Then:
 
 ```bash
 npm run venue:set -- --slug my-cafe --preview off   # live: the owner is told in the chat, the site's own project starts
 npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 30 days
 ```
+
+### Keeping strangers' sites safe
+
+Anyone can build a site on `<name>.getclaudia.app` without an account, in the chat or in the web wizard, so every new site passes a check before it is published:
+
+1. **Blocked names** (`src/domain/blocked-names.ts`): brands, banks, the state, scam words, our own name, adult words and insults, in the name or the address. Refused at once; the wizard says the address cannot be used.
+2. **The model's check** (`src/server/moderation.ts`, `MODERATION_MODEL`, default the small model): it reads the name and the texts and refuses scams and phishing, sites that pose as a brand, bank or public body, adult content, hate, illegal goods and gambling. If the model cannot be asked, the site goes through on the rules alone. A refused chat build asks the owner for another name; a refused wizard publish answers 422 `refused`. Nothing is published either way.
+3. **"Report this site"**: a link in the preview bar opens `/<slug>/report`, where a visitor picks what is wrong (rate-limited: 5 an hour per visitor, 100 a day in all, at most 5 notes a day about one site).
+4. **The operator hears of everything** (`src/ops/notify.ts`): every new site, every refused build (once a day per chat) and every report goes to the Telegram chats in `OPS_TELEGRAM_CHATS` (comma separated chat ids; write to the bot once first so it may write back) and to `OPS_EMAILS` when `RESEND_API_KEY` is set. Each note has the link and the command that deletes the site: `npm run site:delete -- --slug <slug>`.
 
 Only the website is limited. **Social media is free for now** (`CHAT_SOCIAL_FREE`, default `true`): no free trial is started for a venue made in the chat, so with billing on its posts and comment replies are neither limited nor paused. With `CHAT_SOCIAL_FREE=false` the social part follows billing like a venue made on `/start`: the free trial starts when the venue is created.
 
