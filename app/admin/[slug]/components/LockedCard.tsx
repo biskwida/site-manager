@@ -6,7 +6,7 @@ import type { MessageKey } from "@/src/i18n/dicts";
 import { Chip, Section } from "./bits";
 
 /**
- * A dashboard card for a feature the venue's plan does not include (for example the social card on an Admin plan). It is shown, not
+ * A dashboard card for a feature the venue's plan does not include (for example the social card on an Website (admin) plan). It is shown, not
  * hidden: the title, a line that it is not in the plan and the way to upgrade. Everything already published stays online.
  */
 export function LockedCard({ id, title, plan, slug }: { id: string; title: MessageKey; plan: Plan | null; slug: string }) {

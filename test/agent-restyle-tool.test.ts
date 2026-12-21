@@ -194,7 +194,7 @@ describe("restyle_photo and the plan", () => {
     await s.store.updateVenue(s.venue.id, { plan: "admin", billing_status: "active" });
     const r = await call(s.tools, "restyle_photo", { media_id: "p1" });
     expect(r.error).toContain("(not_in_plan)");
-    expect(r.error).toContain(copy("bg").notInPlanRefusal("social", "Admin", `https://site.example/billing/${s.venue.slug}`));
+    expect(r.error).toContain(copy("bg").notInPlanRefusal("social", "Сайт", `https://site.example/billing/${s.venue.slug}`));
     expect(s.restyle).not.toHaveBeenCalled();
     expect(s.messenger.photos).toHaveLength(0);
   });

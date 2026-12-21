@@ -71,7 +71,7 @@ async function buyWebsiteLater(d: BillingDeps, venue: Venue, user: { email: stri
   if (venue.site_mode === "claudia") throw new BillingError("invalid", 400, "Вече имате сайт от Claudia.", "You already have a website from Claudia.");
   if (venue.website_fee_paid) throw new BillingError("conflict", 409, "Сайтът е вече платен. Направете го от таблото.", "The website is already paid for. Build it from your dashboard.");
   if (!hasLiveSubscription(venue)) throw new BillingError("conflict", 409, "Първо изберете план.", "Choose a plan first.");
-  if (!canBuyWebsiteLater(venue)) throw new BillingError("invalid", 400, "Сайтът се добавя към Admin или Both.", "A website needs Admin or Both.");
+  if (!canBuyWebsiteLater(venue)) throw new BillingError("invalid", 400, "Сайтът се добавя към плановете Сайт и Both.", "A website needs the Website or Both plan.");
   if (!d.stripe || !d.config.stripePrices.websiteSetup) throw UNAVAILABLE();
   const withCustomer = await ensureCustomer({ ...d, stripe: d.stripe }, venue, user);
   const url = await websiteSetupSession(d.stripe, withCustomer, user, { ...o, prices: d.config.stripePrices, now: d.now() });
@@ -101,7 +101,7 @@ export async function handleCheckout(req: Request, slug: string, d: BillingDeps)
     // The add-on is for a venue that has no Claudia site yet; a wizard-built one already owes its fee, and the fee is never charged twice.
     const ticked = body?.website === true && venue.site_mode !== "claudia";
     const withSetupFee = !venue.website_fee_paid && (needsSetupFee(venue) || ticked);
-    if (withSetupFee && !planHasWebsite(plan)) throw new BillingError("invalid", 400, "Сайтът се добавя към Admin или Both.", "A website needs Admin or Both.");
+    if (withSetupFee && !planHasWebsite(plan)) throw new BillingError("invalid", 400, "Сайтът се добавя към плановете Сайт и Both.", "A website needs the Website or Both plan.");
     // A subscription that is not canceled (live, paused or unpaid) is changed, resumed or given a card in the Customer Portal, never by a second Checkout.
     if (hasStoredSubscription(venue))
       throw new BillingError("conflict", 409, "Вече имате абонамент. Променете го от „Управление на плащането“.", "You already have a subscription. Change it from Manage billing.");

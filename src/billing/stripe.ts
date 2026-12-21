@@ -126,7 +126,7 @@ const expiresAt = (now: Date) => Math.floor(now.getTime() / 1000) + SESSION_TTL_
  */
 export async function checkoutSession(stripe: Pick<StripeLike, "checkout">, venue: Venue, user: { email: string }, plan: Plan, opts: CheckoutOptions): Promise<string> {
   if (opts.withSetupFee && !planHasWebsite(plan))
-    throw new BillingError("invalid", 400, "Сайтът се добавя към Admin или Both.", "A website needs Admin or Both.");
+    throw new BillingError("invalid", 400, "Сайтът се добавя към плановете Сайт и Both.", "A website needs the Website or Both plan.");
   const planPrice = priceIdFor(opts.prices, plan);
   if (!planPrice) throw new BillingError("unavailable", 503, "Плащането не е настроено още.", `The price for the ${plan} plan is not set up yet.`);
   const lines = [{ price: planPrice, quantity: 1 }];
