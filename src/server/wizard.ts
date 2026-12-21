@@ -1,6 +1,8 @@
 // src/server/wizard.ts
 // Pure functions over Store (tested on the memory store) plus the HTTP handlers the thin app/api/new routes call.
 // Never log the draft token or the cookie.
+import type { SiteContent, Moderator } from "./moderation";
+import { deleteCommand, type NotifyOps } from "../ops/notify";
 import { adminUrl, INVITE_TTL_MS, publicUrl } from "../bot/bot";
 import { imageMediaType } from "../bot/media";
 import type { Messenger } from "../bot/messenger";
@@ -650,11 +652,54 @@ export async function handleMedia(req: Request, d: WizardDeps, venue: Venue): Pr
 }
 
 /** `opts.userId`: the signed-in account, linked as the owner. `opts.startDeploy`: called for a website add-on (its owner is already in the chat, so the first-owner-join deploy will not run). */
-export async function handlePublish(d: WizardDeps, venue: Venue, opts: { userId?: string | null; startDeploy?: (venueId: string) => void } = {}): Promise<Response> {
+/** What a visitor of the published site will read: the moderation reads these (src/server/moderation.ts). */
+export function draftContent(draft: WizardDraft): SiteContent {
+  const texts = [draft.tagline_bg, draft.tagline_en, draft.about_bg, draft.about_en, draft.texts?.welcome?.bg, draft.texts?.welcome?.en, draft.texts?.footer_note?.bg, draft.texts?.footer_note?.en];
+  for (const c of draft.categories ?? []) {
+    texts.push(c.name_bg, c.name_en);
+    for (const i of c.items) texts.push(`${i.name_bg} ${i.name_en} ${i.desc_bg} ${i.desc_en}`);
+  }
+  return { name: draft.name, slug: draft.slug, texts: texts.filter((t): t is string => typeof t === "string" && t.trim() !== "") };
+}
+
+const REFUSED_SITE = () =>
+  new WizardError(
+    "refused",
+    422,
+    "Не можем да публикуваме този сайт: името или текстовете нарушават правилата ни (без измами, чужди марки, банки или институции, съдържание за възрастни и обиди). Ако е грешка, пишете ни.",
+    "We can't publish this site: its name or texts break our rules (no scams, brands, banks or public bodies that aren't yours, adult content or insults). If this is a mistake, write to us.",
+  );
+
+/**
+ * `moderate`: the check before publishing (src/server/moderation.ts); a refused draft stays a draft. `notifyOps`: the operator hears of
+ * every new site and every refusal (src/ops/notify.ts). Both absent in tests that do not need them.
+ */
+export async function handlePublish(
+  d: WizardDeps,
+  venue: Venue,
+  opts: { userId?: string | null; startDeploy?: (venueId: string) => void; moderate?: Moderator; notifyOps?: NotifyOps } = {},
+): Promise<Response> {
   try {
     const addon = venue.status !== "draft";
+    // An incomplete draft is refused by publishDraft below without a model call.
+    if (opts.moderate && venue.wizard_draft && validateForPublish(venue.wizard_draft).ok) {
+      const content = draftContent(venue.wizard_draft);
+      const verdict = await opts.moderate(content);
+      if (!verdict.ok) {
+        console.log(`[wizard] publish refused for ${venue.id} (${verdict.by}): ${verdict.reason}`);
+        const first = await d.store.bumpRateLimit(`ops:refused:${venue.id}`, DAY_MS, 1, d.now().toISOString()).catch(() => true);
+        if (first && opts.notifyOps)
+          await opts.notifyOps({ subject: `Refused a wizard site: ${content.name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Address asked for: ${content.slug}`, "Nothing was published."] }).catch(() => {});
+        throw REFUSED_SITE();
+      }
+    }
     const r = await publishDraft(d.store, venue, d.now(), { userId: opts.userId ?? null });
     if (addon) opts.startDeploy?.(venue.id);
+    const site_url = publicUrl(d.config.publicBaseUrl, r.venue.slug);
+    if (opts.notifyOps)
+      await opts
+        .notifyOps({ subject: `New ${addon ? "website for" : "site"}: ${r.venue.name}`, lines: [site_url, `Built in the web wizard${opts.userId ? " (signed in)" : ""}.`, "", "To delete it:", deleteCommand(r.venue.slug)] })
+        .catch(() => {});
     const bot = d.config.telegramBotUsername;
     return Response.json(
       {
@@ -662,7 +707,7 @@ export async function handlePublish(d: WizardDeps, venue: Venue, opts: { userId?
         invite_code: r.inviteCode,
         start_url: bot && r.inviteCode ? `https://t.me/${bot}?start=${r.inviteCode}` : null,
         admin_url: adminUrl(d.config.publicBaseUrl, r.venue.slug, r.adminToken),
-        site_url: publicUrl(d.config.publicBaseUrl, r.venue.slug),
+        site_url,
       },
       { headers: NO_STORE },
     );

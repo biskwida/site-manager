@@ -45,6 +45,8 @@ import { makeSorter } from "../builder/sort";
 import { afterVenueCreated } from "./after-venue-created";
 import { socialAvailability } from "./social-connect";
 import { sendEmail } from "./email";
+import { makeModerator, type Moderator } from "./moderation";
+import { makeNotifyOps, type NotifyOps } from "../ops/notify";
 import { memoryOwnerEmails, supabaseOwnerEmails } from "./owner-emails";
 import { createDraft } from "./wizard";
 
@@ -85,6 +87,10 @@ export interface ServerDeps {
   startDeploy: (venueId: string) => void;
   /** Deferred: polls the venue's in-flight deployment every 10 s for up to 240 s (after a template switch); no-op without a deployer. */
   watchDeploy: (venueId: string) => void;
+  /** The check every new site passes before it is published (src/server/moderation.ts). Never throws. */
+  moderate: Moderator;
+  /** A note to the operator's Telegram chats and mail (src/ops/notify.ts): new sites, refused sites, reports. Never throws. */
+  notifyOps: NotifyOps;
   /** Shared Anthropic client for the wizard AI routes; null without ANTHROPIC_API_KEY (offline mode). Tests inject `client`. */
   anthropic: Anthropic | null;
   /** Outbound HTTP for the wizard's Instagram import (Instagram API and CDN); tests inject a fake. */
@@ -111,6 +117,8 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const config = loadConfig(env, { lenient: isMemory });
   const log = o.log ?? ((s: string) => console.log(s));
   const anthropic = o.client ?? (config.anthropicApiKey ? new Anthropic({ apiKey: config.anthropicApiKey }) : null);
+  // Every new site passes this before it is published (chat builder and wizard): blocked words, then the small model.
+  const moderate = makeModerator(anthropic, config.moderationModel, log);
 
   let store = o.store;
   if (!store) {
@@ -186,20 +194,15 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     onOwnerJoined: deployer ? startDeploy : undefined,
     // /live on a preview site while billing is off: the operator gets a short mail (OPS_EMAILS; nothing without RESEND_API_KEY) with
     // the command that puts the site live. Only the venue's name and address go into it, never who asked.
+    // /live on a preview site while billing is off: the operator gets a short note (src/ops/notify.ts) with the command that puts the
+    // site live. Only the venue's name and address go into it, never who asked.
     onLiveAsked: (venue) =>
-      o.defer(async () => {
-        const site = `${config.publicBaseUrl}/${venue.slug}`;
-        const cmd = `npm run venue:set -- --slug ${venue.slug} --preview off`;
-        const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        for (const to of config.opsEmails) {
-          const r = await sendEmail(
-            { to, subject: `Claudia: ${venue.slug} asks to go live`, text: `The owner of the preview site "${venue.name}" wrote /live.\n${site}\n\nTo put it live:\n${cmd}\n`, html: `<p>The owner of the preview site “${esc(venue.name)}” wrote /live.</p><p><a href="${esc(site)}">${esc(site)}</a></p><p>To put it live:</p><pre>${esc(cmd)}</pre>` },
-            { apiKey: config.resendApiKey, from: config.emailFrom },
-            o.fetch,
-          );
-          if (r.status !== "sent") log(`[preview] go-live note for ${venue.slug}: ${r.status}`);
-        }
-      }),
+      o.defer(() =>
+        notifyOps({
+          subject: `${venue.slug} asks to go live`,
+          lines: [`The owner of the preview site "${venue.name}" wrote /live.`, `${config.publicBaseUrl}/${venue.slug}`, "", "To put it live:", `npm run venue:set -- --slug ${venue.slug} --preview off`],
+        }),
+      ),
     // A site built in the chat (src/builder). The build runs after the webhook answered and reads the messenger when it runs.
     builder: config.chatBuilderEnabled
       ? {
@@ -212,6 +215,8 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
                   messenger,
                   client: anthropic,
                   model: config.agentModel,
+                  moderate,
+                  notifyOps: (note) => notifyOps(note),
                   baseUrl: config.publicBaseUrl,
                   now: () => new Date(),
                   preview: config.chatBuilderPreview,
@@ -240,6 +245,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const router = new ChannelRouter({ store: store2, now: () => new Date(), adapters });
   const messenger = withTranslation(router, { store: store2, translate: anthropic ? makeTranslator(anthropic, config.translateModel, store2) : null });
   botDeps.messenger = messenger;
+  const notifyOps = makeNotifyOps({ messenger, telegramChats: config.opsTelegramChats, emails: config.opsEmails, email: { apiKey: config.resendApiKey, from: config.emailFrom }, fetch: o.fetch, log });
   const waDownload: MediaFetch = (mediaId) => downloadWhatsAppMedia(config.whatsappToken ?? "", mediaId);
   const fetchUrl: MediaFetch = (url) => downloadUrl(url);
 
@@ -269,7 +275,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const outbound: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
   const blobs = config.backupS3 ? new S3BlobStore(config.backupS3) : isMemory ? new MemoryBlobStore() : null;
   const backups: BackupDeps | null = blobs ? { store: store2, blobs, keep: config.backupKeep, hour: config.backupHour } : null;
-  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, billing, backups, fetch: outbound };
+  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, billing, backups, fetch: outbound, moderate, notifyOps };
 }
 
 // On globalThis, not a module variable: `next dev` (HMR, separate route bundles) then shares one in-memory store between pages and API routes.

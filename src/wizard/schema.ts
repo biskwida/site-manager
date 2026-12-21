@@ -2,6 +2,7 @@
 // Shared by the wizard UI (client), the API routes and publish. No secrets, no store access, no template imports
 // (src/templates loads next/font, which server code and plain node never import).
 import { z } from "zod";
+import { blockedTerm } from "../domain/blocked-names";
 import { isAllergenCode } from "../domain/allergens";
 import { isValidHours } from "../domain/hours";
 import { PRICE_MAX, PRICE_MIN, round2 } from "../domain/pricing";
@@ -264,6 +265,8 @@ export function bothLangs(bg: string, en: string): { bg: string; en: string } {
 export function slugError(slug: string): { bg: string; en: string } | null {
   if (!SLUG_RE.test(slug)) return { bg: "Адресът трябва да е от 2 до 39 знака: малки латински букви, цифри и единични тирета между тях.", en: "The address must be 2–39 characters: lowercase letters, digits and single dashes between them." };
   if (RESERVED_SLUGS.includes(slug) || slug.startsWith(DRAFT_SLUG_PREFIX)) return { bg: "Този адрес е запазен. Изберете друг.", en: "This address is reserved. Choose another." };
+  // Brands, banks, the state, scam and adult words (src/domain/blocked-names.ts): a stranger's site must not pass for one of them.
+  if (blockedTerm(slug)) return { bg: "Този адрес не може да се използва. Изберете друг.", en: "This address cannot be used. Choose another." };
   return null;
 }
 
