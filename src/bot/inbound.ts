@@ -94,6 +94,8 @@ async function languageOf(d: BotDeps, text: string, current: ChatLang): Promise<
 export const TURNS_PER_CHAT_PER_HOUR = 40;
 export const TURNS_PER_VENUE_PER_DAY = 250;
 const HOUR_MS = 3_600_000;
+/** Invite-code attempts per chat per hour (a real owner needs one or two). */
+export const CODE_TRIES_PER_HOUR = 10;
 
 /** true = the turn may run. A failing rate-limit store never costs the owner's message. */
 export async function turnAllowed(d: BotDeps, member: Member): Promise<boolean> {
@@ -193,6 +195,11 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   if (code !== null) {
     // A code is tried first, even from a linked chat: the owner may be setting up another venue (the demo phone, a second
     // café). redeemInvite moves the chat to the code's venue. Only without a usable code does a linked chat get welcome-back.
+    // Codes are random and expire, but nothing stopped a chat from guessing: 10 tries an hour, then a pause. A failing limit store never blocks linking.
+    if (code && !(await d.store.bumpRateLimit(`invite:try:${m.chatRef}`, HOUR_MS, CODE_TRIES_PER_HOUR, now.toISOString()).catch(() => true))) {
+      await say(copy(baseLang(uiLang)).tooManyCodes);
+      return;
+    }
     const linked = code ? await d.store.redeemInvite(code, m.chatRef, uiLang, now.toISOString()) : null;
     if (!linked) {
       // A bad code from a chat that is building its site: the code is refused and the open question is asked again.

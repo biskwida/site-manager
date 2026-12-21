@@ -35,6 +35,17 @@ function isNew(id: string): boolean {
 }
 export function resetDedupe(): void { seen = new Set(); }
 
+const EVENT_MEMORY_MS = 2 * 24 * 3_600_000;
+/** true the first time this event id is seen across instances; a failing store lets the event through (a duplicate beats a lost message). */
+async function seenOnce(d: BotDeps, eventId: string): Promise<boolean> {
+  try {
+    return await d.store.bumpRateLimit(`meta:evt:${eventId}`, EVENT_MEMORY_MS, 1, d.now().toISOString());
+  } catch (e) {
+    console.error("[meta] event dedupe failed:", e instanceof Error ? e.message : e);
+    return true;
+  }
+}
+
 export async function handleMetaRequest(req: Request, deps: MetaServerDeps): Promise<Response> {
   if (req.method === "GET") {
     const u = new URL(req.url);
@@ -55,6 +66,8 @@ export async function handleMetaRequest(req: Request, deps: MetaServerDeps): Pro
       const runs: Promise<void>[] = [];
       const d: BotDeps = { ...deps.botDeps, startRun: (r) => { runs.push(deps.handleRun(r)); } };
       for (const m of messages) {
+        // The set above lives in one server instance; Meta retries can land on another. The store remembers each event for 2 days.
+        if (m.eventId && !(await seenOnce(deps.botDeps, m.eventId))) continue;
         try {
           await handleInbound(d, m);
         } catch (e) {

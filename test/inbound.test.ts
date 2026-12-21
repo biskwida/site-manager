@@ -1219,3 +1219,16 @@ describe("handleInbound: turn limit", () => {
     expect(runs).toHaveLength(1);
   });
 });
+
+describe("handleInbound: invite code guessing", () => {
+  it("pauses a chat after 10 code attempts in an hour, even if the 11th is right", async () => {
+    const { CODE_TRIES_PER_HOUR } = await import("@/src/bot/inbound");
+    const { d, messenger, store, venue } = await setup();
+    for (let i = 0; i < CODE_TRIES_PER_HOUR; i++) await handleInbound(d, { chatRef: "fb:700", kind: "text", text: `WRONG${i}CODE` });
+    expect(texts(messenger).at(-1)).toMatch(/невалиден|invalid/);
+    const code = await store.createInvite(venue.id, "owner", "2026-10-10T00:00:00.000Z");
+    await handleInbound(d, { chatRef: "fb:700", kind: "text", text: code });
+    expect(texts(messenger).at(-1)).toMatch(/Too many code attempts|Твърде много опити/);
+    expect(await store.findMember("fb:700")).toBeNull();
+  });
+});

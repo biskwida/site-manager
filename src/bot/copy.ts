@@ -39,6 +39,7 @@ const BG = {
       ? "Този бот управлява сайта на конкретно заведение. Изпратете /start <код> с кода, който получихте от нас."
       : "Този бот управлява сайта на конкретно заведение. Изпратете кода, който получихте от нас.",
   badCode: "Кодът е невалиден, изтекъл или вече използван. Поискайте нов от нас.",
+  tooManyCodes: "Твърде много опити с код. Опитайте отново след час.",
   welcome: (name: string, adminUrl: string, publicUrl: string, ch: Channel, account = false) =>
     `Свързахте се като собственик на ${name}.\n\nКак работи:\n1. Пишете или пращате гласово: „Капучиното става 3,20“, „Баницата свърши“, „Затворени сме на 24 декември“.\n2. Получавате преглед и го потвърждавате с ✅.\n3. Сайтът се обновява веднага; ${ch === "tg" ? "/undo връща последната промяна" : "„върни последната промяна“ (или /undo) я отменя"}.\n\nСайт: ${publicUrl}\n${account ? `Табло: ${adminUrl} (влизате с имейла си)` : `Табло (пазете линка, той е вашият ключ): ${adminUrl}`}`,
   /** Owner welcome for a venue with no website (social media only): no site line, the posts go to their Instagram. */
@@ -167,6 +168,7 @@ const EN: typeof BG = {
   noAccess: (ch) =>
     ch === "tg" ? "This bot manages one venue's website. Send /start <code> with the code you received from us." : "This bot manages one venue's website. Send the code you received from us.",
   badCode: "That code is invalid, expired or already used. Ask us for a new one.",
+  tooManyCodes: "Too many code attempts. Please try again in an hour.",
   welcome: (name, adminUrl, publicUrl, ch, account = false) =>
     `You are linked as the owner of ${name}.\n\nHow it works:\n1. Type or send a voice note: “Cappuccino is 3.20 now”, “Banitsa is sold out”, “We're closed on 24 December”.\n2. You get a preview and confirm it with ✅.\n3. The site updates right away; ${ch === "tg" ? "/undo reverts the last change" : "“undo the last change” (or /undo) reverts it"}.\n\nSite: ${publicUrl}\n${account ? `Dashboard: ${adminUrl} (log in with your email)` : `Dashboard (keep this link, it is your key): ${adminUrl}`}`,
   welcomeSocial: (name, adminUrl, ch, account = false) =>
