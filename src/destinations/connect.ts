@@ -6,6 +6,22 @@ import type { Destination, DestinationWithSecrets, Store } from "../store/types"
 import { decryptSecrets, encryptSecrets } from "./secrets";
 import { isLocalHost, isPrivateAddress, PRIVATE_NETWORK_REASON, WordPressApiError, WordPressClient, validateSiteUrl } from "./wordpress-client";
 import type { WpSiteInfo } from "./wordpress-types";
+import { WpCoreClient, type WpApi } from "./wp-core-client";
+
+/**
+ * The client for a stored WordPress connection: core REST with an Application Password (config.mode "app_password",
+ * the one-tap Approve) or our plugin's bearer token (the /connect code). null when the secrets are incomplete.
+ */
+export function wpApiFor(config: Record<string, unknown>, secrets: Record<string, string>, fetchImpl?: typeof fetch): WpApi | null {
+  const siteUrl = String(config.site_url ?? "");
+  if (config.mode === "app_password") {
+    const apiRoot = String(config.api_root ?? "");
+    if (!apiRoot || !secrets.user || !secrets.app_password) return null;
+    return new WpCoreClient({ apiRoot, user: secrets.user, appPassword: secrets.app_password, fetch: fetchImpl });
+  }
+  if (!siteUrl || !secrets.token) return null;
+  return new WordPressClient({ siteUrl, token: secrets.token, fetch: fetchImpl });
+}
 
 export interface ConnectDeps {
   store: Store;
@@ -24,7 +40,7 @@ async function systemResolve(host: string): Promise<string[]> {
 }
 
 /** Refuses a host whose DNS answer contains a private address (or that does not resolve); local hosts pass only with allowLocal. */
-async function checkResolvedHost(d: ConnectDeps, siteUrl: string): Promise<{ bg: string; en: string } | null> {
+export async function checkResolvedHost(d: ConnectDeps, siteUrl: string): Promise<{ bg: string; en: string } | null> {
   const host = new URL(siteUrl).hostname.toLowerCase();
   if (d.allowLocal && isLocalHost(host)) return null;
   let addresses: string[];
@@ -92,11 +108,9 @@ export async function disconnectWordPress(d: ConnectDeps, venueId: string): Prom
 }
 
 /** A ready client for the venue's WordPress site, or null when nothing is connected (or secrets cannot be read). */
-export async function wordPressClientFor(d: ConnectDeps, venueId: string): Promise<{ client: WordPressClient; destination: DestinationWithSecrets } | null> {
+export async function wordPressClientFor(d: ConnectDeps, venueId: string): Promise<{ client: WpApi; destination: DestinationWithSecrets } | null> {
   const row = await d.store.getDestination(venueId, "wordpress");
   if (!row || row.status === "disconnected" || !d.secretKey) return null;
-  const secrets = decryptSecrets(row.secrets, d.secretKey);
-  const siteUrl = String(row.config.site_url ?? "");
-  if (!siteUrl || !secrets.token) return null;
-  return { client: new WordPressClient({ siteUrl, token: secrets.token, fetch: d.fetch }), destination: row };
+  const client = wpApiFor(row.config, decryptSecrets(row.secrets, d.secretKey), d.fetch);
+  return client ? { client, destination: row } : null;
 }

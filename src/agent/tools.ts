@@ -3,7 +3,7 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Messenger } from "../bot/messenger";
 import { publicUrl } from "../bot/links";
-import type { WordPressClient } from "../destinations/wordpress-client";
+import type { WpApi } from "../destinations/wp-core-client";
 import { isHoursChange } from "../destinations/google";
 import type { GoogleConfig } from "../destinations/google-api";
 import { formatGooglePeriods } from "../destinations/google-hours";
@@ -32,6 +32,7 @@ import { visualTools } from "./visual-tools";
 import type { LiveComments } from "../social/comments-poll";
 import type { VisualClient } from "../visual/client";
 import { wpTools } from "./wp-tools";
+import { siteConnectTools, type WebsiteConnector } from "./site-connect-tools";
 
 export interface AgentDeps {
   store: Store;
@@ -47,7 +48,9 @@ export interface AgentDeps {
   /** How this turn arrived; recorded on the change set. Default "text". */
   source?: ChangeSource;
   /** The venue's WordPress site, when connected (Task 6 registers the wp_* tools). */
-  wordpress?: WordPressClient | null;
+  wordpress?: WpApi | null;
+  /** "Send me your link": inspects the owner's existing site and makes the WordPress approve link; registers connect_website. */
+  websites?: WebsiteConnector | null;
   /** Connected networks (socialConnections): Facebook or Instagram registers social_post; any of the three registers the comment tools. `google` absent = not connected. */
   social?: { facebook: boolean; instagram: boolean; google?: boolean } | null;
   /** Reads Instagram and Facebook comments right now (list_comments runs it first); absent = list_comments answers from the saved comments only. */
@@ -401,7 +404,7 @@ export function makeTools(deps: AgentDeps) {
 
   // Task 11 appends schedule_changes, propose_bulk_price_change, check_allergens, undo here.
   const kit: ToolKit = { attempt, site, ctx, previews, mine, propose, getSet, ensureNoPending, ensureWithinLimit, ensureEntitled, cancelledThisTurn, lang };
-  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...socialTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
+  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...socialTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
 }
 
 /** What the shared helpers of makeTools expose to the second group of tools. */

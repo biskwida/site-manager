@@ -11,8 +11,8 @@ export interface WpPageApplied { id: number; url: string; revision_id: number | 
 export interface WpMedia { id: number; url: string; alt: string; existed: boolean }
 export interface WpOptions { blogname: string; blogdescription: string; custom_logo: number | null; site_icon: number | null }
 export type WpOptionKey = keyof WpOptions;
-export interface WpMenuItem { id: number; title: string; url: string; parent_index: number | null; position: number; type: "custom" | "post_type"; object_id: number | null }
-export interface WpMenuItemInput { title: string; url: string; parent_index?: number | null; type?: "custom" | "post_type"; object_id?: number | null }
+export interface WpMenuItem { id: number; title: string; url: string; parent_index: number | null; position: number; type: "custom" | "post_type"; object_id: number | null; /** Core REST only: the linked object type ("page", "post", "category"). */ object?: string }
+export interface WpMenuItemInput { title: string; url: string; parent_index?: number | null; type?: "custom" | "post_type"; object_id?: number | null; object?: string }
 export interface WpMenu { id: number; name: string; locations: string[]; items: WpMenuItem[] }
 export interface WpProduct { id: number; name: string; regular_price: string; sale_price: string; stock_status: "instock" | "outofstock" | "onbackorder"; description: string; short_description: string; url: string }
 export type WpProductPatch = Partial<Pick<WpProduct, "name" | "regular_price" | "sale_price" | "stock_status" | "description" | "short_description">>;

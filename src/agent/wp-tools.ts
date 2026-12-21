@@ -24,7 +24,7 @@ export function wpErrorMessage(e: WordPressApiError): string {
     case "sm_unreachable":
       return "The WordPress site did not answer; tell the owner the site seems down and try again later.";
     case "sm_unauthorized":
-      return "The WordPress connection is no longer valid; ask the owner to reconnect with /connect.";
+      return "The WordPress connection is no longer valid; ask the owner to send their site address again (connect_website) to reconnect.";
     default:
       return e.message;
   }
