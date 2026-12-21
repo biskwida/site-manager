@@ -270,15 +270,29 @@ export class SupabaseStore implements Store {
     const { error } = await this.db.from("venues").delete().eq("id", id);
     if (error) throw new Error(`deleteVenue ${id}: ${error.message}`);
   }
-  /** Removes every object under `<venueId>/` in the media bucket (saveMedia's layout), page by page. */
+  /**
+   * Removes every object under `<venueId>/` in the media bucket (saveMedia's layout), page by page, folders included: a site built
+   * in the chat keeps its photos under build/menu/ and build/place/, and a listing shows a folder as an entry without an id.
+   */
   private async removeVenueObjects(venueId: string) {
-    for (let round = 0; round < 50; round++) {
-      const { data, error } = await this.db.storage.from("media").list(venueId, { limit: 100 });
+    const folders = [venueId];
+    const seen = new Set(folders);
+    for (let round = 0; round < 200 && folders.length > 0; round++) {
+      const folder = folders[folders.length - 1];
+      const { data, error } = await this.db.storage.from("media").list(folder, { limit: 100 });
       if (error) throw new Error(`deleteVenue storage list ${venueId}: ${error.message}`);
-      const paths = (data ?? []).filter((o) => o.id !== null).map((o) => `${venueId}/${o.name}`);
-      if (paths.length === 0) return;
-      const { error: removeError } = await this.db.storage.from("media").remove(paths);
-      if (removeError) throw new Error(`deleteVenue storage remove ${venueId}: ${removeError.message}`);
+      const paths = (data ?? []).filter((o) => o.id !== null).map((o) => `${folder}/${o.name}`);
+      if (paths.length > 0) {
+        const { error: removeError } = await this.db.storage.from("media").remove(paths);
+        if (removeError) throw new Error(`deleteVenue storage remove ${venueId}: ${removeError.message}`);
+        continue; // the same folder again: its next page
+      }
+      folders.pop();
+      for (const o of data ?? []) {
+        const sub = `${folder}/${o.name}`;
+        if (o.id === null && !seen.has(sub)) folders.push(sub);
+        seen.add(sub);
+      }
     }
   }
     async getSite(venueId: string): Promise<SiteState> {

@@ -41,7 +41,9 @@ import { MemoryBlobStore, S3BlobStore } from "../backup/blob";
 import type { BackupDeps } from "../backup/run";
 import { buildSite } from "../builder/build";
 import { BUILD_TEMPLATE } from "../builder/flow";
+import { makeSorter } from "../builder/sort";
 import { afterVenueCreated } from "./after-venue-created";
+import { socialAvailability } from "./social-connect";
 import { sendEmail } from "./email";
 import { memoryOwnerEmails, supabaseOwnerEmails } from "./owner-emails";
 import { createDraft } from "./wizard";
@@ -214,6 +216,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
                   now: () => new Date(),
                   preview: config.chatBuilderPreview,
                   startDeploy,
+                  instagramConnect: socialAvailability(config, destinationSecretKey).instagram,
                   // While social media is free (CHAT_SOCIAL_FREE) no trial is started for it; otherwise it follows billing from the start.
                   afterCreated: config.chatSocialFree ? undefined : (venue) => afterVenueCreated(venue, { store: store2, config }),
                 },
@@ -223,6 +226,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
             ),
           maxPerDay: config.maxSitesPerDay,
           askPart: config.chatBuilderAskPart,
+          sort: anthropic ? makeSorter(anthropic, config.chatBuilderSortModel) : undefined,
         }
       : undefined,
   };

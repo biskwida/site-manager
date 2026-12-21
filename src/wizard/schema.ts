@@ -98,6 +98,11 @@ export interface ChatBuild {
   attempt: number;
   /** When the current build started (ISO); a build that died is started again after BUILD_STALE_MS. */
   building_at: string | null;
+  /**
+   * Messages in a row that did not answer the open question (the owner wrote about another question, or nothing we could file):
+   * the question is asked again once, then the builder moves on (src/builder/flow.ts). Absent = 0.
+   */
+  misses?: number;
 }
 
 export interface WizardDraft {
@@ -173,6 +178,7 @@ export const ChatBuildSchema = z.object({
   answers: z.object({ type: Short(CHAT_ANSWER_MAX), address: Short(CHAT_ANSWER_MAX), hours: Short(CHAT_ANSWER_MAX), contact: Short(CHAT_ANSWER_MAX), special: Short(CHAT_ANSWER_MAX), menu: Short(CHAT_MENU_MAX) }),
   attempt: z.number().int().min(0).max(1000),
   building_at: z.string().max(40).nullable(),
+  misses: z.number().int().min(0).max(1000).optional(),
 }) satisfies z.ZodType<ChatBuild>;
 
 export const WizardDraftSchema = z.object({

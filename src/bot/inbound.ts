@@ -23,7 +23,8 @@ export interface InboundMedia {
 }
 export interface InboundMessage {
   chatRef: string;
-  kind: "text" | "voice" | "photo" | "button";
+  /** "other": something Claudia cannot open (a PDF, a video, a sticker, a location); the sender is told what works instead. */
+  kind: "text" | "voice" | "photo" | "button" | "other";
   /** Body, caption, or button data ("cs:apply:<id>"). */
   text?: string;
   /** Telegram's language_code as a conversation language ("pt-BR" → "pt", bot.ts); absent on Meta. */
@@ -216,6 +217,7 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
     return;
   }
   if (m.kind === "voice") await handleVoice(d, member, m);
+  if (m.kind === "other") await say(copy(baseLang(member.lang)).unsupported);
 }
 
 /** The venue of a site this chat is still building (src/builder), or null: every other member's venue is live, or a draft the wizard owns. */

@@ -57,6 +57,11 @@ export interface Config {
    */
   chatBuilderAskPart: boolean;
   /**
+   * CHAT_BUILDER_SORT_MODEL (default claude-haiku-5-5): the small model that files each message of a chat build under the question it
+   * really answers (src/builder/sort.ts): a correction of an earlier answer, an answer to a later question, several at once.
+   */
+  chatBuilderSortModel: string;
+  /**
    * CHAT_BUILDER_PREVIEW (default true): a website built in the chat starts as a PREVIEW (src/billing/preview.ts): a "Preview" bar on
    * the page, hidden from search engines, PREVIEW_CHANGE_LIMIT changes, taken down after PREVIEW_DAYS. It becomes a normal site when the
    * owner pays, or with `npm run venue:set -- --slug <slug> --preview off`. false = chat-built sites are normal sites from the start.
@@ -241,6 +246,7 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     telegramBotUsername: optional("TELEGRAM_BOT_USERNAME")?.replace(/^@/, "") ?? null,
     chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
     chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
+    chatBuilderSortModel: optional("CHAT_BUILDER_SORT_MODEL") ?? "claude-haiku-5-5",
     chatBuilderPreview: !/^(0|false)$/i.test(optional("CHAT_BUILDER_PREVIEW") ?? ""),
     chatSocialFree: !/^(0|false)$/i.test(optional("CHAT_SOCIAL_FREE") ?? ""),
     metaAppSecret,
