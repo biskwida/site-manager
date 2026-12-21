@@ -8,7 +8,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { startPath } from "@/src/auth/start-links";
-import { BUSINESS_KEYS, copy, COFFIQUE_URL, TELEGRAM_URL, trialLine, type Copy, type Lang } from "@/src/landing/copy";
+import { BUSINESS_KEYS, copy, COFFIQUE_URL, trialLine, type Copy, type Lang } from "@/src/landing/copy";
 import { LANG_STORAGE_KEY, persistLang, resolveClientLang } from "@/src/landing/lang";
 import { ChatDemo } from "./ChatDemo";
 
@@ -32,9 +32,11 @@ export interface LandingProps {
   contactEmail: string | null;
   /** TRIAL_REQUIRES_CARD: "no card" is part of the trial line only when no card is asked for. */
   requiresCard: boolean;
+  /** https://t.me/<TELEGRAM_BOT_USERNAME>; null hides the footer's Telegram link. */
+  telegramUrl: string | null;
 }
 
-export function Landing({ initialLang, signedIn, contactEmail, requiresCard }: LandingProps) {
+export function Landing({ initialLang, signedIn, contactEmail, requiresCard, telegramUrl }: LandingProps) {
   const [lang, setLang] = useState<Lang>(initialLang);
   useEffect(() => {
     // Read once on mount: the server cannot see localStorage.
@@ -74,7 +76,7 @@ export function Landing({ initialLang, signedIn, contactEmail, requiresCard }: L
         <Faq t={t} />
         <Closing t={t} start={start} contactEmail={contactEmail} requiresCard={requiresCard} />
       </main>
-      <Footer t={t} contactEmail={contactEmail} />
+      <Footer t={t} contactEmail={contactEmail} telegramUrl={telegramUrl} />
     </div>
   );
 }
@@ -758,7 +760,7 @@ function Closing({ t, start, contactEmail, requiresCard }: { t: Copy; start: str
   );
 }
 
-function Footer({ t, contactEmail }: { t: Copy; contactEmail: string | null }) {
+function Footer({ t, contactEmail, telegramUrl }: { t: Copy; contactEmail: string | null; telegramUrl: string | null }) {
   return (
     <footer className="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-x-8 gap-y-3 border-t border-lp-line px-6 pt-7 pb-12 text-sm text-lp-ink-2">
       <span>
@@ -767,7 +769,7 @@ function Footer({ t, contactEmail }: { t: Copy; contactEmail: string | null }) {
       <span className="flex flex-wrap gap-x-6 gap-y-3">
         {contactEmail ? <a className="lp-link" href={`mailto:${contactEmail}`}>{contactEmail}</a> : null}
         <a className="lp-link" href={COFFIQUE_URL}>{t.footer.coffique}</a>
-        <a className="lp-link" href={TELEGRAM_URL}>{t.footer.telegram}</a>
+        {telegramUrl ? <a className="lp-link" href={telegramUrl}>{t.footer.telegram}</a> : null}
         <Link className="lp-link" href="/privacy">{t.footer.privacy}</Link>
         <Link className="lp-link" href="/terms">{t.footer.terms}</Link>
         <Link className="lp-link" href="/data-deletion">{t.footer.deletion}</Link>
