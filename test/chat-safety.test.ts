@@ -158,3 +158,31 @@ describe("iPhone HEIC photos", () => {
     expect(messenger.sent.at(-1)?.text).toMatch(/HEIC/);
   });
 });
+
+describe("the recent conversation after a tap", () => {
+  /** A client that only records the text the model was given. */
+  const capture = (seen: string[]) =>
+    ({
+      beta: {
+        messages: {
+          toolRunner(body: { messages: { content: { type: string; text?: string }[] }[] }) {
+            seen.push(body.messages[0].content.filter((c) => c.type === "text").map((c) => c.text).join("\n"));
+            const r = Promise.resolve({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] });
+            return { then: r.then.bind(r) };
+          },
+        },
+      },
+    }) as unknown as Anthropic;
+
+  it("says nothing waits once the owner applied the proposal, and names what still waits", async () => {
+    const { d, deps, priceSet } = await setup();
+    const seen: string[] = [];
+    const cs = await priceSet(3.2, "Cappuccino 3.20");
+    await runTurn(deps, { text: "капучиното 3,20", source: "text" }, { model: "m", effort: "low" }, capture(seen));
+    await runTurn(deps, { text: "и?", source: "text" }, { model: "m", effort: "low" }, capture(seen));
+    expect(seen[1]).toContain("Now waiting for the owner's decision: Cappuccino 3.20.");
+    await handleDecision(d, "tg:1001", "apply", cs.id);
+    await runTurn(deps, { text: "пусни пост за това", source: "text" }, { model: "m", effort: "low" }, capture(seen));
+    expect(seen[2]).toContain("Now: no proposal is waiting for a decision.");
+  });
+});
