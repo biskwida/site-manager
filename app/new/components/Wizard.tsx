@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Media } from "@/src/domain/types";
 import type { AppChannel } from "@/src/server/connect-apps";
 import { LangToggle } from "@/src/i18n";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { stepForPath, validateForPublish, type WizardDraft, type WizardStep } from "@/src/wizard/schema";
 import { api } from "./api";
 import { Autosave, type SaveSnapshot } from "./autosave";
@@ -148,7 +149,7 @@ export function Wizard({ id, initialDraft, initialMedia, baseUrl, sitesDomain = 
     <div className="flex-1 lg:grid lg:grid-cols-2">
       <div inert={previewOpen || undefined} className="mx-auto w-full max-w-xl px-4 pb-28 sm:px-6 lg:pb-16">
         <header className="flex items-center justify-between py-5">
-          <span className="font-brand-display text-lg font-semibold tracking-tight">{t("brand")}</span>
+          <ClaudiaLogo height={34} />
           <LangToggle />
         </header>
         <div className="mt-4">
