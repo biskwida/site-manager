@@ -282,11 +282,13 @@ describe("answers out of order", () => {
     await t.say("12 Shipka St"); // the sorter says nothing: asked again once…
     expect(t.last()).toBe("I couldn't find an answer in that message.\n\nQuestion 3 of 7: What is the address? Street, number and town.");
     await t.say("12 Shipka St"); // …then the words are the answer
-    expect(t.last()).toMatch(/^Question 4 of 7:/);
+    expect(t.last()).toBe("Which town or city is the address in?"); // an address without its town: asked once, without the sorter
+    await t.say("Sofia");
+    expect(t.last()).toMatch(/^Noted: the address\.\n\nQuestion 4 of 7:/);
     await t.say("9 to 5");
     await t.say("9 to 5");
     expect(t.last()).toMatch(/^Question 6 of 7:/); // question 5 (contact) was answered early
-    expect((await t.chat()).answers).toMatchObject({ address: "12 Shipka St", hours: "9 to 5", contact: "0885553490" });
+    expect((await t.chat()).answers).toMatchObject({ address: "12 Shipka St, Sofia", hours: "9 to 5", contact: "0885553490" });
   });
 
   it("“we have none” leaves the question empty and goes on; “skip” keeps an answer that came early", async () => {
@@ -334,7 +336,10 @@ describe("answers out of order", () => {
     await t.say("hello");
     expect(t.last()).toBe("I need the venue's name, 2 to 80 characters. What is it called?");
     await t.say("we are at 12 Shipka St");
+    expect(t.last()).toBe("Noted: the address.\n\nWhich town or city is the address in?"); // no town in it: asked before the name again
+    await t.say("Sofia");
     expect(t.last()).toBe("Noted: the address.\n\nQuestion 1 of 7: What is the venue called?");
+    expect((await t.chat()).answers.address).toBe("12 Shipka St, Sofia");
     expect((await t.draft()).name).toBe("");
     await t.say("Urban");
     expect(t.last()).toMatch(/^Nice to meet you, Urban!\n\nQuestion 2 of 7:/);

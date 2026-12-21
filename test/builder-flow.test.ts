@@ -4,8 +4,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import type { BotDeps, RunRequest } from "@/src/bot/bot";
 import { handleInbound, type InboundMessage } from "@/src/bot/inbound";
+import { parseMetaWebhook } from "@/src/channels/meta/parse";
 import { buildSite, tidyMenu, type BuildDeps } from "@/src/builder/build";
 import type { ComposeOutput } from "@/src/builder/compose";
+import { builderCopy } from "@/src/builder/copy";
 import { BUILD_STALE_MS, BUILD_TEMPLATE, chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX, STARTS_PER_CHAT_PER_DAY } from "@/src/builder/flow";
 import { WEEKDAYS, type Venue } from "@/src/domain/types";
 import { createDraft } from "@/src/server/wizard";
@@ -326,6 +328,122 @@ describe("the questions", () => {
   });
 });
 
+describe("the town of an address", () => {
+  const TOWN_Q = "В кой град или село е адресът?";
+  const Q4 = "Въпрос 4 от 7: Какво е работното време? Например „пон-пет 8-18, събота 9-14, неделя почивен ден“.";
+  /** Up to the address question, which is left open. */
+  async function toAddress(t: Ctx) {
+    await t.say("/start NEW");
+    await t.say("Кафене Ъгъла");
+    await t.say("кафене");
+  }
+
+  it("asks which town when the address names none, once, and adds the reply to the address", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    expect(t.last()).toBe(TOWN_Q);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "hours", ask_town: "open", answers: { address: "ул. Шипка 12", hours: "" } });
+    await t.say("в София");
+    expect(t.last()).toBe(`Записах адреса.\n\n${Q4}`);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "hours", ask_town: "done", answers: { address: "ул. Шипка 12, София", hours: "" } });
+    // The site is published with the whole address.
+    for (const a of ["пон-пет 8-18", "0887 654 321", "пропусни", "готово", "готово"]) await t.say(a);
+    await t.settle();
+    expect(await t.venueOf()).toMatchObject({ status: "live", address: "ул. Шипка 12, София" });
+  });
+
+  it("does not ask when the address names its town", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Раковски 5, София");
+    expect(t.last()).toBe(Q4);
+    expect(chatBuildOf(await t.venueOf())?.ask_town).toBeUndefined();
+  });
+
+  it("does not ask when the address was skipped", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("пропусни");
+    expect(t.last()).toBe(Q4);
+    expect(t.mine()).not.toContain(TOWN_Q);
+  });
+
+  it("goes on without a town for “skip”, an emoji, its own question sent back or a question, and never asks twice", async () => {
+    for (const [reply, lead] of [["пропусни", ""], ["🤷", ""], [TOWN_Q, ""], ["защо ви е градът?", "На въпроси отговарям, щом сайтът е готов; сега само събирам отговорите за него. Ако нямате отговор, напишете „пропусни“.\n\n"]] as const) {
+      const t = await setup();
+      await toAddress(t);
+      await t.say("ул. Шипка 12");
+      expect(t.last(), reply).toBe(TOWN_Q);
+      await t.say(reply);
+      expect(t.last(), reply).toBe(`${lead}${Q4}`);
+      expect(chatBuildOf(await t.venueOf()), reply).toMatchObject({ step: "hours", ask_town: "done", answers: { address: "ул. Шипка 12" } });
+      await t.say("пон-пет 8-18");
+      expect(t.last(), reply).toMatch(/^Въпрос 5 от 7/);
+      expect(t.mine().filter((x) => x.includes(TOWN_Q)), reply).toHaveLength(1);
+    }
+  });
+
+  it("takes a reply that is longer than a town's name as the answer to the question that was due", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    const long = "работим всеки ден от осем сутринта до шест вечерта, а в неделя почиваме, освен по празници";
+    await t.say(long);
+    expect(t.last()).toMatch(/^Въпрос 5 от 7/);
+    expect(chatBuildOf(await t.venueOf())).toMatchObject({ step: "contact", ask_town: "done", answers: { address: "ул. Шипка 12", hours: long } });
+  });
+
+  it("brings the town question back after a photo or a command, and keeps the photo", async () => {
+    const t = await setup();
+    await toAddress(t);
+    await t.say("ул. Шипка 12");
+    await t.photo();
+    expect(t.last()).toBe(`Запазих снимката за сайта.\n\n${TOWN_Q}`);
+    await t.say("/start");
+    expect(t.last()).toBe(`Продължаваме оттам, докъдето стигнахме.\n\n${TOWN_Q}`);
+    await t.say("Пловдив");
+    expect(t.last()).toBe(`Записах адреса.\n\n${Q4}`);
+    expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("ул. Шипка 12, Пловдив");
+  });
+
+  it("asks in English too, and takes a whole address as the new one", async () => {
+    const t = await setup();
+    await t.say("/new", { langHint: "en" });
+    await t.say("Corner Cafe", { langHint: "en" });
+    await t.say("cafe", { langHint: "en" });
+    await t.say("12 Shipka St", { langHint: "en" });
+    expect(t.last()).toBe("Which town or city is the address in?");
+    await t.say("12 Shipka Street, Sofia", { langHint: "en" });
+    expect(t.last()).toMatch(/^Noted: the address\.\n\nQuestion 4 of 7:/);
+    expect(chatBuildOf(await t.venueOf())?.answers.address).toBe("12 Shipka Street, Sofia");
+  });
+});
+
+describe("a build on Messenger", () => {
+  it("takes an answer with a link in it: Messenger sends the link with a preview card", async () => {
+    // The first Messenger build (2026-12-21) froze at the question about the phone and Instagram: the owner pasted her Instagram
+    // link, the message arrived with a "fallback" attachment, and the whole message was dropped without a reply.
+    const t = await setup();
+    const FB = "fb:9001";
+    const fetchUrl = async () => ({ bytes: new Uint8Array([1]), contentType: "image/jpeg" });
+    const event = (mid: string, message: Record<string, unknown>) => ({ object: "page", entry: [{ id: "PAGE1", time: 1, messaging: [{ sender: { id: "9001" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid, ...message } }] }] });
+    const receive = async (mid: string, message: Record<string, unknown>) => {
+      for (const m of parseMetaWebhook(event(mid, message), { waDownload: fetchUrl, fetchUrl })) await handleInbound(t.d, m);
+    };
+    const last = () => t.messenger.sent.filter((s) => s.chatRef === FB).at(-1)?.text ?? "";
+    for (const [i, text] of ["/new", "Кафене Ъгъла", "кафене", "ул. Раковски 5, София", "пон-пет 8-18"].entries()) await receive(`m${i}`, { text });
+    expect(last()).toMatch(/^Въпрос 5 от 7: Телефон за връзка и Instagram/);
+    const link = "0887 654 321, https://www.instagram.com/ugula.cafe";
+    await receive("m9", { text: link, attachments: [{ type: "fallback", payload: { url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.instagram.com%2Fugula.cafe", title: "Кафене Ъгъла" } }] });
+    expect(last()).toMatch(/^Въпрос 6 от 7: С какво е специално мястото\?/); // answered, and the next question is asked
+    expect(chatBuildOf(await t.venueOf(FB))).toMatchObject({ step: "special", answers: { contact: link } });
+    // A file Claudia cannot open gets an answer too, and the question stays open.
+    await receive("m10", { attachments: [{ type: "file", payload: { url: "https://cdn/menu.pdf" } }] });
+    expect(last()).toMatch(/^Този файл не мога да отворя тук\.[^\n]*\n\nВъпрос 6 от 7/);
+  });
+});
+
 describe("commands while building", () => {
   it("/cancel deletes what was started; the chat is a stranger again", async () => {
     const t = await setup();
@@ -413,6 +531,12 @@ describe("the build", () => {
     expect(ready).toMatch(/^Готово! Сайтът на Кафене Ъгъла е тук:\nhttps:\/\/site\.example\/kafene-agala\n\n/);
     expect(ready).not.toContain("Какво още липсва"); // everything was given
     expect(ready).toContain("Оттук нататък просто ми пишете какво да променя");
+    // What the owner can do next, with words to copy: a price, a new dish, an offer, a promotion, a photo.
+    for (const example of ["• „Капучиното става 3,20“ (нова цена)", "• „Добави сандвич с кашкавал за 4,50“ (ново ястие)", "(оферта за деня)", "20% отстъпка на тортите до неделя“ (промоция)", "• или пратете снимка"]) expect(ready, example).toContain(example);
+    expect(builderCopy("en").next("fb")).toBe(
+      "From now on just tell me what to change. For example:\n• “Cappuccino is 3.20 now” (a new price)\n• “Add a cheese sandwich for 4.50” (a new dish)\n• “Today's special: chicken soup for 4.20” (an offer for the day)\n• “Put up a notice: 20% off all cakes until Sunday” (a promotion)\n• “The banitsa is sold out” or “We're closed on 24 December”\n• or send a photo and say where it goes\nI show you the change and you put it live with ✅.",
+    );
+    expect(builderCopy("en").next("tg")).toMatch(/put it live with ✅; \/undo reverts the last one\.$/);
     expect(ready).toContain(`Табло (пазете линка, той е вашият ключ): ${BASE}/admin/kafene-agala?key=${await t.store.getAdminToken(venue.id)}`);
     expect(t.messenger.raw.at(-1)).toContain("⟦Кафене Ъгъла⟧");
 

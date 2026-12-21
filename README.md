@@ -60,6 +60,7 @@ An owner with no venue can also get a site without the wizard, just by talking t
 3. **Seven questions.** Name, kind of place, address, opening hours, phone and Instagram, what is special, the menu (dishes with prices typed in as many messages as it takes, or photos of the menu; "done" ends it), then photos of the place. Only the name is required: any other question can be answered with "skip". Voice notes work. `/cancel` deletes the draft, `/help` repeats the question. A photo sent before the photos are asked for is kept (as a menu photo when its caption says "menu"), and a file Claudia cannot open (a PDF, a video) gets an answer that says what works instead.
 
    Owners do not answer in order, so each message is filed under the question it really answers (`src/builder/sort.ts`, one call to a small model, `CHAT_BUILDER_SORT_MODEL`): a correction of an earlier answer ("it is actually a café and a bakery" while the address is asked) replaces that answer, a message with several answers fills them all, and a question that already has its answer is not asked. Claudia says what she noted ("Noted: the kind of place.") and asks the open question once more; after a second message that does not answer it she moves on. A message that is no answer at all is never stored: a question back ("why do you need my phone?" gets "I can answer questions once the site is ready"), an emoji or a single letter, Claudia's own question or the example from it sent back. "Actually I want both", written where the name is asked, changes the choice of website or social media instead of becoming the name. Without `ANTHROPIC_API_KEY`, when the call fails, or past 40 sorted messages in one build, a message is simply the answer to the open question. Either way the step that writes the site reads all the answers together.
+   An address that comes without its town ("ул. Шипка 12", "бул. Витоша 15, ет. 2") gets one follow-up, "Which town or city is the address in?", before the next question, and the reply is added to the address (`src/builder/town.ts`: a list of Bulgarian towns, markers such as "гр." and "с.", a postal code with a name, or a last part after the comma that is words only; a street named after a town, as in "ул. Варна 5", is not a town). It is asked once per build: "skip", a question back or an emoji moves on without one.
 4. **The site.** Claude turns the answers into details and texts in both languages and reads the menu photos (without `ANTHROPIC_API_KEY`, or when the daily AI allowance is used up, plain rules do it from the owner's own words). The site is published in the `crema` design at `<PUBLIC_BASE_URL>/<slug>`, the address made from the name. The owner gets the link, a list of what is still missing, and the dashboard link. An owner who chose social media also gets a link that opens Instagram's login in one tap (when `INSTAGRAM_APP_ID` and its secret are set); Facebook is connected from the dashboard. From then on the chat is the normal Claudia chat.
 
 Limits: 10 starts per chat per day, `MAX_SITES_PER_DAY` across everyone (shared with the wizard), 6 menu photos, 10 photos of the place. A chat that already manages a venue cannot start a second one (`npm run member:remove` frees it for a test). An unfinished build is deleted after 48 h like a wizard draft.
@@ -71,8 +72,8 @@ A website built in the chat starts as a **preview** (`CHAT_BUILDER_PREVIEW=false
 - Anyone with the link can open it, and every page carries a "Preview" bar with the days left.
 - Search engines are asked to stay away (`noindex`), and the site gets no Vercel project of its own: it is served from the hosted `/<slug>` only.
 - The owner can make **20 changes** over the whole preview (counted like the monthly limit: undo and automatic sets never count, marking a dish sold out is never refused).
-- After **30 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Nothing is deleted: the site is back the moment it goes live.
-- The owner hears in the chat 3 days before the end and once more when it ended.
+- After **14 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Nothing is deleted: the site is back the moment it goes live.
+- The owner hears in the chat 3 days before the end, again the day before, and once more when it ended.
 
 The site goes live, with the bar gone and its own project started, in one of two ways:
 
@@ -81,7 +82,7 @@ The site goes live, with the bar gone and its own project started, in one of two
 
 ```bash
 npm run venue:set -- --slug my-cafe --preview off   # live: the owner is told in the chat, the site's own project starts
-npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 30 days
+npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 14 days
 ```
 
 Only the website is limited. **Social media is free for now** (`CHAT_SOCIAL_FREE`, default `true`): no free trial is started for a venue made in the chat, so with billing on its posts and comment replies are neither limited nor paused. With `CHAT_SOCIAL_FREE=false` the social part follows billing like a venue made on `/start`: the free trial starts when the venue is created.
@@ -186,7 +187,7 @@ npm run env:set -- ANTHROPIC_API_KEY   # asks for the value with echo off, write
 | `CHAT_BUILDER_ENABLED` | `true` lets a chat with no venue build a site by answering questions (`t.me/<bot>?start=NEW` or `/new`); default off. See "Building a site in the chat" | No |
 | `CHAT_BUILDER_ASK_PART` | Default `true`: the builder first asks "a website, social media or both" | No |
 | `CHAT_BUILDER_SORT_MODEL` | Default `claude-haiku-5-5`: the small model that files each message of a chat build under the question it really answers | No |
-| `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 30 days) until the owner pays or the operator puts it live | No |
+| `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 14 days) until the owner pays or the operator puts it live | No |
 | `CHAT_SOCIAL_FREE` | Default `true`: no free trial is started for the social media part of a venue made in the chat; only matters with `BILLING_ENABLED` | No |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@` (from @BotFather). Builds the `https://t.me/<bot>?start=<code>` link and QR on the wizard's done page | For the done page's Start link; without it only the code is shown |
 | `INSTAGRAM_APP_ID` | developers.facebook.com → your Business app → Instagram → API setup with Instagram login → **Instagram app ID** (not the Facebook app id). See [Instagram import](#instagram-import) | No: without it (or the secret) the wizard hides "Import photos from Instagram" |

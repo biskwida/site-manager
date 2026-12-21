@@ -1,7 +1,7 @@
 "use client";
-import Link from "next/link";
 import type { SiteState } from "@/src/domain/types";
 import { useLang } from "@/src/i18n";
+import { CLAUDIA_URL } from "../shared/links";
 
 export function SiteFooter({ state }: { state: SiteState }) {
   const { lang, t } = useLang();
@@ -14,7 +14,7 @@ export function SiteFooter({ state }: { state: SiteState }) {
           <p className="font-semibold text-ink">{state.venue.name}</p>
           {noteText && <p className="mt-0.5">{noteText}</p>}
         </div>
-        <Link href="/" className="underline decoration-ink/30 underline-offset-4 hover:text-ink">{t("site.poweredBy")}</Link>
+        <a href={CLAUDIA_URL} className="underline decoration-ink/30 underline-offset-4 hover:text-ink" translate="no">{t("site.poweredBy")}</a>
       </div>
     </footer>
   );

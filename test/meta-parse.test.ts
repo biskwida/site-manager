@@ -41,8 +41,35 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
       ["fb:500", "button", "cs:apply:abc", "", "m5"],
       ["fb:501", "text", "", "ABCD2345", "m6"],
       ["fb:502", "text", "", "WXYZ6789", "502:7"],
+      ["fb:500", "other", "", "", "m10"], // a video: answered with what works instead, never silence
     ]);
     expect(await out[1].media!.download()).toMatchObject({ contentType: "url:https://cdn/x.jpg" });
+  });
+  it("keeps the words of a message that carries a link card: a pasted link is text plus a “fallback” attachment", () => {
+    // The first Messenger build (2026-12-21): the owner's Instagram link was dropped for its preview card, and nothing was answered.
+    const out = parseMetaWebhook(page([
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid: "m1", text: "0887 654 321 https://www.instagram.com/ugula.cafe", attachments: [{ type: "fallback", payload: { url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.instagram.com%2Fugula.cafe", title: "Кафене Ъгъла (@ugula.cafe)" } }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 2, message: { mid: "m2", attachments: [{ type: "fallback", title: "Кафене Ъгъла", url: "https://www.instagram.com/ugula.cafe", payload: null }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 3, message: { mid: "m3", text: "ето ни на картата", attachments: [{ type: "location", payload: { coordinates: { lat: 42.69, long: 23.32 } } }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 4, message: { mid: "m4", text: "вижте клипа", attachments: [{ type: "video", payload: { url: "https://cdn/v.mp4" } }] } },
+    ]), deps);
+    expect(out.map((m) => [m.kind, m.text ?? "", m.eventId])).toEqual([
+      ["text", "0887 654 321 https://www.instagram.com/ugula.cafe", "m1"],
+      ["text", "https://www.instagram.com/ugula.cafe", "m2"], // a link shared without a word: the link is the message
+      ["text", "ето ни на картата", "m3"],
+      ["text", "вижте клипа", "m4"],
+    ]);
+    expect(out.every((m) => m.media === undefined)).toBe(true);
+  });
+  it("answers what it cannot open (a file, a location, a sticker), takes no sticker for a photo, and stays silent for a story mention", () => {
+    const out = parseMetaWebhook(page([
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid: "m1", attachments: [{ type: "file", payload: { url: "https://cdn/menu.pdf" } }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 2, message: { mid: "m2", attachments: [{ type: "location", payload: { coordinates: { lat: 42.69, long: 23.32 } } }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 3, message: { mid: "m3", attachments: [{ type: "image", payload: { url: "https://cdn/like.png", sticker_id: 369239263222822 } }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 4, message: { mid: "m4", attachments: [{ type: "story_mention", payload: { url: "https://cdn/story" } }] } },
+      { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 5, message: { mid: "m5", attachments: [{ type: "fallback", payload: null }] } },
+    ]), deps);
+    expect(out.map((m) => [m.kind, m.eventId, m.media === undefined])).toEqual([["other", "m1", true], ["other", "m2", true], ["other", "m3", true]]);
   });
   it("uses the ig: prefix for the instagram object", () => {
     const out = parseMetaWebhook(page([{ sender: { id: "178414" }, recipient: { id: "IG1" }, timestamp: 1, message: { mid: "i1", text: "hi" } }], "instagram"), deps);
@@ -69,9 +96,16 @@ describe("parseMetaWebhook: WhatsApp", () => {
       ["wa:359888123456", "voice", "", "wamid.3", "wamid.3"],
       ["wa:359888123456", "button", "cs:cancel:abc", "wamid.4", "wamid.4"],
       ["wa:359888123456", "button", "cs:apply:abc", "wamid.5", "wamid.5"],
+      ["wa:359888123456", "other", "", "wamid.6", "wamid.6"], // a sticker: answered with what works instead
     ]);
     expect(await out[2].media!.download()).toMatchObject({ contentType: "wa:MEDIA2" });
     expect(parseMetaWebhook(wa({ statuses: [{ id: "wamid.9", status: "delivered", timestamp: "9", recipient_id: "359888123456" }] }), deps)).toEqual([]);
+    // A document or a location is answered; a reaction and what WhatsApp itself calls unsupported are not messages to Claudia.
+    const kinds = (type: string) => parseMetaWebhook(wa({ messages: [{ from: "359888123456", id: "wamid.7", timestamp: "7", type, [type]: { id: "X" } }] }), deps).map((m) => m.kind);
+    expect(kinds("document")).toEqual(["other"]);
+    expect(kinds("location")).toEqual(["other"]);
+    expect(kinds("reaction")).toEqual([]);
+    expect(kinds("unsupported")).toEqual([]);
   });
   it("never throws on unknown or malformed bodies", () => {
     expect(parseMetaWebhook({ object: "user", entry: [] }, deps)).toEqual([]);

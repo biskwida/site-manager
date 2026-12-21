@@ -24,6 +24,8 @@ describe("rebrand to Claudia", () => {
         );
         expect(html).not.toContain(OLD);
         expect(html).toContain(lang === "bg" ? "Сайт от Claudia" : "Site by Claudia");
+        // The credit leads to Claudia's own page, whichever host serves the venue's site (never back to the site itself).
+        expect(html).toMatch(/<a href="https:\/\/getclaudia\.app"[^>]*>(?:Сайт от Claudia|Site by Claudia)<\/a>/);
       });
     }
   }

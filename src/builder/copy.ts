@@ -24,6 +24,8 @@ const BG = {
   nameBad: "Трябва ми името на заведението, от 2 до 80 знака. Как се казва?",
   type: "Какво е заведението? Например кафене, бар, ресторант или пекарна.",
   address: "Какъв е адресът? Улица, номер и град.",
+  /** The address came without its town: asked once, before the next question. */
+  whichTown: "В кой град или село е адресът?",
   hours: "Какво е работното време? Например „пон-пет 8-18, събота 9-14, неделя почивен ден“.",
   contact: "Телефон за връзка и Instagram, ако имате. Например „0888 123 456, @vasheto_kafene“.",
   special: "С какво е специално мястото? Две-три изречения с ваши думи: какво предлагате, каква е атмосферата, с какво се гордеете.",
@@ -84,7 +86,16 @@ const BG = {
     texts: "Текстовете са кратки. Напишете ми повече за мястото и ще ги допълня.",
   } satisfies Record<Todo, string>,
   next: (ch: Channel) =>
-    `Оттук нататък просто ми пишете какво да променя: „Капучиното става 3,20“, „Затворени сме на 24 декември“, или пратете снимка. Показвам ви промяната и вие я пускате с ✅${ch === "tg" ? "; /undo връща последната" : ""}.`,
+    [
+      "Оттук нататък просто ми пишете какво да променя. Например:",
+      "• „Капучиното става 3,20“ (нова цена)",
+      "• „Добави сандвич с кашкавал за 4,50“ (ново ястие)",
+      "• „Днешно предложение: пилешка супа за 4,20“ (оферта за деня)",
+      "• „Пусни съобщение: 20% отстъпка на тортите до неделя“ (промоция)",
+      "• „Баницата свърши“ или „Затворени сме на 24 декември“",
+      "• или пратете снимка и кажете къде да отиде",
+      `Показвам ви промяната и вие я пускате с ✅${ch === "tg" ? "; /undo връща последната" : ""}.`,
+    ].join("\n"),
   dashboard: (adminUrl: string) => `Табло (пазете линка, той е вашият ключ): ${adminUrl}`,
   socialNext: "Първа стъпка: отворете таблото и свържете Instagram или Facebook. След това ми пращате снимка или ми пишете какво да публикуваме.",
   socialToo: "За публикации в Instagram и Facebook ги свържете от таблото.",
@@ -105,6 +116,7 @@ const EN: typeof BG = {
   nameBad: "I need the venue's name, 2 to 80 characters. What is it called?",
   type: "What kind of place is it? For example a café, a bar, a restaurant or a bakery.",
   address: "What is the address? Street, number and town.",
+  whichTown: "Which town or city is the address in?",
   hours: "What are the opening hours? For example “Mon-Fri 8-18, Saturday 9-14, Sunday closed”.",
   contact: "A phone number and your Instagram, if you have one. For example “0888 123 456, @yourcafe”.",
   special: "What makes the place special? Two or three sentences in your own words: what you serve, the atmosphere, what you are proud of.",
@@ -156,7 +168,17 @@ const EN: typeof BG = {
     phone: "There is no phone number. Write “The phone is 0888 123 456”.",
     texts: "The texts are short. Tell me more about the place and I'll fill them in.",
   },
-  next: (ch) => `From now on just tell me what to change: “Cappuccino is 3.20 now”, “We're closed on 24 December”, or send a photo. I show you the change and you put it live with ✅${ch === "tg" ? "; /undo reverts the last one" : ""}.`,
+  next: (ch) =>
+    [
+      "From now on just tell me what to change. For example:",
+      "• “Cappuccino is 3.20 now” (a new price)",
+      "• “Add a cheese sandwich for 4.50” (a new dish)",
+      "• “Today's special: chicken soup for 4.20” (an offer for the day)",
+      "• “Put up a notice: 20% off all cakes until Sunday” (a promotion)",
+      "• “The banitsa is sold out” or “We're closed on 24 December”",
+      "• or send a photo and say where it goes",
+      `I show you the change and you put it live with ✅${ch === "tg" ? "; /undo reverts the last one" : ""}.`,
+    ].join("\n"),
   dashboard: (adminUrl) => `Dashboard (keep this link, it is your key): ${adminUrl}`,
   socialNext: "First step: open the dashboard and connect Instagram or Facebook. Then send me a photo or tell me what to post.",
   socialToo: "To post on Instagram and Facebook, connect them in the dashboard.",
@@ -200,7 +222,7 @@ export function hasExampleContact(text: string): boolean {
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const QUESTIONS: readonly string[] = [BG, EN].flatMap((c) => [c.name, c.nameSocial, c.type, c.address, c.hours, c.contact, c.special, c.menu, c.menuMore, c.photos, c.part]).map(squash);
+const QUESTIONS: readonly string[] = [BG, EN].flatMap((c) => [c.name, c.nameSocial, c.type, c.address, c.whichTown, c.hours, c.contact, c.special, c.menu, c.menuMore, c.photos, c.part]).map(squash);
 
 /** Whether a message is one of Claudia's own questions sent back (copied, quoted or forwarded): never an answer. */
 export function isOwnQuestion(text: string): boolean {
