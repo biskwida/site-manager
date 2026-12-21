@@ -33,7 +33,7 @@ if (remote) {
   const headers = { authorization: `Bearer ${secret}`, "content-type": "application/json" };
   const list = await fetch(`${remote}/api/ops/agent-lab`, { headers });
   if (!list.ok) {
-    console.error(`${remote}/api/ops/agent-lab answered ${list.status}: is it deployed, and is TICK_SECRET the deployment's?`);
+    console.error(`${remote}/api/ops/agent-lab answered ${list.status}: is it deployed with AGENT_LAB_ENABLED=true, and is TICK_SECRET the deployment's?`);
     process.exit(1);
   }
   const info = (await list.json()) as { model: string; effort: string; cases: string[] };

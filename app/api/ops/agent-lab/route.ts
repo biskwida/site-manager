@@ -3,7 +3,8 @@
 //   GET                          the eval case names
 //   POST { "case": "<name>" }    one eval case (exact name), checked: { pass, why, shown }
 //   POST { "steps": [...] }      a scripted conversation: { "say": "…" } | { "tap": "apply"|"change"|"cancel" } | { "role": "staff", "lang": "en" }
-// Only Claudia's ops people (OPS_EMAILS, signed in) or a caller with TICK_SECRET (Authorization: Bearer …).
+// Off (404) unless AGENT_LAB_ENABLED=true; then only Claudia's ops people (OPS_EMAILS, signed in) or a caller with TICK_SECRET
+// (Authorization: Bearer …), and at most LAB_RUNS_PER_DAY runs a day in all. Turn the flag off again after a test round.
 import { isChatLang } from "@/src/domain/types";
 import { getServerDeps } from "@/src/server/deps";
 import { isOpsUser } from "@/src/server/ops-backups";
@@ -14,9 +15,12 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const MAX_STEPS = 15;
+const LAB_RUNS_PER_DAY = 150;
+const enabled = () => process.env.AGENT_LAB_ENABLED?.trim().toLowerCase() === "true";
 const MAX_SAY = 2000;
 
 async function allowed(req: Request, tickSecret: string, opsEmails: readonly string[]): Promise<boolean> {
+  if (!enabled()) return false;
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (tickSecret && bearer === tickSecret) return true;
   return isOpsUser(await getSessionUser().catch(() => null), opsEmails);
@@ -46,6 +50,7 @@ export async function POST(req: Request) {
   const deps = await getServerDeps(() => undefined);
   if (!(await allowed(req, deps.config.tickSecret, deps.config.opsEmails))) return Response.json({ error: "not found" }, { status: 404 });
   if (!deps.config.anthropicApiKey) return Response.json({ error: "no ANTHROPIC_API_KEY" }, { status: 409 });
+  if (!(await deps.store.bumpRateLimit("agent-lab:runs", 24 * 3_600_000, LAB_RUNS_PER_DAY, new Date().toISOString()))) return Response.json({ error: `at most ${LAB_RUNS_PER_DAY} runs a day` }, { status: 429 });
   const cfg = { model: deps.config.agentModel, effort: deps.config.agentEffort, apiKey: deps.config.anthropicApiKey };
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (typeof body?.case === "string") {
