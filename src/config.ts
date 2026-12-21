@@ -47,6 +47,11 @@ export interface Config {
   /** For https://t.me/<bot>?start=<code> links on the wizard's done page. */
   telegramBotUsername: string | null;
   /**
+   * TELEGRAM_OLD_BOT_TOKEN: the bot Claudia used before her own @handle (@restaurant_site_manager_bot). Its webhook points at
+   * /api/telegram-moved, which tells anyone who writes there to open the new bot (src/server/telegram-moved.ts). null = route off.
+   */
+  telegramOldBotToken: string | null;
+  /**
    * CHAT_BUILDER_ENABLED (default false): a chat with no venue can build a site by answering questions (src/builder): it opens
    * t.me/<bot>?start=NEW or writes /new. Off = such a chat gets the no-access line, as before. Turn it on only after
    * supabase/migrations/2026-12-20-chat-built-sites.sql is applied (the publish writes created_via 'chat').
@@ -258,6 +263,7 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     rateSalt: optional("RATE_SALT") ?? "dev-salt",
     maxSitesPerDay: maxSites,
     telegramBotUsername: optional("TELEGRAM_BOT_USERNAME")?.replace(/^@/, "") ?? null,
+    telegramOldBotToken: optional("TELEGRAM_OLD_BOT_TOKEN"),
     chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
     chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
     chatBuilderSortModel: optional("CHAT_BUILDER_SORT_MODEL") ?? "claude-haiku-5-5",

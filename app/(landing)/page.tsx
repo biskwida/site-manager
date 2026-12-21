@@ -32,5 +32,15 @@ export default async function Page({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const [initialLang, user] = await Promise.all([readPageLang(firstParam(sp.lang), "en"), getSessionUser()]);
   const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
-  return <Landing initialLang={initialLang} signedIn={user !== null} contactEmail={email && EMAIL_RE.test(email) ? email : null} requiresCard={loadConfig(process.env, { lenient: true }).trialRequiresCard} />;
+  const config = loadConfig(process.env, { lenient: true });
+  const bot = config.telegramBotUsername;
+  return (
+    <Landing
+      initialLang={initialLang}
+      signedIn={user !== null}
+      contactEmail={email && EMAIL_RE.test(email) ? email : null}
+      requiresCard={config.trialRequiresCard}
+      telegramUrl={bot && /^\w{5,32}$/.test(bot) ? `https://t.me/${bot}` : null}
+    />
+  );
 }
