@@ -309,8 +309,8 @@ describe("POST /api/billing/checkout (handleCheckout)", () => {
     const res = await handleCheckout(post("/api/billing/checkout", { plan: "social", website: true }), venue.slug, d);
     expect(res.status).toBe(400);
     const err = ((await res.json()) as { error: { en: string; bg: string } }).error;
-    expect(err.en).toMatch(/Admin or Both/);
-    expect(err.bg).toMatch(/Admin или Both/);
+    expect(err.en).toMatch(/Website or Both/);
+    expect(err.bg).toMatch(/Сайт и Both/);
     expect(stripe.checkoutCalls).toHaveLength(0);
     expect(stripe.customerCalls).toHaveLength(0);
   });
@@ -420,7 +420,7 @@ describe("buying the website later (one-off Checkout)", () => {
     const social = await setup({ ...live, plan: "social" });
     const r = await ask(social.venue, social.d);
     expect(r.status).toBe(400);
-    expect(((await r.json()) as { error: { en: string } }).error.en).toMatch(/Admin or Both/);
+    expect(((await r.json()) as { error: { en: string } }).error.en).toMatch(/Website or Both/);
     expect((await ask((await setup({ ...live, billing_status: "paused" })).venue, (await setup({ ...live, billing_status: "paused" })).d)).status).toBe(409);
     const noSub = await setup({ site_mode: "own", site_url: "https://own.example", created_via: "start" });
     expect((await ask(noSub.venue, noSub.d)).status).toBe(409);

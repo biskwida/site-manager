@@ -113,7 +113,7 @@ const BG = {
     return `${what} не са включени във вашия план ${plan}. Вижте плановете и ще го направя веднага: ${url}`;
   },
   /** The plan's name in a sentence. */
-  planName: { admin: "Admin", social: "Социални мрежи", both: "Both" } as Record<"admin" | "social" | "both", string>,
+  planName: { admin: "Сайт", social: "Социални мрежи", both: "Both" } as Record<"admin" | "social" | "both", string>,
   /** Comment replies (2026-10-15): the separate monthly cap on replies and moderations. */
   commentLimitReached: (limit: number, used: number, resetsOn: string) => `Лимитът от ${limit} отговора на коментари за този месец е достигнат (${used}/${limit}). Нови отговори от ${dayMonth(resetsOn, MONTHS_BG)}.`,
   /** Another owner tapped first on a comment proposal; `channel` is a CHANNEL_NAMES value. */
@@ -212,7 +212,7 @@ const EN: typeof BG = {
     const what = { site: "Website changes", social: "Social media posts", comments: "Comment replies", boost: "Ads" }[feature];
     return `${what} aren't included in your ${plan} plan. See the plans and I'll do this right away: ${url}`;
   },
-  planName: { admin: "Admin", social: "Social media", both: "Both" },
+  planName: { admin: "Website", social: "Social media", both: "Both" },
   commentLimitReached: (limit, used, resetsOn) => `This month's limit of ${limit} comment replies is reached (${used}/${limit}). New replies from ${dayMonth(resetsOn, MONTHS_EN)}.`,
   decidedByOther: (decision, channel) => (decision === "apply" ? `✅ Answered by another owner (${channel})` : `❌ Declined by another owner (${channel})`),
   alreadyDecided: "Already decided.",

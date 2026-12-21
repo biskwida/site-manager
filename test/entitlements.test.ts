@@ -158,7 +158,7 @@ describe("plan gating in the agent", () => {
     };
     const r = await call(tools, "social_post", { summary_bg: "Пост", summary_en: "Post", media_id: photo.id, caption: "Здравейте", targets: ["facebook_post"] });
     expect(r.error).toContain("(not_in_plan)");
-    expect(r.error).toContain(copy("bg").notInPlanRefusal("social", "Admin", LINK));
+    expect(r.error).toContain(copy("bg").notInPlanRefusal("social", "Сайт", LINK));
     expect(r.error).toContain(LINK);
     expect(r.error).toContain("nothing was proposed");
   });

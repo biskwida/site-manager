@@ -9,10 +9,6 @@ export type Lang = PageLang;
 export const COFFIQUE_URL = "https://coffique.vercel.app";
 export const TELEGRAM_URL = "https://t.me/restaurant_site_manager_bot";
 
-/** The six jobs, in tab order. Each has a "you send" and a "you get" picture under /landing/jobs/<lang>/<key>-send|get.jpg. */
-export const JOB_KEYS = ["voice", "photo", "hashtags", "posted", "comments", "plan"] as const;
-export type JobKey = (typeof JOB_KEYS)[number];
-
 /** The four business tiles, each with a photo at /landing/photos/<key>.jpg. */
 export const BUSINESS_KEYS = ["bakery", "bistro", "barber", "flowers"] as const;
 
@@ -78,20 +74,17 @@ export const copy = {
     },
     jobs: {
       h1: "One chat does ",
-      h2: "six jobs.",
-      sub: "Tap a job to see what you send and what you get back.",
-      web: "Your website",
-      social: "Your social media",
-      send: "You send",
-      get: "You get",
-      items: {
-        voice: { t: "Update my website", d: "Say “Cappuccino is 4.20 now.” Claudia shows you the change, you tap Apply, and the new price is on your website.", head: "Your website, updated", sendAlt: "A voice note in the chat with Claudia changing the cappuccino price", getAlt: "The café’s website menu showing the new cappuccino price" },
-        photo: { t: "Make my photo look good", d: "Same product, better light and setting. Restyled from your own photo.", head: "Same cup. A picture worth posting.", sendAlt: "A phone photo of a coffee sent to Claudia in the chat", getAlt: "The phone photo next to the improved picture Claudia made" },
-        hashtags: { t: "Write my caption", d: "A caption and popular hashtags, written for your business and your city, in your language.", head: "Caption and hashtags, written for you", sendAlt: "Claudia showing the caption and hashtags with Apply, Change and Cancel buttons", getAlt: "An Instagram post with the caption and hashtags Claudia wrote" },
-        posted: { t: "Post it for me", d: "Post and story go out together on Instagram and Facebook, and only after you approve.", head: "Live on Instagram and Facebook", sendAlt: "Claudia confirming the post was applied", getAlt: "The post and the story live on Instagram and Facebook" },
-        comments: { t: "Answer my comments", d: "Claudia drafts the reply from your real offer. You approve, she answers.", head: "Comments answered", sendAlt: "Claudia showing a new Instagram comment and her suggested reply", getAlt: "The Instagram post with the customer’s comment and the reply" },
-        plan: { t: "Plan my week", d: "Every week you get a plan: what to film and what to post, so your social media keeps growing.", head: "Your week, planned", sendAlt: "Claudia sending the plan for the week in the chat", getAlt: "A week plan with three posts and two stories" },
-      } satisfies Record<JobKey, { t: string; d: string; head: string; sendAlt: string; getAlt: string }>,
+      h2: "all of this.",
+      sub: "Each job starts with a message from you and ends with your Apply.",
+      soon: "Coming soon",
+      live: "Live",
+      web: { t: "Update my website", d: "Say “Cappuccino is 4.20 now.” The new price is on your website.", voice: "“Cappuccino is 4.20 now”", reply: "Cappuccino 4.00 € → 4.20 €. Apply this?", menu: "Your website · Menu", items: [["Espresso", "2.50 €"], ["Cappuccino", "4.20 €", "4.00 €"], ["Latte", "4.90 €"]] as string[][], voiceLabel: "A voice note" },
+      photo: { t: "Make my photo look good", d: "Same product, better light and setting.", beforeAlt: "A phone photo of a cappuccino", afterAlt: "The same cappuccino in better light" },
+      caption: { t: "Write my caption", d: "Caption and hashtags for your business and your city, in your language.", text: "Good morning, Sofia. The cappuccino is ready.", tags: ["#sofia", "#coffee", "#cappuccino"] },
+      posted: { t: "Post it for me", d: "Post and story go out together, and only after you approve.", done: "Post and story, posted" },
+      comments: { t: "Answer my comments", d: "Claudia drafts the reply from your real offer. You approve.", who: "A customer", q: "Do you have oat milk?", you: "Your reply", a: "Yes, we do. See you soon!" },
+      plan: { t: "Plan my week", d: "Every week you get a plan: what to film and what to post.", days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], post: "Post", story: "Story" },
+      google: { t: "Keep my Google profile right", d: "Opening hours, holidays and replies to reviews.", head: "Your Google profile · Hours", rows: [["Wed 23 Dec", "8:00 to 19:00"], ["Thu 24 Dec", "Closed", "8:00 to 19:00"]] as string[][] },
     },
     google: {
       soon: "Coming soon",
@@ -231,20 +224,17 @@ export const copy = {
     },
     jobs: {
       h1: "Един чат върши ",
-      h2: "шест неща.",
-      sub: "Докосни задача, за да видиш какво пращаш и какво получаваш.",
-      web: "Твоят сайт",
-      social: "Твоите социални мрежи",
-      send: "Пращаш",
-      get: "Получаваш",
-      items: {
-        voice: { t: "Обнови сайта ми", d: "Кажи „Капучиното вече е 4,20.“ Клаудия ти показва промяната, натискаш Приложи и новата цена е на сайта ти.", head: "Сайтът ти, обновен", sendAlt: "Гласово съобщение в чата с Клаудия, което сменя цената на капучиното", getAlt: "Менюто на сайта на кафенето с новата цена на капучиното" },
-        photo: { t: "Направи снимката ми хубава", d: "Същият продукт, по-добра светлина и обстановка. Направена от твоята собствена снимка.", head: "Същата чаша. Снимка, която си струва да се публикува.", sendAlt: "Снимка на кафе от телефона, пратена на Клаудия в чата", getAlt: "Снимката от телефона до подобрената снимка, която направи Клаудия" },
-        hashtags: { t: "Напиши текста ми", d: "Текст и популярни хаштагове, написани за твоя бизнес и твоя град, на твоя език.", head: "Текст и хаштагове, написани за теб", sendAlt: "Клаудия показва текста и хаштаговете с бутони Приложи, Промени и Откажи", getAlt: "Публикация в Instagram с текста и хаштаговете, написани от Клаудия" },
-        posted: { t: "Публикувай вместо мен", d: "Пост и история излизат заедно в Instagram и Facebook, и то само след твоето одобрение.", head: "Онлайн в Instagram и Facebook", sendAlt: "Клаудия потвърждава, че публикацията е приложена", getAlt: "Постът и историята, публикувани в Instagram и Facebook" },
-        comments: { t: "Отговаряй на коментарите ми", d: "Клаудия подготвя отговора според истинската ти оферта. Ти одобряваш, тя отговаря.", head: "Коментарите са отговорени", sendAlt: "Клаудия показва нов коментар в Instagram и отговора, който предлага", getAlt: "Публикацията в Instagram с коментара на клиента и отговора" },
-        plan: { t: "Планирай седмицата ми", d: "Всяка седмица получаваш план: какво да снимаш и какво да публикуваш, за да растат социалните ти мрежи.", head: "Седмицата ти, планирана", sendAlt: "Клаудия праща плана за седмицата в чата", getAlt: "План за седмицата с три поста и две истории" },
-      } satisfies Record<JobKey, { t: string; d: string; head: string; sendAlt: string; getAlt: string }>,
+      h2: "всичко това.",
+      sub: "Всяка задача започва със съобщение от теб и завършва с твоето „Приложи“.",
+      soon: "Очаквайте скоро",
+      live: "Онлайн",
+      web: { t: "Обнови сайта ми", d: "Кажи „Капучиното вече е 4,20.“ Новата цена е на сайта ти.", voice: "„Капучиното вече е 4,20“", reply: "Капучино 4,00 € → 4,20 €. Да приложа ли?", menu: "Твоят сайт · Меню", items: [["Еспресо", "2,50 €"], ["Капучино", "4,20 €", "4,00 €"], ["Лате", "4,90 €"]] as string[][], voiceLabel: "Гласово съобщение" },
+      photo: { t: "Направи снимката ми хубава", d: "Същият продукт, по-добра светлина и обстановка.", beforeAlt: "Снимка на капучино от телефона", afterAlt: "Същото капучино на по-добра светлина" },
+      caption: { t: "Напиши текста ми", d: "Текст и хаштагове за твоя бизнес и твоя град, на твоя език.", text: "Добро утро, София. Капучиното е готово.", tags: ["#софия", "#кафе", "#капучино"] },
+      posted: { t: "Публикувай вместо мен", d: "Пост и история излизат заедно и само след твоето одобрение.", done: "Пост и история, публикувани" },
+      comments: { t: "Отговаряй на коментарите ми", d: "Клаудия подготвя отговора според истинската ти оферта. Ти одобряваш.", who: "Клиент", q: "Имате ли овесено мляко?", you: "Твоят отговор", a: "Да, имаме. До скоро!" },
+      plan: { t: "Планирай седмицата ми", d: "Всяка седмица получаваш план: какво да снимаш и какво да публикуваш.", days: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"], post: "Пост", story: "История" },
+      google: { t: "Поддържай профила ми в Google точен", d: "Работно време, почивни дни и отговори на отзиви.", head: "Профилът ти в Google · Работно време", rows: [["Ср, 23 дек.", "8:00 до 19:00"], ["Чт, 24 дек.", "Затворено", "8:00 до 19:00"]] as string[][] },
     },
     google: {
       soon: "Очаквайте скоро",

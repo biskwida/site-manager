@@ -1,6 +1,6 @@
 "use client";
 // The getclaudia.app landing page, built from the approved mockup (design canvas "Landing page (EN), interactive", 2026-12-21):
-// hero with the demo video, the try-it chat, four businesses, before/after photo, six jobs, Google (coming soon), "Nothing goes
+// hero with the demo video, the try-it chat, four businesses, before/after photo, "all of this" job tiles, Google (coming soon), "Nothing goes
 // live without you", pricing, questions and the closing call to action. Every string is in src/landing/copy.ts (EN + BG).
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
@@ -8,7 +8,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { startPath } from "@/src/auth/start-links";
-import { BUSINESS_KEYS, copy, COFFIQUE_URL, JOB_KEYS, TELEGRAM_URL, trialLine, type Copy, type Lang } from "@/src/landing/copy";
+import { BUSINESS_KEYS, copy, COFFIQUE_URL, TELEGRAM_URL, trialLine, type Copy, type Lang } from "@/src/landing/copy";
 import { LANG_STORAGE_KEY, persistLang, resolveClientLang } from "@/src/landing/lang";
 import { ChatDemo } from "./ChatDemo";
 
@@ -67,7 +67,7 @@ export function Landing({ initialLang, signedIn, contactEmail, requiresCard }: L
         </Section>
         <Businesses t={t} />
         <Photo t={t} />
-        <Jobs t={t} lang={lang} />
+        <Jobs t={t} />
         <Google t={t} />
         <Trust t={t} />
         <Pricing t={t} lang={lang} />
@@ -402,119 +402,160 @@ function Compare({ t }: { t: Copy }) {
   );
 }
 
-const JOB_SIZES: Record<(typeof JOB_KEYS)[number], { w: number; h: number }> = {
-  voice: { w: 719, h: 790 },
-  photo: { w: 862, h: 576 },
-  hashtags: { w: 884, h: 795 },
-  posted: { w: 823, h: 800 },
-  comments: { w: 823, h: 800 },
-  plan: { w: 887, h: 564 },
-};
+const TickDot = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden className="flex-none">
+    <circle cx="12" cy="12" r="11" fill="#684479" />
+    <path d="M7 12.5l3.4 3.4L17 9" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
-function Jobs({ t, lang }: { t: Copy; lang: Lang }) {
-  const [tab, setTab] = useState(0);
-  const [auto, setAuto] = useState(true);
-  const sec = useRef<HTMLElement>(null);
-  const row = useRef<HTMLDivElement>(null);
-  const center = (k: number) => {
-    const r = row.current;
-    if (!r || r.scrollWidth <= r.clientWidth + 4) return;
-    const b = r.querySelectorAll<HTMLElement>(".lp-tab")[k];
-    if (b) r.scrollTo({ left: Math.max(0, b.offsetLeft - r.offsetLeft - (r.clientWidth - b.offsetWidth) / 2), behavior: "smooth" });
-  };
-  // Wide screens: once the section is seen, the tabs move on by themselves every 5.2 s, six times, until the visitor picks one.
-  useEffect(() => {
-    const el = sec.current;
-    if (!el || !auto) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || window.innerWidth <= 760 || !("IntersectionObserver" in window)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setAuto(false);
-      return;
-    }
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let ticks = 0;
-    const io = new IntersectionObserver(
-      (e) => {
-        if (!e[0]?.isIntersecting || timer) return;
-        io.disconnect();
-        timer = setInterval(() => {
-          ticks++;
-          setTab((x) => (x + 1) % JOB_KEYS.length);
-          if (ticks >= 6) {
-            clearInterval(timer);
-            setAuto(false);
-          }
-        }, 5200);
-      },
-      { threshold: 0.25 },
-    );
-    io.observe(el);
-    return () => {
-      io.disconnect();
-      clearInterval(timer);
-    };
-  }, [auto]);
-  const pick = (k: number) => {
-    setAuto(false);
-    setTab(k);
-    center(k);
-  };
-  const tabBtn = (k: number) => {
-    const j = t.jobs.items[JOB_KEYS[k]];
-    return (
-      <button key={k} type="button" className={`lp-tab ${auto ? "auto" : ""}`} aria-pressed={tab === k} onClick={() => pick(k)}>
-        <span className="block text-lg leading-6 font-semibold">{j.t}</span>
-        <span className="more">
-          <span className="min-h-0 overflow-hidden">
-            <span className="block pt-1.5 font-normal text-lp-ink-2">{j.d}</span>
-          </span>
-        </span>
-        <span className="bar" aria-hidden />
-      </button>
-    );
-  };
+const Wave = () => (
+  <svg width="62" height="18" viewBox="0 0 62 18" aria-hidden className="flex-none">
+    <g fill="currentColor">
+      {[6, 12, 18, 10, 14, 18, 8, 16, 12, 6, 12].map((h, i) => (
+        <rect key={i} x={i * 6} y={(18 - h) / 2} width="3" height={h} rx="1.5" />
+      ))}
+    </g>
+  </svg>
+);
+
+/** One row of a small drawn list: name, price (or hours), and the old value struck through when it just changed. */
+const MiniRow = ({ r }: { r: string[] }) => (
+  <div className={`lp-mrow ${r[2] ? "hi" : ""}`}>
+    <span>{r[0]}</span>
+    <span className="whitespace-nowrap">
+      {r[2] ? <s>{r[2]}</s> : null}
+      {r[1]}
+    </span>
+  </div>
+);
+
+function Tile({ span, soon, title, line, extra, children }: { span: "s7" | "s5" | "s4"; soon?: boolean; title: string; line: string; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section ref={sec} id="jobs" aria-labelledby="jobs-h" className="mx-auto max-w-[1200px] px-6 pb-[clamp(72px,9vw,128px)]">
+    <article className={`lp-jt ${span} ${soon ? "soon" : ""}`}>
+      <div>
+        <h3 className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {title}
+          {extra}
+        </h3>
+        <p className="mt-1 text-lp-ink-2">{line}</p>
+      </div>
+      <div className="mt-auto">{children}</div>
+    </article>
+  );
+}
+
+/** "One chat does all of this.": seven drawn tiles (the mockup's Jobs B board, Tanya's pick). The Google tile is "Coming soon". */
+function Jobs({ t }: { t: Copy }) {
+  const j = t.jobs;
+  return (
+    <Section id="jobs" labelledBy="jobs-h">
       <Reveal className="mb-[clamp(28px,4vw,48px)] flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
         <h2 id="jobs-h" className="lp-h1">
-          <Two a={t.jobs.h1} b={t.jobs.h2} />
+          <Two a={j.h1} b={j.h2} />
         </h2>
-        <p className="lp-lead max-w-[30ch]">{t.jobs.sub}</p>
+        <p className="lp-lead max-w-[36ch]">{j.sub}</p>
       </Reveal>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-6">
-        <div ref={row} className="lp-tabs">
-          <p className="grp mb-0.5 ml-5 text-sm font-semibold text-lp-accent">{t.jobs.web}</p>
-          {tabBtn(0)}
-          <p className="grp mt-3.5 mb-0.5 ml-5 text-sm font-semibold text-lp-accent">{t.jobs.social}</p>
-          {[1, 2, 3, 4, 5].map(tabBtn)}
-        </div>
-        <div className="lp-card grid min-w-0 flex-[999_1_520px] overflow-hidden rounded-[clamp(24px,3vw,36px)]">
-          {JOB_KEYS.map((k, i) => {
-            const j = t.jobs.items[k];
-            const on = tab === i;
-            return (
-              <div key={k} className={`lp-stage flex flex-col gap-5 p-[clamp(20px,3vw,40px)] ${on ? "on" : ""}`} aria-hidden={!on}>
-                <h3 className="lp-h2 text-[clamp(24px,2.3vw,32px)] leading-[1.2]">{j.head}</h3>
-                <p className="lp-sdesc -mt-2.5 text-lp-ink-2">{j.d}</p>
-                <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-4">
-                  <figure className="m-0 flex flex-[0_1_250px] flex-col gap-2">
-                    <figcaption className="text-sm font-semibold text-lp-ink-2">{t.jobs.send}</figcaption>
-                    <Image src={`/landing/jobs/${lang}/${k}-send.jpg`} alt={j.sendAlt} width={436} height={876} sizes="250px" className="block h-auto w-full" />
-                  </figure>
-                  <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="lp-arr flex-none text-lp-accent">
-                    <path d="M4 12h15M13 6l6 6-6 6" />
-                  </svg>
-                  <figure className="m-0 flex max-w-[520px] flex-[1_1_300px] flex-col gap-2">
-                    <figcaption className="text-sm font-semibold text-lp-accent">{t.jobs.get}</figcaption>
-                    <Image src={`/landing/jobs/${lang}/${k}-get.jpg`} alt={j.getAlt} width={JOB_SIZES[k].w} height={JOB_SIZES[k].h} sizes="(min-width: 900px) 480px, 90vw" className="block h-auto max-h-[480px] w-full object-contain" />
-                  </figure>
+      <Reveal className="lp-bento">
+        <Tile span="s7" title={j.web.t} line={j.web.d}>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3.5">
+            <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-2">
+              <p className="lp-bub me flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="sr-only">{j.web.voiceLabel}: </span>
+                <Wave />
+                <span>{j.web.voice}</span>
+              </p>
+              <p className="lp-bub c">{j.web.reply}</p>
+            </div>
+            <div className="min-w-0 flex-[1_1_260px]">
+              <div className="lp-mini">
+                <div className="lp-mhead">
+                  <span className="text-sm font-semibold">{j.web.menu}</span>
+                  <span className="lp-badge">{j.live}</span>
+                </div>
+                <div className="px-1.5 pt-1.5 pb-2">
+                  {j.web.items.map((r) => (
+                    <MiniRow key={r[0]} r={r} />
+                  ))}
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </div>
-    </section>
+            </div>
+          </div>
+        </Tile>
+        <Tile span="s5" title={j.photo.t} line={j.photo.d}>
+          <div className="grid grid-cols-2 gap-2">
+            <figure className="relative m-0">
+              <Image src="/landing/photos/photo-before.jpg" alt={j.photo.beforeAlt} width={800} height={1000} sizes="240px" className="block aspect-square h-auto w-full rounded-[14px] object-cover" />
+              <figcaption className="lp-phcap">{t.photo.yours}</figcaption>
+            </figure>
+            <figure className="relative m-0">
+              <Image src="/landing/photos/photo-after.jpg" alt={j.photo.afterAlt} width={782} height={980} sizes="240px" className="block aspect-square h-auto w-full rounded-[14px] object-cover" />
+              <figcaption className="lp-phcap">{t.photo.hers}</figcaption>
+            </figure>
+          </div>
+        </Tile>
+        <Tile span="s4" title={j.caption.t} line={j.caption.d}>
+          <div className="lp-mini px-4 py-3.5">
+            <p>{j.caption.text}</p>
+            <p className="mt-2.5 flex flex-wrap gap-1.5">
+              {j.caption.tags.map((x) => (
+                <span key={x} className="lp-tag">{x}</span>
+              ))}
+            </p>
+          </div>
+        </Tile>
+        <Tile span="s4" title={j.posted.t} line={j.posted.d}>
+          <div className="flex flex-col gap-2">
+            {["Instagram", "Facebook"].map((n) => (
+              <div key={n} className="lp-dest">
+                <TickDot />
+                <span>
+                  {n}
+                  <i>{j.posted.done}</i>
+                </span>
+              </div>
+            ))}
+          </div>
+        </Tile>
+        <Tile span="s4" title={j.comments.t} line={j.comments.d}>
+          <div className="lp-mini flex flex-col gap-2.5 px-4 py-3.5">
+            <p>
+              <span className="block text-sm font-semibold text-lp-ink-2">{j.comments.who}</span>
+              {j.comments.q}
+            </p>
+            <p className="rounded-xl bg-lp-soft px-3 py-2.5">
+              <span className="block text-sm font-semibold text-lp-accent">{j.comments.you}</span>
+              {j.comments.a}
+            </p>
+          </div>
+        </Tile>
+        <Tile span="s7" title={j.plan.t} line={j.plan.d}>
+          <div className="lp-wk">
+            {j.plan.days.map((d, i) => {
+              const kind = [0, 3, 5].includes(i) ? "on" : [1, 4].includes(i) ? "st" : "";
+              return (
+                <div key={d} className={kind}>
+                  <b>{d}</b>
+                  {kind === "on" ? j.plan.post : kind === "st" ? j.plan.story : null}
+                </div>
+              );
+            })}
+          </div>
+        </Tile>
+        <Tile span="s5" soon title={j.google.t} line={j.google.d} extra={<span className="lp-next">{j.soon}</span>}>
+          <div className="lp-mini border-dashed border-[#bfa9cb]">
+            <div className="lp-mhead border-dashed">
+              <span className="text-sm font-semibold">{j.google.head}</span>
+            </div>
+            <div className="px-1.5 pt-1.5 pb-2">
+              {j.google.rows.map((r) => (
+                <MiniRow key={r[0]} r={r} />
+              ))}
+            </div>
+          </div>
+        </Tile>
+      </Reveal>
+    </Section>
   );
 }
 

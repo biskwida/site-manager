@@ -361,7 +361,7 @@ export async function handleWebsiteDraft(req: Request, slug: string, d: OwnerGat
     if ("response" in gate) return gate.response;
     // With billing on, the website is the paid add-on: Admin or Both with the 199 € setup paid in Checkout (website_fee_paid).
     if (d.config.billingEnabled && !websiteAllowed(gate.venue))
-      throw new WizardError("payment_required", 402, "Сайтът е платена добавка към Admin или Both. Изберете план, за да го добавите.", "The website is a paid add-on to Admin or Both. Choose a plan to add it.");
+      throw new WizardError("payment_required", 402, "Сайтът е платена добавка към плановете Сайт и Both. Изберете план, за да го добавите.", "The website is a paid add-on to the Website or Both plan. Choose a plan to add it.");
     const { venue, token } = await startDraftForVenue(d.store, gate.venue.id, gate.user);
     const secure = d.config.publicBaseUrl.startsWith("https://");
     return Response.json({ url: `/new/${venue.id}` }, { headers: { ...NO_STORE, "set-cookie": serializeDraftCookie(venue.id, token, { secure }) } });
