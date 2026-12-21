@@ -1,4 +1,5 @@
 // src/bot/copy.ts
+import { PREVIEW_DELETE_DAYS } from "../billing/preview";
 import type { Channel } from "../channels/ref";
 import type { Lang, Role } from "../domain/types";
 import type { InviteView, MemberView } from "./members";
@@ -82,15 +83,19 @@ const BG = {
   /** The refusal of a change once the preview is over. */
   previewEndedRefusal: (how: string) => `Прегледът на сайта ви приключи, затова не приемам нови промени. Всичко е запазено. ${how}`,
   /** Reminder "soon": `days` whole days left, `when` = "19 януари". */
-  previewEndsSoon: (days: number, when: string, how: string) => `Прегледът на сайта ви свършва след ${days === 1 ? "1 ден" : `${days} дни`}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
+  previewEndsSoon: (days: number, when: string, how: string) => `Прегледът на сайта ви свършва след ${days === 1 ? "1 ден" : `${days} дни`}, на ${when}. След това страницата се скрива, а всичко се пази още ${PREVIEW_DELETE_DAYS} дни. ${how}`,
   /** The last reminder, the day before the end (`today` when the end falls on the same calendar day). */
-  previewEndsTomorrow: (today: boolean, when: string, how: string) => `Прегледът на сайта ви свършва ${today ? "днес" : "утре"}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
+  previewEndsTomorrow: (today: boolean, when: string, how: string) => `Прегледът на сайта ви свършва ${today ? "днес" : "утре"}, на ${when}. След това страницата се скрива, а всичко се пази още ${PREVIEW_DELETE_DAYS} дни. ${how}`,
   /** connect_social (src/agent/connect-tools.ts): the one-tap links, one block per network. */
   connectLinks: (links: { network: "instagram" | "facebook"; url: string }[]) =>
     [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅."].join("\n\n"),
   connectInDashboard: (url: string) => `Свързването става от таблото, карта „Facebook и Instagram“. Влезте с вашия имейл:\n${url}`,
   /** Reminder "ended". */
-  previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Нищо не е изтрито. ${how}`,
+  previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Всичко се пази ${PREVIEW_DELETE_DAYS} дни. ${how}`,
+  /** An ended, unpaid and unused preview is deleted (src/billing/preview-delete.ts): the warning a week or more before, and the goodbye. */
+  previewDeleteSoon: (name: string, when: string, how: string) =>
+    `Сайтът ви ${name} е скрит, откакто прегледът приключи, и оттогава никой не го е ползвал. На ${when} ще го изтрия окончателно, заедно с менюто, снимките и текстовете. ${how} Или просто ми пишете тук и ще го запазя.`,
+  previewDeleted: (name: string) => `Изтрих сайта ${name} заедно с менюто, снимките и текстовете, както ви писах по-рано. Можете да направите нов по всяко време: напишете /new.`,
   /** /live answers. */
   liveAlready: (url: string) => `Сайтът ви вече е истински: ${url}`,
   liveNoSite: "Към този чат няма сайт в преглед.",
@@ -209,12 +214,15 @@ const EN: typeof BG = {
   goLiveAsk: "To put the site live, write /live to me.",
   previewLimitReached: (limit, how) => `You've used all ${limit} changes of the preview, so new changes wait until the site is live. Undo still works. ${how}`,
   previewEndedRefusal: (how) => `Your site preview has ended, so I'm not taking new changes. Everything is saved. ${how}`,
-  previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
-  previewEndsTomorrow: (today, when, how) => `Your site preview ends ${today ? "today" : "tomorrow"}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
+  previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden, and everything is kept for ${PREVIEW_DELETE_DAYS} more days. ${how}`,
+  previewEndsTomorrow: (today, when, how) => `Your site preview ends ${today ? "today" : "tomorrow"}, on ${when}. After that the page is hidden, and everything is kept for ${PREVIEW_DELETE_DAYS} more days. ${how}`,
   connectLinks: (links) =>
     [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅."].join("\n\n"),
   connectInDashboard: (url) => `Connecting is done in the dashboard, on the "Facebook and Instagram" card. Log in with your email:\n${url}`,
-  previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Nothing is deleted. ${how}`,
+  previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Everything is kept for ${PREVIEW_DELETE_DAYS} days. ${how}`,
+  previewDeleteSoon: (name, when, how) =>
+    `Your site ${name} has been hidden since its preview ended, and nobody has used it since. On ${when} I will delete it for good, with its menu, photos and texts. ${how} Or just write to me here and I will keep it.`,
+  previewDeleted: (name) => `I deleted the site ${name} with its menu, photos and texts, as I wrote to you earlier. You can build a new one any time: write /new.`,
   liveAlready: (url) => `Your site is already live: ${url}`,
   liveNoSite: "There is no preview site in this chat.",
   liveOwnerOnly: "Only the owner can put the site live.",

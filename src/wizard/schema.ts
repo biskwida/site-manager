@@ -85,6 +85,9 @@ export type ChatBuildPart = (typeof CHAT_BUILD_PARTS)[number];
 /** Longest answer kept per question (a typed menu may be longer than the rest). */
 export const CHAT_ANSWER_MAX = 1200;
 export const CHAT_MENU_MAX = 6000;
+/** Longest caption kept with a menu-step photo, and how many are kept (a few more than the photos one build takes). */
+export const CHAT_PHOTO_NOTE_MAX = 300;
+export const CHAT_PHOTO_NOTES_MAX = 12;
 /**
  * A site being built in the chat: the open question and the owner's answers as they wrote them (src/builder turns them into the
  * draft's fields when the last one is in). Written by the server only; the wizard's PUT patch cannot write it.
@@ -109,6 +112,11 @@ export interface ChatBuild {
    * (answered or not), so it is asked once per build. Absent = not asked yet.
    */
   ask_town?: "open" | "done";
+  /**
+   * The owner's own words sent with a photo while the menu was asked for ("нашата сьомга"), by the photo's media id. They tell the
+   * build which dish a photo shows (src/builder/dish-photos.ts). Absent = no photo came with words.
+   */
+  photo_notes?: Record<string, string>;
 }
 
 export interface WizardDraft {
@@ -186,6 +194,10 @@ export const ChatBuildSchema = z.object({
   building_at: z.string().max(40).nullable(),
   misses: z.number().int().min(0).max(1000).optional(),
   ask_town: z.enum(["open", "done"]).optional(),
+  photo_notes: z
+    .record(z.string().min(1).max(64), Short(CHAT_PHOTO_NOTE_MAX))
+    .refine((o) => Object.keys(o).length <= CHAT_PHOTO_NOTES_MAX, { message: "too many photo notes" })
+    .optional(),
 }) satisfies z.ZodType<ChatBuild>;
 
 export const WizardDraftSchema = z.object({

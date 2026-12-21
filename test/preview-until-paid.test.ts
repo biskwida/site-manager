@@ -511,7 +511,7 @@ describe("the preview's reminders", () => {
     const s = await setup({ daysAgo: 11.5 });
     const tick = (now: Date) => runTick({ store: s.store, messenger: s.messenger, now });
     expect((await tick(T0)).preview_reminders).toBe(1);
-    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва след 3 дни, на 23 декември. След това страницата се скрива (нищо не се изтрива). За да стане сайтът истински, напишете ми /live."]);
+    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва след 3 дни, на 23 декември. След това страницата се скрива, а всичко се пази още 90 дни. За да стане сайтът истински, напишете ми /live."]);
     expect(s.messenger.sent[0].proactive).toBe(true);
     expect(s.texts(STAFF)).toEqual([]);
     expect((await tick(T0)).preview_reminders).toBeUndefined();
@@ -519,14 +519,14 @@ describe("the preview's reminders", () => {
     // The day before (22 December 23:14 in Sofia; the preview ends on the 23rd at 23:00): once, however many ticks run in that day.
     const dayBefore = new Date(T0.getTime() + 1.51 * DAY);
     expect((await tick(dayBefore)).preview_reminders).toBe(1);
-    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви свършва утре, на 23 декември. След това страницата се скрива (нищо не се изтрива). За да стане сайтът истински, напишете ми /live.");
+    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви свършва утре, на 23 декември. След това страницата се скрива, а всичко се пази още 90 дни. За да стане сайтът истински, напишете ми /live.");
     expect((await tick(dayBefore)).preview_reminders).toBeUndefined();
     // The same day as the end: still nothing new.
     expect((await tick(new Date(T0.getTime() + 2.4 * DAY))).preview_reminders).toBeUndefined();
     expect(s.texts()).toHaveLength(2);
     const after = new Date(T0.getTime() + 3 * DAY);
     expect((await tick(after)).preview_reminders).toBe(1);
-    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви приключи и страницата е скрита засега. Нищо не е изтрито. За да стане сайтът истински, напишете ми /live.");
+    expect(s.texts().at(-1)).toBe("Прегледът на сайта ви приключи и страницата е скрита засега. Всичко се пази 90 дни. За да стане сайтът истински, напишете ми /live.");
     expect((await tick(new Date(after.getTime() + 10 * DAY))).preview_reminders).toBeUndefined();
     expect(s.texts()).toHaveLength(3);
     expect((await s.fresh()).preview_reminder_sent).toBe("ended");
@@ -535,7 +535,7 @@ describe("the preview's reminders", () => {
   it("a preview first seen on its last day gets the day-before reminder alone, saying \"today\" when the end is the same day", async () => {
     const s = await setup({ daysAgo: 13.9 }); // ends in 2.4 hours, today in Sofia
     expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(1);
-    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва днес, на 21 декември. След това страницата се скрива (нищо не се изтрива). За да стане сайтът истински, напишете ми /live."]);
+    expect(s.texts()).toEqual(["Прегледът на сайта ви свършва днес, на 21 декември. След това страницата се скрива, а всичко се пази още 90 дни. За да стане сайтът истински, напишете ми /live."]);
     expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(0);
     // Made a preview again by the operator: a new preview, so its reminders start over.
     await s.store.updateVenue(s.venue.id, { preview_since: iso(-13.5), preview_reminder_sent: null });
@@ -547,9 +547,9 @@ describe("the preview's reminders", () => {
     const s = await setup({ daysAgo: 12.5, billing: true });
     await s.store.setMemberLang(s.venue.id, OWNER, "en");
     expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, T0)).toBe(1);
-    expect(s.texts()).toEqual([`Your site preview ends in 2 days, on 22 December. After that the page is hidden (nothing is deleted). To put the site live, choose a plan: ${BASE}/billing/agala`]);
+    expect(s.texts()).toEqual([`Your site preview ends in 2 days, on 22 December. After that the page is hidden, and everything is kept for 90 more days. To put the site live, choose a plan: ${BASE}/billing/agala`]);
     expect(await sendPreviewReminders({ store: s.store, messenger: s.messenger }, new Date(T0.getTime() + 0.51 * DAY))).toBe(1);
-    expect(s.texts().at(-1)).toBe(`Your site preview ends tomorrow, on 22 December. After that the page is hidden (nothing is deleted). To put the site live, choose a plan: ${BASE}/billing/agala`);
+    expect(s.texts().at(-1)).toBe(`Your site preview ends tomorrow, on 22 December. After that the page is hidden, and everything is kept for 90 more days. To put the site live, choose a plan: ${BASE}/billing/agala`);
   });
 
   it("a venue with no owner in a chat is not marked, so a later tick tries again; a site that went live gets nothing", async () => {

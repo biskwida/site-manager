@@ -37,14 +37,14 @@ describe("PreviewBar", () => {
 });
 
 describe("PreviewOver", () => {
-  it("replaces the site with a short notice that nothing is deleted", () => {
+  it("replaces the site with a short notice that the site is saved, without promising that nothing is ever deleted", () => {
     const bg = wrap("bg", createElement(PreviewOver, { name: "Кафене Ъгъла" }));
     expect(bg).toContain("<h1");
     expect(bg).toContain("Този преглед приключи");
-    expect(bg).toContain("Сайтът на Кафене Ъгъла е запазен и нищо не е изтрито. Собственикът може да го пусне от чата с Claudia.");
+    expect(bg).toContain("Сайтът на Кафене Ъгъла е запазен. Собственикът може да го пусне от чата с Claudia.");
     const en = wrap("en", createElement(PreviewOver, { name: "Corner Café" }));
     expect(en).toContain("This preview has ended");
-    expect(en).toContain("The site of Corner Café is saved, and nothing is deleted. Its owner can put it live from the chat with Claudia.");
+    expect(en).toContain("The site of Corner Café is saved. Its owner can put it live from the chat with Claudia.");
   });
 });
 
@@ -72,7 +72,7 @@ describe("the dashboard of a preview site", () => {
     const billing = { plan: null, status: null, trial_days_left: null, trial_ends_at: null, subscribed: false, has_customer: false, can_build_website: false, can_buy_website: false, website_note: null, trial_changes: null, locked: [] } as unknown as AdminOverview["billing"];
     const en = card("en", { preview: { ...preview, days_left: 0, over: true }, billing });
     expect(en).toContain("Preview ended");
-    expect(en).toContain("The preview has ended, so the page is hidden for now. Nothing is deleted.");
+    expect(en).toContain("The preview has ended, so the page is hidden for now. Everything is kept for 90 days.");
     expect(en).toContain('<a href="/billing/my-cafe"');
     expect(en).toContain("Choose a plan to put it live");
   });

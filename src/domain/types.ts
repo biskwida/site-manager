@@ -171,6 +171,13 @@ export interface Venue extends VenueBilling {
   preview_since: string | null;
   /** Server-only. Which preview reminder has gone out ("soon" = it ends in a few days, "ended" = it is over); null = none yet. */
   preview_reminder_sent: TrialReminder | null;
+  /**
+   * Server-only. ISO of the moment the owner was warned that the ended, unpaid preview will be deleted (src/billing/preview-delete.ts);
+   * the venue is deleted no sooner than PREVIEW_DELETE_WARN_DAYS after it. null = no warning stands (none sent, or the venue came back to
+   * life). Only written by the deletion job and /live, never when a preview starts or ends: a warning counts only for the preview it
+   * was made in (previewDeleteWarning reads it that way), and the app works before the column exists.
+   */
+  preview_delete_warned_at: string | null;
   created_at: string;
 }
 

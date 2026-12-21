@@ -127,7 +127,7 @@ describe("daily backups", () => {
   it("one venue's failure does not stop the others", async () => {
     const { store, venue } = await makeDemo();
     const blobs = new MemoryBlobStore();
-    const failing = { ...blobs, put: async () => { throw new Error("down"); }, has: async () => false, get: blobs.get.bind(blobs), delete: blobs.delete.bind(blobs) };
+    const failing = { ...blobs, put: async () => { throw new Error("down"); }, has: async () => false, get: blobs.get.bind(blobs), delete: blobs.delete.bind(blobs), list: blobs.list.bind(blobs) };
     const r = await runDailyBackups({ store, blobs: failing, hour: 4 }, NIGHT);
     expect(r).toEqual({ backed_up: [], failed: [venue.id] });
     expect(await store.listBackups(venue.id)).toEqual([]);

@@ -12,8 +12,8 @@ import { channelOf, isMetaChannel, maskRef } from "../channels/ref";
 import { baseLang, countWords, detectScriptLang, keep } from "../domain/format";
 import type { ChatLang, Lang, Member, TemplateId, Venue } from "../domain/types";
 import { extensionFor } from "../store/types";
-import { CHAT_ANSWER_MAX, CHAT_MENU_MAX, type ChatBuild, type ChatBuildStep, type WizardDraft } from "../wizard/schema";
-import { cleanName, isBlankAnswer, isDone, isSkip, looksLikeMenu, parsePart, parsePartChange } from "./answers";
+import { CHAT_ANSWER_MAX, CHAT_MENU_MAX, CHAT_PHOTO_NOTE_MAX, CHAT_PHOTO_NOTES_MAX, type ChatBuild, type ChatBuildStep, type WizardDraft } from "../wizard/schema";
+import { cleanName, isBlankAnswer, isDishCaption, isDone, isSkip, looksLikeMenu, parsePart, parsePartChange } from "./answers";
 import { builderCopy, hasExampleContact, isOwnQuestion, notedLine, questionText } from "./copy";
 import { fileSorted, SORT_MAX_CHARS, type SortedAnswer, type Sorted, type SortField, type SortInput } from "./sort";
 import { cleanTown, namesTown, withTown } from "./town";
@@ -516,9 +516,10 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
 }
 
 /**
- * A photo from an owner whose site is being built. While the menu is asked for it is a menu photo, while the photos are asked for it
- * is a photo of the place. A photo that arrives earlier is kept too, so nobody has to send it twice: a menu photo when its caption
- * says so, otherwise a photo of the place. All are stored under the build's folder.
+ * A photo from an owner whose site is being built. While the menu is asked for it is a photo for the menu: a written menu to read,
+ * or a picture of a dish, which the build puts on that dish (src/builder/dish-photos.ts). While the photos are asked for it is a
+ * photo of the place. A photo that arrives earlier is kept too, so nobody has to send it twice: a menu photo when its caption says
+ * so, otherwise a photo of the place. All are stored under the build's folder.
  */
 async function takePhoto(d: BotDeps, m: InboundMessage, member: Member, venue: Venue, chat: ChatBuild): Promise<void> {
   const lang = baseLang(member.lang);
@@ -558,15 +559,39 @@ async function takePhoto(d: BotDeps, m: InboundMessage, member: Member, venue: V
     await say(copy(lang).photoFailed);
     return;
   }
-  await d.store.saveMedia(venue.id, bytes, mediaType, { name: `${prefix}${crypto.randomUUID()}.${extensionFor(mediaType)}` });
+  const saved = await d.store.saveMedia(venue.id, bytes, mediaType, { name: `${prefix}${crypto.randomUUID()}.${extensionFor(mediaType)}` });
   if (early) {
     if (await once()) await say(`${menu ? c.menuPhotoKept : c.photoKept}\n\n${question(lang, chat)}`);
     return;
   }
-  // A caption that says "done" ends the question like the word alone; any other caption is not an answer.
+  // A caption that says "done" ends the question like the word alone.
   if (isDone(caption)) {
     await answer(d, member, venue, chat, "done");
     return;
+  }
+  // Any other words with a photo sent for the menu: many owners send a picture of the dish itself and write what it is ("нашата
+  // сьомга", "Сьомга 20"). The words are kept with the photo, so the build knows which dish it shows (src/builder/dish-photos.ts),
+  // and a dish with its price is added to the menu like typed text. The state is read again first: the download took a moment.
+  if (menu && caption) {
+    const fresh = await d.store.getVenue(venue.id).catch(() => null);
+    const open = fresh ? chatBuildOf(fresh) : null;
+    if (fresh && open && open.step !== "building") {
+      const dish = open.step === "menu" && isDishCaption(caption);
+      const notes = Object.entries({ ...(open.photo_notes ?? {}), [saved.id]: caption.slice(0, CHAT_PHOTO_NOTE_MAX) }).slice(-CHAT_PHOTO_NOTES_MAX);
+      const noted: ChatBuild = { ...open, photo_notes: Object.fromEntries(notes) };
+      if (dish) {
+        noted.answers = { ...open.answers, menu: `${open.answers.menu}\n${caption}`.trim().slice(0, CHAT_MENU_MAX) };
+        delete noted.misses;
+      }
+      const kept = await saveChat(d, fresh, noted).catch((e) => {
+        console.error(`[builder] photo note not saved: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      });
+      if (kept && dish) {
+        await say(c.menuGot);
+        return;
+      }
+    }
   }
   if (await once()) await say(menu ? c.menuPhotoGot : c.placePhotoGot);
 }

@@ -71,6 +71,12 @@ export interface Config {
    */
   chatBuilderPreview: boolean;
   /**
+   * PREVIEW_AUTO_DELETE (default true): a preview that ended and stayed unpaid and unused is deleted for good PREVIEW_DELETE_DAYS after
+   * its end, with a warning to the owner's chat PREVIEW_DELETE_WARN_DAYS before (src/billing/preview-delete.ts). false = nothing is
+   * warned or deleted.
+   */
+  previewAutoDelete: boolean;
+  /**
    * CHAT_SOCIAL_FREE (default true): the social media part of a venue made in the chat costs nothing for now: no free trial is started
    * for it, so with billing on it is not limited and never paused. false = it follows billing like a venue made on /start (the free
    * trial starts when the venue is created). Without BILLING_ENABLED the switch changes nothing.
@@ -257,6 +263,7 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     chatBuilderSortModel: optional("CHAT_BUILDER_SORT_MODEL") ?? "claude-haiku-5-5",
     moderationModel: optional("MODERATION_MODEL") ?? "claude-haiku-5-5",
     chatBuilderPreview: !/^(0|false)$/i.test(optional("CHAT_BUILDER_PREVIEW") ?? ""),
+    previewAutoDelete: !/^(0|false)$/i.test(optional("PREVIEW_AUTO_DELETE") ?? ""),
     chatSocialFree: !/^(0|false)$/i.test(optional("CHAT_SOCIAL_FREE") ?? ""),
     metaAppSecret,
     metaVerifyToken,

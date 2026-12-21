@@ -22,6 +22,8 @@ export interface BackupDeps {
 }
 
 export const snapshotKey = (venueId: string, day: string) => `venues/${venueId}/${day}.json`;
+/** The folder that holds all of a venue's snapshot files. */
+export const snapshotPrefix = (venueId: string) => `venues/${venueId}/`;
 /** Photo files are kept once per storage path (a stored photo never changes: a new photo gets a new path). */
 export const mediaKey = (storagePath: string) => `media/${storagePath}`;
 

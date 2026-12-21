@@ -17,6 +17,7 @@ import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
 import { planIncludes } from "./billing/entitlements";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
+import { runPreviewDeletion, type PreviewDeleteDeps } from "./billing/preview-delete";
 import { sendPreviewReminders } from "./billing/preview-reminders";
 import { pollVenueReviews } from "./social/reviews-poll";
 import { runDailyBackups, type BackupDeps } from "./backup/run";
@@ -40,6 +41,11 @@ export interface TickDeps {
   backups?: BackupDeps | null;
   /** The app's public base URL (PUBLIC_BASE_URL), for the dashboard link of the Google notices; absent = those notices are not sent. */
   baseUrl?: string;
+  /**
+   * Deleting ended, unpaid and unused previews (src/billing/preview-delete.ts): the backup bucket, the deployer and the operator's
+   * notes it works with. null/undefined = nothing is warned or deleted (PREVIEW_AUTO_DELETE=false, and every per-webhook tick).
+   */
+  previewDelete?: Pick<PreviewDeleteDeps, "blobs" | "deployer" | "notifyOps"> | null;
 }
 export interface TickReport {
   applied: string[];
@@ -69,6 +75,9 @@ export interface TickReport {
   trial_reminders?: number;
   /** Preview reminders sent this tick ("ends soon", "ended"; src/billing/preview-reminders.ts); absent when none was sent. */
   preview_reminders?: number;
+  /** Ended, unpaid previews whose owner was warned of the deletion in this tick (venue ids), and the ones deleted (slugs). */
+  preview_delete_warned?: string[];
+  previews_deleted?: string[];
   /** Venue ids backed up this tick (global tick only). */
   backed_up?: string[];
   /** Venue ids whose backup failed this tick (retried at the next tick). */
@@ -177,6 +186,13 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     if (n > 0) report.preview_reminders = n;
   } catch (e) {
     console.error("[tick] preview reminders failed:", e instanceof Error ? e.message : e);
+  }
+
+  // 3d. An ended preview that stayed unpaid and unused: the warning a week before, then the deletion (the global tick only).
+  if (d.previewDelete && !d.venueId) {
+    const r = await runPreviewDeletion({ store: d.store, messenger: d.messenger, ...d.previewDelete }, d.now);
+    if (r.warned.length > 0) report.preview_delete_warned = r.warned;
+    if (r.deleted.length > 0) report.previews_deleted = r.deleted;
   }
 
   // 4. Reminders for sets due within 24 h.
