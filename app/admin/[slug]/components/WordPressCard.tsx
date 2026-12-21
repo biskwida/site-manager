@@ -61,6 +61,7 @@ export function WordPressCard({ overview, slug, adminKey, baseUrl, tz }: { overv
         </div>
         {overview?.last_error && <p role="alert" className="mt-2 text-sm font-semibold text-clay">{wpErrorText(overview.last_error, lang)}</p>}
         {!connected && <p className="mt-3 max-w-prose text-ink-soft">{t("admin.wp.intro")}</p>}
+        {!connected && <p className="mt-3 max-w-prose rounded-2xl bg-paper-deep px-4 py-3 text-sm text-ink">{t("admin.wp.quick")}</p>}
 
         <ol className="mt-4 space-y-4 text-sm text-ink">
           <li className="flex gap-3">

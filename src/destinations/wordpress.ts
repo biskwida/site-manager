@@ -3,7 +3,8 @@
 // page/option/menu/product writes are content-based, uploads are keyed by source_id, deletes are by source_id.
 import { isWpEntity, type Change, type Row } from "../domain/types";
 import type { DestinationAdapter, PushContext, PushResult } from "./types";
-import { WordPressApiError, WordPressClient } from "./wordpress-client";
+import { wpApiFor } from "./connect";
+import { WordPressApiError } from "./wordpress-client";
 import type { WpMenuItemInput, WpOptionKey, WpPageFields, WpProductPatch } from "./wordpress-types";
 
 export const WP_LINES = {
@@ -24,9 +25,8 @@ export const wordpressAdapter: DestinationAdapter = {
   kind: "wordpress",
   relevant: (changes) => changes.filter((c) => isWpEntity(c.entity)).sort((a, b) => a.position - b.position),
   async push(ctx: PushContext): Promise<PushResult> {
-    const siteUrl = String(ctx.destination.config.site_url ?? "");
-    if (!siteUrl || !ctx.secrets.token) return { ok: false, retry: false, error: "destination has no site_url or token", line: WP_LINES.error("not connected") };
-    const client = new WordPressClient({ siteUrl, token: ctx.secrets.token, fetch: ctx.fetch });
+    const client = wpApiFor(ctx.destination.config, ctx.secrets, ctx.fetch);
+    if (!client) return { ok: false, retry: false, error: "destination has no site_url or credentials", line: WP_LINES.error("not connected") };
     const uploaded = new Map<string, { id: number; url: string }>();
     /** Pages whose featured image this run set (by page id): a later page apply must not reset it from its stale snapshot. */
     const featured = new Map<number, number | null>();
@@ -86,7 +86,7 @@ export const wordpressAdapter: DestinationAdapter = {
           case "wp_menu": {
             if (!a) break;
             const items = (Array.isArray(a.items) ? a.items : []) as WpMenuItemInput[];
-            const r = await client.setMenu(Number(c.entity_id), items.map((i) => ({ title: i.title, url: i.url, parent_index: i.parent_index ?? null, type: i.type ?? "custom", object_id: i.object_id ?? null })));
+            const r = await client.setMenu(Number(c.entity_id), items.map((i) => ({ title: i.title, url: i.url, parent_index: i.parent_index ?? null, type: i.type ?? "custom", object_id: i.object_id ?? null, ...(i.object ? { object: i.object } : {}) })));
             pushed.push({ entity: "wp_menu", id: r.id, items: r.after.length });
             break;
           }

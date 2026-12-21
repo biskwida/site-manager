@@ -411,7 +411,13 @@ async function runCommand(d: BotDeps, member: Member, channel: Channel, cmd: str
         return;
       }
       const [siteUrl, code] = arg.split(/\s+/);
-      if (!siteUrl || !code) {
+      if (siteUrl && !code) {
+        // "/connect my-cafe.com" without a plugin code: Claudia looks at the site and offers the easiest way in (connect_website).
+        d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: `Connect my existing website: ${siteUrl}`, source: "text" });
+        await d.messenger.typing(member.chat_ref);
+        return;
+      }
+      if (!siteUrl) {
         await d.messenger.send(member.chat_ref, c.connectUsage);
         return;
       }

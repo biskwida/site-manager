@@ -175,9 +175,12 @@ describe("bot", () => {
     expect(api.calls.some((c) => c.method === "editMessageText")).toBe(false);
   });
   it("handles /connect: usage, owner-only, feature off, success and failure", async () => {
-    const { bot, api, deps } = await setup();
+    const { bot, api, deps, runs } = await setup();
     await bot.handleUpdate(textUpdate(1001, "/connect"));
-    expect(api.texts().at(-1)).toMatch(/^Свържете сайта си на WordPress/);
+    expect(api.texts().at(-1)).toMatch(/^Имате сайт\? Просто ми изпратете адреса му/);
+    // An address alone: Claudia looks at the site and offers the easiest way in (connect_website), no plugin code needed.
+    await bot.handleUpdate(textUpdate(1001, "/connect moeto-kafene.bg"));
+    expect(runs.at(-1)).toMatchObject({ chatRef: "tg:1001", text: "Connect my existing website: moeto-kafene.bg", source: "text" });
     await bot.handleUpdate(textUpdate(1002, "/connect https://cafe.example ABC", "en"));
     expect(api.texts().at(-1)).toBe("Only the owner can connect the site.");
     await bot.handleUpdate(textUpdate(1001, "/connect https://cafe.example ABC"));

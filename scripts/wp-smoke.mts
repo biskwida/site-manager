@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { makeTools } from "../src/agent/tools";
 import { connectWordPress, disconnectWordPress, wordPressClientFor } from "../src/destinations/connect";
+import type { WordPressClient } from "../src/destinations/wordpress-client";
 import { parseSecretKey, DEV_SECRET_KEY_HEX } from "../src/destinations/secrets";
 import { withDestinationSync } from "../src/destinations/store-hook";
 import { seedDemo } from "../src/seed/demo";
@@ -217,7 +218,7 @@ async function main() {
   if (typeof revisionId === "number" && Number.isInteger(revisionId) && revisionId > 0) {
     step("revert route: restores the pre-edit revision returned by apply");
     // client.revert throws WordPressApiError on anything but 200 and returns the route's JSON.
-    const rev = await wpc.client.revert(about.id, revisionId);
+    const rev = await (wpc.client as WordPressClient).revert(about.id, revisionId);
     assert(rev.restored_revision === revisionId, `revert answered without restored_revision: ${JSON.stringify(rev)}`);
     const afterRevert = await html(`${WP_URL}/about/`);
     assert(afterRevert.includes("banitsa every morning") && !afterRevert.includes("kozunak"), "revert did not leave the original text in place");

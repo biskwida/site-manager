@@ -21,6 +21,7 @@ import { QrCard } from "./QrCard";
 import { SiteCard } from "./SiteCard";
 import { useAdminOverview } from "./useAdminOverview";
 import { WordPressCard } from "./WordPressCard";
+import { EmbedCard } from "./EmbedCard";
 import { SocialCard } from "./SocialCard";
 
 /**
@@ -70,6 +71,7 @@ export function AdminPanel({ slug, adminKey, initial, showAccountBanner = false,
         {o.backups && o.site_mode !== "none" && <BackupsCard backups={o.backups} post={post} tz={tz} keep={o.backups_keep} />}
         <AppsCard apps={o.connected_apps ?? []} post={post} />
         <WordPressCard overview={o.wordpress ?? null} slug={slug} adminKey={adminKey} baseUrl={o.public_url.replace(new RegExp(`/${slug}$`), "")} tz={tz} />
+        <EmbedCard slug={slug} baseUrl={o.public_url.replace(new RegExp(`/${slug}$`), "")} />
         {/* A feature outside the plan is shown, not hidden: a locked card with the upgrade link (billing on only). */}
         {o.billing?.locked?.includes("social") ? <LockedCard id="social" title="admin.social.title" plan={o.billing.plan} slug={slug} /> : <SocialCard overview={o.social ?? null} slug={slug} adminKey={adminKey} tz={tz} />}
         {/* Not plan-locked: hours and holidays on Google are site changes. */}

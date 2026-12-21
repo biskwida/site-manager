@@ -421,7 +421,7 @@ folder) still exists for operator use.
 
 ## Known gaps
 
-- Only the venue's own site is managed: no delivery apps, no Google Business profile. Integrations with existing sites (WordPress, embed, Google Business Profile, GitHub, Shopify/Wix) are parked in [docs/IDEAS.md](docs/IDEAS.md).
+- Existing sites: the owner sends the address in the chat; WordPress connects with one Approve tap (no plugin), every other site gets the one-line embed (`public/embed.js`). See [docs/INTEGRATION.md](docs/INTEGRATION.md). Still parked: the GitHub connector for AI-built sites and native Wix/Shopify apps ([docs/IDEAS.md](docs/IDEAS.md)).
 - Custom domains exist (dashboard → "Your own domain", Vercel deployer only) but have not been tried against a real domain.
 - An unpaid preview whose owner writes only on Messenger, WhatsApp or Instagram can never be warned (Meta's 24-hour window), so it is never deleted automatically; the operator gets a weekly note instead.
 - Voice uses a third-party transcription service (Groq or OpenAI).

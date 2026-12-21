@@ -166,7 +166,7 @@ const BG = {
   editedResend: "Виждам, че редактирахте съобщението. Изпратете го като ново съобщение, моля.",
   noWords: "Не разбрах какво да направя. Можете ли да го кажете по друг начин?",
   tooManyTurns: "Получих много съобщения за кратко време. Изчакайте малко и опитайте отново.",
-  connectUsage: "Свържете сайта си на WordPress: инсталирайте плъгина Claudia, отворете Настройки → Claudia, натиснете „Генерирай код“ и изпратете тук реда, който плъгинът показва:\n/connect https://вашият-сайт.bg КОД",
+  connectUsage: "Имате сайт? Просто ми изпратете адреса му (например moeto-kafene.bg) и ще ви кажа най-лесния начин да го свържем: за WordPress е едно натискане на „Одобри“, за Wix, Squarespace и другите е едно поставяне на код.",
   connectOwnerOnly: "Само собственикът може да свързва сайта.",
   membersOwnerOnly: "Само собственикът може да вижда кой има достъп.",
   members: (name: string, members: MemberView[], invites: InviteView[]) =>
@@ -272,7 +272,7 @@ const EN: typeof BG = {
   editedResend: "I see you edited a message. Please send it as a new message.",
   noWords: "I didn't catch what to do. Could you say it another way?",
   tooManyTurns: "That's a lot of messages in a short time. Please wait a little and try again.",
-  connectUsage: "Connect your WordPress site: install the Claudia plugin, open Settings → Claudia, press “Generate code” and send me the line the plugin shows:\n/connect https://your-site.com CODE",
+  connectUsage: "Have a website? Just send me its address (for example my-cafe.com) and I'll tell you the easiest way to connect it: for WordPress it's one tap on “Approve”, for Wix, Squarespace and the rest it's one copy-paste.",
   connectOwnerOnly: "Only the owner can connect the site.",
   membersOwnerOnly: "Only the owner can see who has access.",
   members: (name, members, invites) =>
