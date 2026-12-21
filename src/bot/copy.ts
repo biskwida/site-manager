@@ -84,6 +84,10 @@ const BG = {
   previewEndsSoon: (days: number, when: string, how: string) => `Прегледът на сайта ви свършва след ${days === 1 ? "1 ден" : `${days} дни`}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
   /** The last reminder, the day before the end (`today` when the end falls on the same calendar day). */
   previewEndsTomorrow: (today: boolean, when: string, how: string) => `Прегледът на сайта ви свършва ${today ? "днес" : "утре"}, на ${when}. След това страницата се скрива (нищо не се изтрива). ${how}`,
+  /** connect_social (src/agent/connect-tools.ts): the one-tap links, one block per network. */
+  connectLinks: (links: { network: "instagram" | "facebook"; url: string }[]) =>
+    [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅."].join("\n\n"),
+  connectInDashboard: (url: string) => `Свързването става от таблото, карта „Facebook и Instagram“. Влезте с вашия имейл:\n${url}`,
   /** Reminder "ended". */
   previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Нищо не е изтрито. ${how}`,
   /** /live answers. */
@@ -202,6 +206,9 @@ const EN: typeof BG = {
   previewEndedRefusal: (how) => `Your site preview has ended, so I'm not taking new changes. Everything is saved. ${how}`,
   previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
   previewEndsTomorrow: (today, when, how) => `Your site preview ends ${today ? "today" : "tomorrow"}, on ${when}. After that the page is hidden (nothing is deleted). ${how}`,
+  connectLinks: (links) =>
+    [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅."].join("\n\n"),
+  connectInDashboard: (url) => `Connecting is done in the dashboard, on the "Facebook and Instagram" card. Log in with your email:\n${url}`,
   previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Nothing is deleted. ${how}`,
   liveAlready: (url) => `Your site is already live: ${url}`,
   liveNoSite: "There is no preview site in this chat.",
