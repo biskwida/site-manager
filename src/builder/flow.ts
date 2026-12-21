@@ -220,8 +220,9 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
     return;
   }
 
-  // The owner's language follows a real sentence (three words or more), never a name: "The Coffee House" is a Bulgarian café too.
-  if (chat.step !== "name" && !m.forwarded && countWords(text) >= 3) {
+  // The owner's language follows a real sentence (three words or more), never a name ("The Coffee House" is a Bulgarian café too)
+  // and never a list of dishes: an English owner's menu with prices in "лв" is still English.
+  if (chat.step !== "name" && !m.forwarded && countWords(text) >= 3 && !looksLikeMenu(text)) {
     const shown = detectScriptLang(text, member.lang);
     if (shown !== null && shown !== member.lang) {
       await d.store.setMemberLang(member.venue_id, member.chat_ref, shown).catch((e) => console.error(`[builder] setMemberLang failed: ${e instanceof Error ? e.message : String(e)}`));

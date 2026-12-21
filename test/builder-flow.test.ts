@@ -240,6 +240,14 @@ describe("the questions", () => {
     expect(t.last()).toMatch(/^Въпрос 3 от 7/);
     expect((await t.store.findMember(CHAT))?.lang).toBe("bg");
   });
+  it("does not switch an English owner to Bulgarian for a menu with prices in лв", async () => {
+    const t = await setup();
+    await t.say("/new", { langHint: "en" });
+    for (const a of ["Urban", "skip", "skip", "skip", "skip", "skip"]) await t.say(a, { langHint: "en" });
+    await t.say("Margherita 30cm 12.50\nDiavola 32 cm - 14 лв", { langHint: "en" });
+    expect(t.last()).toBe("Noted the dishes. Type more, send photos of the menu, or write “done”.");
+    expect((await t.store.findMember(CHAT))?.lang).toBe("en");
+  });
   it("keeps a photo that arrives before the photos are asked for, so nobody sends it twice", async () => {
     const t = await setup();
     await t.say("/new");
