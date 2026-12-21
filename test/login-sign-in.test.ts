@@ -17,21 +17,21 @@ beforeEach(() => {
 
 describe("sendEmailLink", () => {
   it("calls signInWithOtp with the trimmed email and emailRedirectTo = callbackUrl(origin, next)", async () => {
-    expect(await sendEmailLink({ email: "  o@example.com ", origin: "https://getclaudia.app", next: "/admin/x?key=1" })).toEqual({ ok: true });
+    expect(await sendEmailLink({ email: "  o@example.com ", origin: "https://getclaudia.app", next: "/admin/x?key=1", lang: "en" })).toEqual({ ok: true });
     expect(createBrowserClient).toHaveBeenCalledWith("https://x.supabase.co", "anon");
-    expect(signInWithOtp).toHaveBeenCalledWith({ email: "o@example.com", options: { emailRedirectTo: "https://getclaudia.app/auth/callback?next=%2Fadmin%2Fx%3Fkey%3D1" } });
+    expect(signInWithOtp).toHaveBeenCalledWith({ email: "o@example.com", options: { emailRedirectTo: "https://getclaudia.app/auth/callback?next=%2Fadmin%2Fx%3Fkey%3D1", data: { lang: "en" } } });
   });
 
   it("sanitises an off-site next in the redirect", async () => {
-    await sendEmailLink({ email: "o@example.com", origin: "https://getclaudia.app", next: "//evil.example" });
-    expect(signInWithOtp).toHaveBeenCalledWith({ email: "o@example.com", options: { emailRedirectTo: "https://getclaudia.app/auth/callback?next=%2Fdashboard" } });
+    await sendEmailLink({ email: "o@example.com", origin: "https://getclaudia.app", next: "//evil.example", lang: "bg" });
+    expect(signInWithOtp).toHaveBeenCalledWith({ email: "o@example.com", options: { emailRedirectTo: "https://getclaudia.app/auth/callback?next=%2Fdashboard", data: { lang: "bg" } } });
   });
 
   it("reports a Supabase error, and a missing env, as not ok", async () => {
     signInWithOtp.mockResolvedValueOnce({ error: { message: "rate limited" } });
-    expect(await sendEmailLink({ email: "o@example.com", origin: "https://getclaudia.app", next: "/dashboard" })).toEqual({ ok: false });
+    expect(await sendEmailLink({ email: "o@example.com", origin: "https://getclaudia.app", next: "/dashboard", lang: "bg" })).toEqual({ ok: false });
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
-    expect(await sendEmailLink({ email: "o@example.com", origin: "https://getclaudia.app", next: "/dashboard" })).toEqual({ ok: false });
+    expect(await sendEmailLink({ email: "o@example.com", origin: "https://getclaudia.app", next: "/dashboard", lang: "bg" })).toEqual({ ok: false });
   });
 });
 
