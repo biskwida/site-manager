@@ -17,6 +17,7 @@
     "check:rls": "tsx --env-file-if-exists=.env.local scripts/check-rls.mts",
     "venue:create": "tsx --env-file-if-exists=.env.local scripts/venue-create.mts",
     "account:invite": "tsx --env-file-if-exists=.env.local scripts/account-invite.mts",
+    "auth:emails": "tsx --env-file-if-exists=.env.local scripts/auth-emails.mts",
     "invite:create": "tsx --env-file-if-exists=.env.local scripts/invite-create.mts",
     "venue:set": "tsx --env-file-if-exists=.env.local scripts/venue-set.mts",
     "member:list": "tsx --env-file-if-exists=.env.local scripts/member-list.mts",

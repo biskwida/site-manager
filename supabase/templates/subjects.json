@@ -1,0 +1,5 @@
+{
+  "magic_link": "{{ $l := \"\" }}{{ with .Data }}{{ with .lang }}{{ $l = . }}{{ end }}{{ end }}{{ if eq $l \"en\" }}Your Claudia sign-in link{{ else if eq $l \"bg\" }}Вашият линк за вход в Claudia{{ else }}Вашият линк за вход в Claudia · Your Claudia sign-in link{{ end }}",
+  "confirmation": "{{ $l := \"\" }}{{ with .Data }}{{ with .lang }}{{ $l = . }}{{ end }}{{ end }}{{ if eq $l \"en\" }}Confirm your email for Claudia{{ else if eq $l \"bg\" }}Потвърдете имейла си за Claudia{{ else }}Потвърдете имейла си за Claudia · Confirm your email for Claudia{{ end }}",
+  "invite": "{{ $l := \"\" }}{{ with .Data }}{{ with .lang }}{{ $l = . }}{{ end }}{{ end }}{{ if eq $l \"en\" }}You're invited to Claudia{{ else if eq $l \"bg\" }}Покана за Claudia{{ else }}Покана за Claudia · You're invited to Claudia{{ end }}"
+}
