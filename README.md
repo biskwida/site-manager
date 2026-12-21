@@ -72,8 +72,9 @@ A website built in the chat starts as a **preview** (`CHAT_BUILDER_PREVIEW=false
 - Anyone with the link can open it, and every page carries a "Preview" bar with the days left.
 - Search engines are asked to stay away (`noindex`), and the site gets no Vercel project of its own: it is served from the hosted `/<slug>` only.
 - The owner can make **20 changes** over the whole preview (counted like the monthly limit: undo and automatic sets never count, marking a dish sold out is never refused).
-- After **14 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Nothing is deleted: the site is back the moment it goes live.
+- After **14 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Everything is kept: the site is back the moment it goes live.
 - The owner hears in the chat 3 days before the end, again the day before, and once more when it ended.
+- **90 days after it ended**, a preview that was never paid for and that nobody uses is **deleted for good**, with its photo files and its backups (see "Unpaid previews are deleted" below).
 
 The site goes live, with the bar gone and its own project started, in one of two ways:
 
@@ -83,6 +84,22 @@ The site goes live, with the bar gone and its own project started, in one of two
 ```bash
 npm run venue:set -- --slug my-cafe --preview off   # live: the owner is told in the chat, the site's own project starts
 npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 14 days
+```
+
+### Unpaid previews are deleted
+
+A preview that ended is not kept forever (`src/billing/preview-delete.ts`, run by the cron's tick; `PREVIEW_AUTO_DELETE=false` turns it off). Deleting cannot be undone, so every rule leans towards keeping:
+
+- **Who:** only a live venue whose preview ended **90 days** ago, with no Stripe subscription. Paying or going live ends the preview, and such a venue is never looked at.
+- **Only when abandoned.** A venue is in use, and kept, while an Instagram, Facebook, Google or WordPress account is connected to it, or while its people wrote to Claudia or got a change proposed in the last 30 days.
+- **Never without a warning that arrived.** The owner is warned in the chat **7 days before**, with the date and how to keep the site (pay, `/live`, or simply write back). The venue is deleted only 7 days after a warning that an owner's chat really took. An owner who cannot be reached (the bot is blocked, or a Messenger / WhatsApp / Instagram chat outside Meta's 24-hour window) is **not** deleted: the operator gets a note once a week and decides (`npm run site:delete`).
+- **What goes:** the venue and everything of its own: menu, texts, members, change log, photo files, every backup and photo copy in the backup bucket, and its Vercel project if it has one (`src/ops/delete-venue.ts`). The owner gets a last message; the chat is then free to start a new site with `/new`.
+- **Safety:** at most 3 venues a tick; a venue that cannot be deleted completely (for example backups exist but `BACKUP_S3_*` is not set here) is left whole and the operator is told; the operator hears of every warning and every deletion (`OPS_TELEGRAM_CHATS`, `OPS_EMAILS`), each line also goes to the log as `[preview] <slug> ...`.
+
+It needs one small migration (a column that records the warning). Until it is applied nothing is warned and nothing is deleted:
+
+```bash
+npm run db:apply -- supabase/migrations/2026-12-21-preview-delete.sql
 ```
 
 ### Keeping strangers' sites safe
@@ -197,6 +214,7 @@ npm run env:set -- ANTHROPIC_API_KEY   # asks for the value with echo off, write
 | `CHAT_BUILDER_ASK_PART` | Default `true`: the builder first asks "a website, social media or both" | No |
 | `CHAT_BUILDER_SORT_MODEL` | Default `claude-haiku-5-5`: the small model that files each message of a chat build under the question it really answers | No |
 | `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 14 days) until the owner pays or the operator puts it live | No |
+| `PREVIEW_AUTO_DELETE` | Default `true`: an unpaid preview that nobody uses is deleted 90 days after it ended, with a warning in the owner's chat 7 days before. `false` = nothing is warned or deleted | No |
 | `CHAT_SOCIAL_FREE` | Default `true`: no free trial is started for the social media part of a venue made in the chat; only matters with `BILLING_ENABLED` | No |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@` (from @BotFather). Builds the `https://t.me/<bot>?start=<code>` link and QR on the wizard's done page | For the done page's Start link; without it only the code is shown |
 | `INSTAGRAM_APP_ID` | developers.facebook.com → your Business app → Instagram → API setup with Instagram login → **Instagram app ID** (not the Facebook app id). See [Instagram import](#instagram-import) | No: without it (or the secret) the wizard hides "Import photos from Instagram" |
@@ -260,7 +278,7 @@ Other scripts:
 | `npm run wp:zip` | Rebuilds `public/wp/site-manager.zip` from `integrations/wordpress/site-manager` deterministically; `npm test` fails while the committed zip is stale. |
 | `npm run wp:smoke` | Throwaway WordPress + MySQL in Docker: installs WP, renders the plugin's blocks from the production feed, then connect → preview → apply → undo → options → menus → rate limit → log through our code; `-- --keep` leaves it at http://localhost:8088, `-- --feed <url>` picks another feed. |
 | `npm run test:templates` | Writes each template's thin shell to a temp dir, runs `npm install` (needs network) and `next build` there: the offline proof that a deployed site builds. Slow; not part of `npm test`. Run before a release. |
-| `npm run site:delete -- --slug my-cafe` | Deletes a venue (typically one created by the wizard) and its Vercel project. Prints the venue and the project id and asks you to type the slug again before deleting. Storage objects are not removed. |
+| `npm run site:delete -- --slug my-cafe` | Deletes a venue (typically one created by the wizard or in the chat) with everything of its own: its Vercel project, its photo files and its backups. Prints the venue, the project id and the number of backups, and asks you to type the slug again before deleting. |
 | `npm run venue:set -- --slug coffique --change-limit 60` | Sets a venue's monthly change limit (`--change-limit none` clears it) and prints the limit and this month's count. See "Monthly change limit". |
 | `npm run venue:set -- --slug my-cafe --preview off` | Puts a preview site (built in the chat, not paid for) live: the owner is told in the chat and the site's own project starts. `--preview on` makes a hosted site a preview again. See "Preview until paid". |
 
@@ -399,13 +417,13 @@ folder) still exists for operator use.
 - **Rate limits.** 5 new drafts per IP per hour and `MAX_SITES_PER_DAY` per day; 20 AI calls per draft per hour and 500 per day. The IP is hashed with `RATE_SALT` before it is stored; set `RATE_SALT` in production.
 - **Uploaded menus.** Photos and PDFs sent for extraction go to Claude and are not stored; only images the owner places on the site are saved.
 - **Instagram import.** The owner's Instagram access token exists only during the OAuth callback request: never stored, logged or sent to the browser. The app secret never leaves the server (the OAuth `state` is signed with a key derived from it). The callback path is excluded from the dev request log (its query holds the one-time code). Only Instagram CDN URLs from the list read at sign-in are ever fetched. See [Instagram import](#instagram-import).
-- **Deleting a venue** never deletes its Vercel project automatically; `npm run site:delete` does both, with a typed confirmation.
+- **Deleting a venue.** `npm run site:delete` deletes a venue with its Vercel project, photo files and backups, with a typed confirmation. The only automatic deletion is the end of an unpaid, unused preview ("Unpaid previews are deleted").
 
 ## Known gaps
 
 - Only the venue's own site is managed: no delivery apps, no Google Business profile. Integrations with existing sites (WordPress, embed, Google Business Profile, GitHub, Shopify/Wix) are parked in [docs/IDEAS.md](docs/IDEAS.md).
 - Custom domains exist (dashboard → "Your own domain", Vercel deployer only) but have not been tried against a real domain.
-- Deleting a venue with `site:delete` leaves its storage objects (images) in Supabase Storage; it says so and `scripts/cleanup-test-venues.mts` shows how to remove them. Abandoned drafts are cleaned up together with their images.
+- An unpaid preview whose owner writes only on Messenger, WhatsApp or Instagram can never be warned (Meta's 24-hour window), so it is never deleted automatically; the operator gets a weekly note instead.
 - Voice uses a third-party transcription service (Groq or OpenAI).
 - Allergen detection is keyword-based and advisory.
 - The demo venue is fictional.

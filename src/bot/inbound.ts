@@ -329,6 +329,11 @@ async function followWords(d: BotDeps, member: Member, text: string, m: InboundM
   return m.forwarded ? member : followLanguage(d, member, await languageOf(d, text, member.lang));
 }
 
+/** /live from the owner of a preview: a standing deletion warning is withdrawn (the message itself already marks the venue as in use). */
+async function keepPreview(d: BotDeps, venue: Venue): Promise<void> {
+  if (venue.preview_delete_warned_at !== null) await d.store.updateVenue(venue.id, { preview_delete_warned_at: null });
+}
+
 /**
  * The owner's dashboard link: the account dashboard when the venue has an owner account (`account`: the copy then says "log in with
  * your email"), else the key link. A failing owner-account lookup falls back to the key link, so the legacy path never breaks.
@@ -449,6 +454,8 @@ async function runCommand(d: BotDeps, member: Member, channel: Channel, cmd: str
         await d.messenger.send(member.chat_ref, c.liveOwnerOnly);
         return;
       }
+      // The owner wants the site: a warning that it will be deleted no longer stands (src/billing/preview-delete.ts).
+      await keepPreview(d, venue).catch((e) => console.error("[bot] keepPreview failed:", e instanceof Error ? e.message : e));
       const billing = d.store.billingConfig;
       if (billing?.billingEnabled) {
         await d.messenger.send(member.chat_ref, c.goLivePlan(billingUrl(billing, venue.slug)));

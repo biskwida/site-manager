@@ -64,6 +64,8 @@ alter table public.venues add column if not exists preview_since timestamptz;
 alter table public.venues add column if not exists preview_reminder_sent text;
 alter table public.venues drop constraint if exists venues_preview_reminder_sent_check;
 alter table public.venues add constraint venues_preview_reminder_sent_check check (preview_reminder_sent is null or preview_reminder_sent in ('soon', 'ended'));
+-- Unpaid previews are deleted (2026-12-21): when the owner was warned of the deletion; null = no warning stands. Owner-only, never granted to anon.
+alter table public.venues add column if not exists preview_delete_warned_at timestamptz;
 -- Billing (2026-10-19, Task 6): plan, free trial and Stripe ids. Owner-only (not granted to anon). Existing venues are grandfathered to plan 'both', status 'active'
 -- on the run that adds the columns. billing_events (below) holds the Stripe event ids already handled.
 do $$

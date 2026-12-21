@@ -62,7 +62,8 @@ describe("the hosted page of a preview site", () => {
     for (const page of [HomePage, MenuPage]) {
       const out = await html(page);
       expect(out).toContain("Този преглед приключи");
-      expect(out).toContain("Сайтът на Кафене „Ъгъла“ е запазен и нищо не е изтрито.");
+      expect(out).toContain("Сайтът на Кафене „Ъгъла“ е запазен.");
+      expect(out).not.toContain("нищо не е изтрито"); // an unpaid preview is deleted 90 days after it ends (src/billing/preview-delete.ts)
       expect(out).not.toContain("Капучино");
       expect(out).not.toContain("Този сайт още не е пуснат");
     }

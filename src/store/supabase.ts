@@ -64,6 +64,8 @@ export function toVenue(r: Row): Venue {
     // Missing before the migration is applied: not a preview.
     preview_since: isoOrNull(r.preview_since),
     preview_reminder_sent: r.preview_reminder_sent === "soon" || r.preview_reminder_sent === "ended" ? r.preview_reminder_sent : null,
+    // Missing before the 2026-12-21 migration is applied: no warning stands.
+    preview_delete_warned_at: isoOrNull(r.preview_delete_warned_at),
     // Billing (2026-10-19). Missing before the migration is applied (or any unknown value): not set.
     plan: PLAN_IDS.includes(r.plan as Plan) ? (r.plan as Plan) : null,
     billing_status: BILLING_STATUSES.includes(r.billing_status as BillingStatus) ? (r.billing_status as BillingStatus) : null,

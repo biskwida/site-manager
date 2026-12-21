@@ -63,7 +63,7 @@ export function PreviewBar({ daysLeft, goLiveHref, reportHref }: { daysLeft: num
   );
 }
 
-/** Shown instead of the site once the preview is over. Nothing is deleted: the site comes back when it goes live. */
+/** Shown instead of the site once the preview is over. The site is kept and comes back when it goes live (an unpaid, unused one is deleted 90 days later: src/billing/preview-delete.ts). */
 export function PreviewOver({ name }: { name: string }) {
   const { t } = useLang();
   return (
