@@ -25,11 +25,14 @@ import { seedDemo } from "../seed/demo";
 import { InMemoryStore } from "../store/memory";
 import { SupabaseStore } from "../store/supabase";
 import type { Store } from "../store/types";
-import { runTick } from "../tick";
+import { runTick, type TickDeps } from "../tick";
+import { writeCampaign } from "../campaigns/writer";
 import { resolveSecretKey } from "../destinations/secrets";
 import { withDestinationSync } from "../destinations/store-hook";
 import type { SyncDeps } from "../destinations/sync";
 import { draftReply, type DraftFn } from "../social/comments-draft";
+import { writeIdeas, type IdeasFn } from "../social/post-ideas/ideas";
+import type { CardProps } from "../visual/card";
 import { makeLiveComments } from "../social/comments-poll";
 import { connectWordPress, wordPressClientFor } from "../destinations/connect";
 import { shopifyClientFor } from "../destinations/shopify-connect";
@@ -78,6 +81,9 @@ export interface ServerDeps {
   sync: SyncDeps | null;
   /** Comment reply drafting for the tick; null when integrations are off. */
   comments: { draft: DraftFn } | null;
+  /** Weekly post ideas for the tick; null without an API key or integrations. */
+  campaigns: TickDeps["campaigns"];
+  postIdeas: { ideas: IdeasFn; render: (p: CardProps) => Promise<Uint8Array>; venues: "all" | string[] } | null;
   /** The free trial's end and reminders for the tick; null while BILLING_ENABLED is off. */
   billing: TrialBilling | null;
   /** Daily backups (src/backup/run.ts): the separate bucket (BACKUP_S3_*; in memory offline); null = backups are off. */
@@ -161,6 +167,14 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const classifyLang = anthropic ? makeLangClassifier(anthropic, config.langClassifyModel) : null;
   // Without an API key draftReply answers with the neutral fallback line, so the owner still gets a proposal to edit.
   const comments = sync ? { draft: (ctx: Parameters<DraftFn>[0]) => draftReply(anthropic, { model: config.commentDraftModel, classify: classifyLang }, ctx) } : null;
+  // Weekly post ideas need the model (no fallback text: a week without a usable answer is skipped) and the social integrations.
+  // The renderer (next/og, fonts) is loaded only when the tick draws a card.
+  const renderCard = async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p);
+  const postIdeas = sync && anthropic ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: renderCard, venues: config.proactiveVenues } : null;
+  // Campaigns also run for a venue without Facebook or Instagram (the site part alone).
+  const campaigns: TickDeps["campaigns"] = anthropic
+    ? { write: (ctx) => writeCampaign(anthropic, { model: config.campaignModel }, ctx), render: renderCard, insights: sync ? (venueId) => instagramAccess(sync, venueId) : null, venues: config.proactiveVenues }
+    : null;
   const transcribe =
     o.transcribe !== undefined ? o.transcribe : config.sttApiKey ? makeTranscriber({ apiKey: config.sttApiKey, baseUrl: config.sttBaseUrl, model: config.sttModel }) : null;
   // The fake deployer is for offline mode only: in production it would hand owners https://<slug>.example.test.
@@ -193,7 +207,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     startRun: (r) => o.defer(() => handleRun(r)),
     transcribe,
     classifyLang,
-    download: (filePath) => downloadTelegramFile(config.telegramToken, filePath),
+    download: (filePath, maxBytes) => downloadTelegramFile(config.telegramToken, filePath, fetch, maxBytes),
     connect: sync ? (venueId, siteUrl, code) => connectWordPress({ store: s, secretKey: destinationSecretKey, allowLocal: isMemory }, venueId, siteUrl, code) : undefined,
     // Without a deployer the hosted /<slug> is the site: nothing to publish, so no hook (and no "publishing" line).
     onOwnerJoined: deployer ? startDeploy : undefined,
@@ -251,8 +265,8 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const messenger = withTranslation(router, { store: store2, translate: anthropic ? makeTranslator(anthropic, config.translateModel, store2) : null });
   botDeps.messenger = messenger;
   const notifyOps = makeNotifyOps({ messenger, telegramChats: config.opsTelegramChats, emails: config.opsEmails, email: { apiKey: config.resendApiKey, from: config.emailFrom }, fetch: o.fetch, log });
-  const waDownload: MediaFetch = (mediaId) => downloadWhatsAppMedia(config.whatsappToken ?? "", mediaId);
-  const fetchUrl: MediaFetch = (url) => downloadUrl(url);
+  const waDownload: MediaFetch = (mediaId, maxBytes) => downloadWhatsAppMedia(config.whatsappToken ?? "", mediaId, fetch, maxBytes);
+  const fetchUrl: MediaFetch = (url, maxBytes) => downloadUrl(url, fetch, {}, maxBytes);
 
   // The picture service runs as its own function (/api/visual) on this same deployment, reached with the tick secret.
   const visual = config.tickSecret ? httpVisualClient({ baseUrl: config.publicBaseUrl, secret: config.tickSecret, fetch: o.fetch, restyle: config.geminiApiKey !== null }) : null;
@@ -270,12 +284,15 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     } catch (e) {
       console.error("[tick] per-webhook tick failed:", e instanceof Error ? e.message : e);
     }
+    // Campaigns in the chat follow the same list as the ones Claudia proposes: no renderer, no campaign tools.
+    const trial = config.proactiveVenues;
+    const campaignsHere = trial === "all" || (trial.length > 0 && trial.includes((await s.getVenue(r.venueId).catch(() => null))?.slug ?? ""));
     const wp = sync ? await wordPressClientFor({ store: s, secretKey: destinationSecretKey }, r.venueId).catch(() => null) : null;
     const shop = sync ? await shopifyClientFor({ store: s, secretKey: destinationSecretKey, creds: shopify, fetch: o.fetch }, r.venueId).catch(() => null) : null;
     const social = sync ? await socialConnections(s, r.venueId).catch(() => null) : null;
     try {
       await runTurn(
-        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
+        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
         { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, replyTo: r.replyTo },
         { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey || undefined },
         o.client,
@@ -288,7 +305,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const outbound: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
   const blobs = config.backupS3 ? new S3BlobStore(config.backupS3) : isMemory ? new MemoryBlobStore() : null;
   const backups: BackupDeps | null = blobs ? { store: store2, blobs, keep: config.backupKeep, hour: config.backupHour } : null;
-  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, billing, backups, fetch: outbound, moderate, notifyOps };
+  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, postIdeas, campaigns, billing, backups, fetch: outbound, moderate, notifyOps };
 }
 
 // On globalThis, not a module variable: `next dev` (HMR, separate route bundles) then shares one in-memory store between pages and API routes.

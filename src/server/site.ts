@@ -55,12 +55,12 @@ export async function loadSite(store: Store, slug: string, opts: LoadSiteOptions
 }
 
 /** The venue as the public feed sends it: no deploy record (provider ids, build errors), no wizard draft, no Instagram import list, no own-site URL or site mode, no change limit, no comment settings, no AI-label flag. */
-export type PublicVenue = Omit<Venue, "deploy" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" | "change_limit" | "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | keyof VenueBilling>;
+export type PublicVenue = Omit<Venue, "deploy" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" | "change_limit" | "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" | "campaigns" | keyof VenueBilling>;
 export type PublicSiteState = Omit<SiteState, "venue"> & { venue: PublicVenue };
 
 /** For GET /api/site/[slug]: everything templates and outside readers (Coffique) use, minus the owner-only venue fields. */
 export function publicSiteState(state: SiteState): PublicSiteState {
-  const { deploy, wizard_draft, instagram_import, site_url, site_mode, site_platform, created_via, preview_since, preview_reminder_sent, preview_delete_warned_at, change_limit, comment_mode, comment_digest_hour, comment_limit, last_comment_digest_at, ai_label, plan, billing_status, trial_started_at, trial_ends_at, past_due_since, stripe_customer_id, stripe_subscription_id, trial_reminder_sent, website_fee_paid, ...venue } = state.venue;
+  const { deploy, wizard_draft, instagram_import, site_url, site_mode, site_platform, created_via, preview_since, preview_reminder_sent, preview_delete_warned_at, change_limit, comment_mode, comment_digest_hour, comment_limit, last_comment_digest_at, ai_label, post_ideas, last_post_ideas_at, campaigns, plan, billing_status, trial_started_at, trial_ends_at, past_due_since, stripe_customer_id, stripe_subscription_id, trial_reminder_sent, website_fee_paid, ...venue } = state.venue;
   void deploy;
   void wizard_draft;
   void instagram_import;
@@ -77,6 +77,9 @@ export function publicSiteState(state: SiteState): PublicSiteState {
   void comment_limit;
   void last_comment_digest_at;
   void ai_label; // the picture-labelling choice is the owner's business
+  void post_ideas; // the weekly post ideas are the owner's business too
+  void last_post_ideas_at;
+  void campaigns; // and so is whether they want campaign proposals
   void [plan, billing_status, trial_started_at, trial_ends_at, past_due_since, stripe_customer_id, stripe_subscription_id, trial_reminder_sent, website_fee_paid]; // billing is server-only
   // background is always present for outside readers: null = the design's own page colour.
   return { ...state, venue: { ...venue, theme: { ...venue.theme, background: venue.theme.background ?? null } } };

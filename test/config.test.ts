@@ -28,6 +28,11 @@ describe("loadConfig", () => {
     expect(loadConfig(full)).toMatchObject({ langClassifyModel: "claude-haiku-5-5", translateModel: "claude-haiku-5-5" });
     expect(loadConfig({ ...full, LANG_CLASSIFY_MODEL: "claude-haiku-test", TRANSLATE_MODEL: "claude-sonnet-5-5" })).toMatchObject({ langClassifyModel: "claude-haiku-test", translateModel: "claude-sonnet-5-5" });
   });
+  it("reads PROACTIVE_VENUES: nobody by default, a list for a trial, or all", () => {
+    expect(loadConfig(full).proactiveVenues).toEqual([]);
+    expect(loadConfig({ ...full, PROACTIVE_VENUES: " Agala, moeto-kafene ," }).proactiveVenues).toEqual(["agala", "moeto-kafene"]);
+    expect(loadConfig({ ...full, PROACTIVE_VENUES: "ALL" }).proactiveVenues).toBe("all");
+  });
   it("names the missing key", () => {
     expect(() => loadConfig({ ...full, TELEGRAM_BOT_TOKEN: "" })).toThrow(/Missing TELEGRAM_BOT_TOKEN/);
   });

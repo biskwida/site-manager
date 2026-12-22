@@ -140,6 +140,12 @@ export interface Venue extends VenueBilling {
   last_comment_digest_at: string | null;
   /** Legacy (unused since 2026-12-20): restyled pictures are now always labelled as AI-made, whatever this says. Server-only; null in the DB = off. */
   ai_label: boolean;
+  /** Weekly post ideas (src/social/post-ideas): false = the owner turned them off. Server-only; null in the DB = on. */
+  post_ideas: boolean;
+  /** ISO of the last weekly post ideas (one per local week). Server-only. */
+  last_post_ideas_at: string | null;
+  /** Campaign proposals around holidays (src/campaigns): false = the owner turned them off. Server-only; null in the DB = on. */
+  campaigns: boolean;
   tz: string;
   default_lang: Lang;
   theme: Theme;
@@ -342,7 +348,9 @@ export interface Change {
 }
 
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore";
+/** "campaign": the site part of a campaign and each of its scheduled posts (src/campaigns). */
+/** "video": a turn started by a video the owner sent. "idea": a weekly post idea Claudia proposed on her own (src/social/post-ideas). */
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea" | "video" | "campaign";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {
@@ -445,6 +453,8 @@ export interface SocialPostRow {
   story_image_url?: string;
   /** True only for a restyled picture (storage path under `/restyle/`), always: Instagram then gets `is_ai_generated: true`, and the caption already carries the "made with AI" suffix. Absent otherwise. */
   ai_generated?: boolean;
+  /** A video the owner sent (2026-12-17): `image_url` is the video's address; Instagram gets a Reel (post) or a video story, Facebook a video post. Absent for photos. */
+  video?: boolean;
 }
 /** Entities that live outside our database (the owner's WordPress site, Shopify store, Facebook, Instagram): applied as no-ops, written by destination pushes. */
 export function isExternalEntity(e: string): e is WpEntity | ShopifyEntity | SocialEntity {
