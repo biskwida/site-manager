@@ -38,6 +38,8 @@ Telegram owners get these any time. Owners on Meta channels only within 23 hours
 
 Dashboard → Shopify card → store address → Shopify's permission screen → `/api/social/shopify/callback` (`src/server/shopify-connect.ts`). The callback checks Shopify's signature, our signed state, the nonce cookie, the store's address and the granted permissions. One store belongs to one business. The card is shown only when the Shopify keys are set.
 
+From the chat (Messenger, Telegram, Instagram, any channel): the owner asks, gives the store's `.myshopify.com` address, and `connect_shopify` (`src/agent/connect-tools.ts`) sends a link to the same start address, with the venue's dashboard key. A venue with an owner account gets the dashboard link instead, as with Instagram. The whole sign-in must happen in one browser (the nonce cookie), so a link opened in the chat app and approved in another browser is refused and must be opened again.
+
 `app/uninstalled` wipes the tokens; `shop/redact` deletes the connection 48 hours later. Claudia asks Shopify for no customer data and stores none, so the two customer privacy requests are only acknowledged.
 
 ## Safety rules in the code

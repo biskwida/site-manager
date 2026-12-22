@@ -90,6 +90,10 @@ const BG = {
   connectLinks: (links: { network: "instagram" | "facebook"; url: string }[]) =>
     [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅."].join("\n\n"),
   connectInDashboard: (url: string) => `Свързването става от таблото, карта „Facebook и Instagram“. Влезте с вашия имейл:\n${url}`,
+  /** The one-tap Shopify link. Inside a chat app's own browser some sign-ins (Google's) refuse to open, hence the last line. */
+  connectShopify: (shop: string, url: string) =>
+    `Свържете магазина ${shop} с едно докосване:\n${url}\n\nОтваря се вашият Shopify: влезте и одобрете. Нищо в магазина не се променя без вашето ✅ тук. Ако входът не се отвори, отворете линка в браузъра си (Chrome или Safari).`,
+  connectShopifyInDashboard: (url: string, shop: string) => `Свързването на Shopify става от таблото, карта „Shopify“. Влезте с вашия имейл и въведете ${shop}:\n${url}`,
   /** Reminder "ended". */
   previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Всичко се пази ${PREVIEW_DELETE_DAYS} дни. ${how}`,
   /** An ended, unpaid and unused preview is deleted (src/billing/preview-delete.ts): the warning a week or more before, and the goodbye. */
@@ -222,6 +226,9 @@ const EN: typeof BG = {
   connectLinks: (links) =>
     [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅."].join("\n\n"),
   connectInDashboard: (url) => `Connecting is done in the dashboard, on the "Facebook and Instagram" card. Log in with your email:\n${url}`,
+  connectShopify: (shop, url) =>
+    `Connect your store ${shop} in one tap:\n${url}\n\nIt opens your Shopify: sign in and approve. Nothing in the store changes without your ✅ here. If the sign-in does not open, open the link in your browser (Chrome or Safari).`,
+  connectShopifyInDashboard: (url, shop) => `Connecting Shopify is done in the dashboard, on the "Shopify" card. Log in with your email and enter ${shop}:\n${url}`,
   previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Everything is kept for ${PREVIEW_DELETE_DAYS} days. ${how}`,
   previewDeleteSoon: (name, when, how) =>
     `Your site ${name} has been hidden since its preview ended, and nobody has used it since. On ${when} I will delete it for good, with its menu, photos and texts. ${how} Or just write to me here and I will keep it.`,

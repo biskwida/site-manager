@@ -32,7 +32,7 @@ import type { CardProps } from "../visual/card";
 import { boostTools, type InstagramAccess } from "./boost-tools";
 import { commentTools, isCommentReplySet } from "./comment-tools";
 import { socialTools } from "./social-tools";
-import { connectTools } from "./connect-tools";
+import { connectTools, shopifyConnectTools } from "./connect-tools";
 import { visualTools } from "./visual-tools";
 import type { LiveComments } from "../social/comments-poll";
 import type { VisualClient } from "../visual/client";
@@ -61,6 +61,8 @@ export interface AgentDeps {
   shopify?: ShopifyClient | null;
   /** Claudia's Shopify app id, for the link that switches her banner on in the theme; null/absent = no link is offered. */
   shopifyClientId?: string | null;
+  /** This deployment can connect a Shopify store (shopifyAvailability): registers connect_shopify. */
+  shopifyConnect?: boolean;
   /** Connected networks (socialConnections): Facebook or Instagram registers social_post; any of the three registers the comment tools. `google` absent = not connected. */
   social?: { facebook: boolean; instagram: boolean; google?: boolean } | null;
   /** Which accounts this deployment can connect by a link from the chat (socialAvailability); registers connect_social when either is true. */
@@ -439,7 +441,7 @@ export function makeTools(deps: AgentDeps) {
 
   // Task 11 appends schedule_changes, propose_bulk_price_change, check_allergens, undo here.
   const kit: ToolKit = { attempt, site, ctx, previews, mine, propose, getSet, ensureNoPending, ensureWithinLimit, ensureEntitled, cancelledThisTurn, lang };
-  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit), ...campaignTools(d, kit)];
+  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...shopifyConnectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit), ...campaignTools(d, kit)];
 }
 
 /** What the shared helpers of makeTools expose to the second group of tools. */

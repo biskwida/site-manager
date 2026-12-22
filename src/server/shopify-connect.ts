@@ -7,7 +7,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Config } from "../config";
 import { decryptSecrets, encryptSecrets } from "../destinations/secrets";
-import { exchangeShopifyCode, ShopifyApiError, ShopifyClient, validateShopDomain, type ShopInfo } from "../destinations/shopify-client";
+import { exchangeShopifyCode, ShopifyApiError, ShopifyClient, shopFromInput, validateShopDomain, type ShopInfo } from "../destinations/shopify-client";
 import type { Venue } from "../domain/types";
 import { DAILY_KEY, DAILY_ON, SHOPIFY_DEFAULTS } from "../shopify/settings";
 import { connectOrigin } from "./google-connect";
@@ -31,14 +31,6 @@ export interface ShopifyConnectServerDeps extends SocialConnectDeps {
 /** The Connect button needs the app's client id + secret and the destination key. */
 export function shopifyAvailability(c: Partial<Pick<Config, "shopifyClientId" | "shopifyClientSecret">>, secretKey: Buffer | null): boolean {
   return Boolean(secretKey && c.shopifyClientId && c.shopifyClientSecret);
-}
-
-/** What an owner types or pastes → `<name>.myshopify.com`: the name alone, that address, or the admin's address. null = none of these. */
-export function shopFromInput(raw: string): string | null {
-  const s = raw.trim().toLowerCase().replace(/^https?:\/\//, "");
-  const admin = /^admin\.shopify\.com\/store\/([a-z0-9-]+)/.exec(s);
-  const host = admin ? admin[1] : s.replace(/[/?#].*$/, "");
-  return validateShopDomain(host.includes(".") ? host : `${host}.myshopify.com`);
 }
 
 /** Shopify's signature on a redirect: every other parameter, sorted, as `k=v` joined with `&`. */
