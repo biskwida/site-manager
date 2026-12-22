@@ -243,7 +243,7 @@ describe("SYSTEM_PROMPT: a photo left as it is", () => {
   });
 
   it("sits with the numbered rules, before the reply rules", () => {
-    expect(SYSTEM_PROMPT).toMatch(/^22\. A photo left as it is: /m);
-    expect(SYSTEM_PROMPT.indexOf("22. A photo")).toBeLessThan(SYSTEM_PROMPT.indexOf("\nReplying: "));
+    expect(SYSTEM_PROMPT).toMatch(/^23\. A photo left as it is: /m);
+    expect(SYSTEM_PROMPT.indexOf("23. A photo")).toBeLessThan(SYSTEM_PROMPT.indexOf("\nReplying: "));
   });
 });
