@@ -16,6 +16,11 @@ export interface Config {
   /** Model that writes a campaign (CAMPAIGN_MODEL, src/campaigns/writer.ts); one call per venue and date. */
   campaignModel: string;
   /**
+   * Who gets the weekly post ideas and campaigns (PROACTIVE_VENUES): "all", or the slugs of a trial. Empty = nobody, so a deploy alone
+   * never starts messages to customers.
+   */
+  proactiveVenues: "all" | string[];
+  /**
    * Small model that names the language of an owner's message and of a customer's comment (LANG_CLASSIFY_MODEL, src/bot/lang-classify.ts).
    * For an owner it is asked first about Latin-only text of four words or more, and about Cyrillic without a marker letter of four
    * words or more from a member not stored as Bulgarian; the letters (the English word list for Latin text) are only the fallback. For
@@ -249,6 +254,7 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     commentDraftModel: optional("COMMENT_DRAFT_MODEL") ?? "claude-haiku-5-5",
     postIdeasModel: optional("POST_IDEAS_MODEL") ?? "claude-sonnet-5-5",
     campaignModel: optional("CAMPAIGN_MODEL") ?? "claude-sonnet-5-5",
+    proactiveVenues: optional("PROACTIVE_VENUES")?.toLowerCase() === "all" ? "all" : (optional("PROACTIVE_VENUES") ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
     langClassifyModel: optional("LANG_CLASSIFY_MODEL") ?? "claude-haiku-5-5",
     translateModel: optional("TRANSLATE_MODEL") ?? "claude-haiku-5-5",
     telegramToken: need("TELEGRAM_BOT_TOKEN"),

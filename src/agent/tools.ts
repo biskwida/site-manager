@@ -71,7 +71,7 @@ export interface AgentDeps {
   fetch?: typeof fetch;
   /** The picture service (photo → Instagram picture); registers make_visual when present. */
   visual?: VisualClient | null;
-  /** Draws a card with words (src/visual/card.tsx) for the campaign posts; absent = propose_campaign refuses. */
+  /** Draws a card with words (src/visual/card.tsx) for the campaign posts; absent = the venue has no campaign tools. */
   renderCard?: ((props: CardProps) => Promise<Uint8Array>) | null;
   /** Extra lines for this turn's memory (e.g. the media ids of pictures made), so later messages can refer to them. */
   notes?: string[];

@@ -20,6 +20,15 @@ describe("makeServerDeps (memory mode)", () => {
     expect(deps.anthropic).toBeNull(); // no ANTHROPIC_API_KEY: the wizard AI routes answer 503
   });
 
+  it("hands PROACTIVE_VENUES to campaigns and post ideas; unset means nobody", async () => {
+    const make = (extra: Record<string, string>) => makeServerDeps({ defer: (fn) => void fn(), env: { SITE_MANAGER_STORE: "memory", ANTHROPIC_API_KEY: "sk-test-not-used", ...extra }, log: () => {} });
+    const off = await make({});
+    expect([off.campaigns?.venues, off.postIdeas?.venues ?? []]).toEqual([[], []]);
+    const trial = await make({ PROACTIVE_VENUES: "agala" });
+    expect(trial.campaigns?.venues).toEqual(["agala"]);
+    if (trial.postIdeas) expect(trial.postIdeas.venues).toEqual(["agala"]);
+  });
+
   it("builds one Anthropic client from ANTHROPIC_API_KEY, or uses the injected client (R17)", async () => {
     const keyed = await makeServerDeps({ defer: (fn) => void fn(), env: { SITE_MANAGER_STORE: "memory", ANTHROPIC_API_KEY: "sk-test-not-used" }, log: () => {} });
     expect(keyed.anthropic).toBeInstanceOf(Anthropic);

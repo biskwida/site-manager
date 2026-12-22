@@ -35,6 +35,8 @@ export interface CampaignRunDeps extends ProposeCampaignDeps {
   /** Instagram's numbers (instagramAccess); absent = campaigns are written and reported without them. */
   insights?: InsightsOf | null;
   billing?: Pick<BillingConfig, "billingEnabled" | "trialRequiresCard"> | null;
+  /** Slugs of a trial (PROACTIVE_VENUES): only these venues get proposals, a preview site included; "all" or absent = every live venue but previews. */
+  venues?: "all" | string[];
   log?: (s: string) => void;
 }
 
@@ -122,7 +124,8 @@ export async function runCampaigns(d: CampaignRunDeps): Promise<{ proposed: stri
     let handled = 0;
     for (const venue of venues.values()) {
       if (handled >= PROPOSALS_PER_TICK) break;
-      if (venue.campaigns === false || isPreview(venue) || !inHours(d.now, venue.tz, PROPOSE_FROM_HOUR, PROPOSE_UNTIL_HOUR)) continue;
+      if (Array.isArray(d.venues) ? !d.venues.includes(venue.slug) : isPreview(venue)) continue;
+      if (venue.campaigns === false || !inHours(d.now, venue.tz, PROPOSE_FROM_HOUR, PROPOSE_UNTIL_HOUR)) continue;
       try {
         const r = await proposeFor({ ...d, log }, venue);
         if (r === null) continue;

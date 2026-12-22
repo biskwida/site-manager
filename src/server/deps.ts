@@ -83,7 +83,7 @@ export interface ServerDeps {
   comments: { draft: DraftFn } | null;
   /** Weekly post ideas for the tick; null without an API key or integrations. */
   campaigns: TickDeps["campaigns"];
-  postIdeas: { ideas: IdeasFn; render: (p: CardProps) => Promise<Uint8Array> } | null;
+  postIdeas: { ideas: IdeasFn; render: (p: CardProps) => Promise<Uint8Array>; venues: "all" | string[] } | null;
   /** The free trial's end and reminders for the tick; null while BILLING_ENABLED is off. */
   billing: TrialBilling | null;
   /** Daily backups (src/backup/run.ts): the separate bucket (BACKUP_S3_*; in memory offline); null = backups are off. */
@@ -170,10 +170,10 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   // Weekly post ideas need the model (no fallback text: a week without a usable answer is skipped) and the social integrations.
   // The renderer (next/og, fonts) is loaded only when the tick draws a card.
   const renderCard = async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p);
-  const postIdeas = sync && anthropic ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: renderCard } : null;
+  const postIdeas = sync && anthropic ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: renderCard, venues: config.proactiveVenues } : null;
   // Campaigns also run for a venue without Facebook or Instagram (the site part alone).
   const campaigns: TickDeps["campaigns"] = anthropic
-    ? { write: (ctx) => writeCampaign(anthropic, { model: config.campaignModel }, ctx), render: renderCard, insights: sync ? (venueId) => instagramAccess(sync, venueId) : null }
+    ? { write: (ctx) => writeCampaign(anthropic, { model: config.campaignModel }, ctx), render: renderCard, insights: sync ? (venueId) => instagramAccess(sync, venueId) : null, venues: config.proactiveVenues }
     : null;
   const transcribe =
     o.transcribe !== undefined ? o.transcribe : config.sttApiKey ? makeTranscriber({ apiKey: config.sttApiKey, baseUrl: config.sttBaseUrl, model: config.sttModel }) : null;
@@ -284,12 +284,15 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     } catch (e) {
       console.error("[tick] per-webhook tick failed:", e instanceof Error ? e.message : e);
     }
+    // Campaigns in the chat follow the same list as the ones Claudia proposes: no renderer, no campaign tools.
+    const trial = config.proactiveVenues;
+    const campaignsHere = trial === "all" || (trial.length > 0 && trial.includes((await s.getVenue(r.venueId).catch(() => null))?.slug ?? ""));
     const wp = sync ? await wordPressClientFor({ store: s, secretKey: destinationSecretKey }, r.venueId).catch(() => null) : null;
     const shop = sync ? await shopifyClientFor({ store: s, secretKey: destinationSecretKey, creds: shopify, fetch: o.fetch }, r.venueId).catch(() => null) : null;
     const social = sync ? await socialConnections(s, r.venueId).catch(() => null) : null;
     try {
       await runTurn(
-        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
+        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
         { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, replyTo: r.replyTo },
         { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey || undefined },
         o.client,

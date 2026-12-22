@@ -43,9 +43,9 @@ export interface TickDeps {
   /** Daily backups (BACKUP_S3_* set); null/undefined = no backups are taken. */
   backups?: BackupDeps | null;
   /** Weekly post ideas (src/social/post-ideas): the model call and the card renderer; null/undefined = no ideas are sent. */
-  postIdeas?: Pick<PostIdeasDeps, "ideas" | "render"> | null;
+  postIdeas?: Pick<PostIdeasDeps, "ideas" | "render" | "venues"> | null;
   /** Campaigns around holidays (src/campaigns): the model call, the card renderer and Instagram's numbers; null/undefined = none are proposed or reported. */
-  campaigns?: Pick<CampaignRunDeps, "write" | "render" | "insights"> | null;
+  campaigns?: Pick<CampaignRunDeps, "write" | "render" | "insights" | "venues"> | null;
   /** The app's public base URL (PUBLIC_BASE_URL), for the dashboard link of the Google notices; absent = those notices are not sent. */
   baseUrl?: string;
   /**
@@ -351,7 +351,7 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   //     a few venues per tick. Each idea is a proposal; nothing is posted before the owner's ✅.
   if (!d.venueId && d.postIdeas && d.messenger) {
     try {
-      const r = await runPostIdeas({ store: d.store, messenger: d.messenger, now: d.now, ideas: d.postIdeas.ideas, render: d.postIdeas.render, billing: d.billing?.config ?? null, log: d.sync?.log });
+      const r = await runPostIdeas({ store: d.store, messenger: d.messenger, now: d.now, ideas: d.postIdeas.ideas, render: d.postIdeas.render, venues: d.postIdeas.venues, billing: d.billing?.config ?? null, log: d.sync?.log });
       if (r.sent.length) report.post_ideas = r.sent;
     } catch (e) {
       console.error("[tick] post ideas failed:", e instanceof Error ? e.name : "error");

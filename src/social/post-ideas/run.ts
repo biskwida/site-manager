@@ -43,6 +43,8 @@ export interface PostIdeasDeps {
   render: (props: CardProps) => Promise<Uint8Array>;
   /** Billing on: only venues whose plan includes social posting (and are not paused) get ideas. */
   billing?: Pick<BillingConfig, "billingEnabled" | "trialRequiresCard"> | null;
+  /** Slugs of a trial (PROACTIVE_VENUES): only these venues get ideas; "all" or absent = every live venue. */
+  venues?: "all" | string[];
   log?: (s: string) => void;
 }
 
@@ -132,6 +134,7 @@ export async function runPostIdeas(d: PostIdeasDeps): Promise<{ sent: string[] }
   let handled = 0;
   for (const venue of venues) {
     if (handled >= POST_IDEAS_PER_TICK) break;
+    if (Array.isArray(d.venues) && !d.venues.includes(venue.slug)) continue;
     if (!ideasDue(venue, d.now)) continue;
     try {
       if (d.billing?.billingEnabled && !entitlement(venue, "social", d.now, d.billing).ok) continue;

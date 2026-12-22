@@ -45,6 +45,8 @@ const brief = (c: Campaign) => ({
 });
 
 export function campaignTools(d: ToolDeps, k: ToolKit) {
+  const render = d.renderCard;
+  if (!render) return [];
   const ownerOnly = () => {
     if (d.member.role !== "owner") throw new Error("Campaigns are only the owner's decision; tell the owner to send this.");
   };
@@ -100,8 +102,6 @@ export function campaignTools(d: ToolDeps, k: ToolKit) {
     run: (input) =>
       k.attempt(async () => {
         ownerOnly();
-        const render = d.renderCard;
-        if (!render) throw new Error("Campaigns are not available on this server; tell the owner in one short sentence.");
         const site = await k.site();
         const parts = await campaignParts(d.store, site.venue, d.now(), d.store.billingConfig);
         if (!parts.site && !canPost(parts)) {

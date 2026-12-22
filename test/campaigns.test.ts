@@ -14,6 +14,7 @@ import { visibleItems } from "@/src/domain/effective";
 import { countsTowardLimit } from "@/src/domain/limits";
 import type { SocialPostRow } from "@/src/domain/types";
 import { adminAction, type AdminActionName } from "@/src/server/admin";
+import { runPostIdeas } from "@/src/social/post-ideas/run";
 import { runTick } from "@/src/tick";
 import { connectedVenue } from "./comments-helpers";
 import { call } from "./tool-call";
@@ -151,6 +152,20 @@ describe("runCampaigns", () => {
     await v.store.upsertDestination({ venue_id: v.venue.id, kind: "shopify", config: {}, secrets: "" });
     expect((await runCampaigns(v.deps(NOON))).proposed).toEqual([]);
     expect(await v.campaign()).toBeUndefined();
+  });
+  it("in a trial only the listed venue gets campaigns and post ideas, even as a preview; an empty list means nobody", async () => {
+    const v = await campaignVenue();
+    await v.store.updateVenue(v.venue.id, { preview_since: NOON.toISOString() });
+    for (const venues of [[], ["someone-else"]]) expect((await runCampaigns({ ...v.deps(NOON), venues })).proposed).toEqual([]);
+    let asked = 0;
+    const ideas = (venues: string[]) => runPostIdeas({ store: v.store, messenger: v.messenger, now: Z("2027-01-25T08:00:00.000Z"), ideas: async () => (asked++, null), render: v.deps(NOON).render, venues, log: () => undefined });
+    await ideas([]);
+    await ideas(["someone-else"]);
+    expect(asked).toBe(0);
+    expect(v.messenger.sent).toEqual([]);
+    expect((await runCampaigns({ ...v.deps(NOON), venues: [v.venue.slug] })).proposed).toEqual([v.venue.id]);
+    await ideas([v.venue.slug]);
+    expect(asked).toBe(1);
   });
   it("tries again the next day when the model gives nothing or the chat cannot be reached", async () => {
     const v = await campaignVenue();
