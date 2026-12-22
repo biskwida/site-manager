@@ -30,7 +30,7 @@ export interface StartDeployDeps {
 
 /**
  * Creates the venue's site (or redeploys into its existing project after an error). Sets deploy to pending, then building or error.
- * No-op when the venue has its own site or none (site_mode), is not live, or already has a deployment that is not in error. Never throws.
+ * No-op when the venue has its own site or none (site_mode), is not live, is still a preview, or already has a deployment that is not in error. Never throws.
  */
 export async function startDeploy(d: StartDeployDeps, venueId: string): Promise<void> {
   const log = d.log ?? ((s: string) => console.log(s));
@@ -47,6 +47,11 @@ export async function startDeploy(d: StartDeployDeps, venueId: string): Promise<
     }
     if (venue.status !== "live") {
       log(`[deploy] ${venue.slug}: not live, skipped`);
+      return;
+    }
+    // A preview (src/billing/preview.ts) is shown on the hosted /<slug> only: no project of its own until it goes live.
+    if (venue.preview_since !== null) {
+      log(`[deploy] ${venue.slug}: preview, skipped`);
       return;
     }
     if (venue.deploy && venue.deploy.status !== "error") {

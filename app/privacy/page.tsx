@@ -4,7 +4,7 @@ import { PrivacyPolicy } from "@/app/components/Legal";
 import { LangProvider } from "@/src/i18n";
 import { DICTS } from "@/src/i18n/dicts";
 import { resolveAppHost } from "@/src/server/host";
-import { pageLang, privacyContactEmail } from "@/src/server/legal";
+import { companyAddress, pageLang, privacyContactEmail } from "@/src/server/legal";
 
 export const metadata: Metadata = {
   metadataBase: new URL(`https://${resolveAppHost(process.env)}`),
@@ -17,7 +17,7 @@ export default async function Page(props: PageProps<"/privacy">) {
   const sp = await props.searchParams;
   return (
     <LangProvider defaultLang={pageLang(sp.lang)}>
-      <PrivacyPolicy contactEmail={privacyContactEmail()} />
+      <PrivacyPolicy contactEmail={privacyContactEmail()} address={companyAddress()} />
     </LangProvider>
   );
 }

@@ -4,6 +4,7 @@
 import { callbackUrl, DEFAULT_NEXT } from "../auth/next";
 import type { Store } from "../store/types";
 import type { EmailMessage, EmailResult } from "./email";
+import { emailHtml } from "../email/layout";
 
 export interface InviteAccountDeps {
   store: Pick<Store, "getVenueBySlug" | "createPendingAccountInvite">;
@@ -53,7 +54,7 @@ export async function inviteAccount(deps: InviteAccountDeps, input: { slug: stri
   }
 }
 
-/** The mail: Bulgarian first, English under it. Short on purpose. */
+/** The mail: Bulgarian first, English under it, in the Claudia look (src/email/layout.ts). Short on purpose. */
 export function accountInviteEmail(o: { venueName: string; link: string; loginUrl: string }): Omit<EmailMessage, "to"> {
   const subject = "Влезте в Claudia · Sign in to Claudia";
   const text = [
@@ -68,15 +69,30 @@ export function accountInviteEmail(o: { venueName: string; link: string; loginUr
   const name = escapeHtml(o.venueName);
   const href = escapeHtml(o.link);
   const login = escapeHtml(o.loginUrl);
-  const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;color:#2a211c;line-height:1.5">
-<p>Здравейте! Claudia е готова за <strong>${name}</strong>.</p>
-<p><a href="${href}" style="display:inline-block;background:#d9622b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px">Влезте в Claudia</a></p>
-<p style="font-size:14px;color:#6b5d54">Линкът е валиден кратко време. Ако е изтекъл, заявете нов на <a href="${login}">${login}</a> с този имейл.</p>
-<hr style="border:none;border-top:1px solid #eadfd5;margin:24px 0">
-<p>Hello! Claudia is ready for <strong>${name}</strong>.</p>
-<p><a href="${href}" style="display:inline-block;background:#d9622b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px">Sign in to Claudia</a></p>
-<p style="font-size:14px;color:#6b5d54">The link is valid for a short time. If it has expired, ask for a new one at <a href="${login}">${login}</a> with this email.</p>
-</div>`;
+  const origin = escapeHtml(new URL(o.loginUrl).origin);
+  const html = emailHtml({
+    assetBase: origin,
+    siteUrl: origin,
+    preheader: `Claudia е готова за ${name} · Claudia is ready for ${name}`,
+    sections: [
+      {
+        lang: "bg",
+        title: "Claudia е готова",
+        intro: [`Здравейте! Claudia е готова за <strong>${name}</strong>. Влезте, за да видите сайта и всичко, което Claudia подготвя за вас.`],
+        button: { label: "Влезте в Claudia", href },
+        note: [`Линкът работи веднъж и е валиден кратко време. Ако е изтекъл, заявете нов на <a href="${login}" style="color:#684479">${login}</a> с този имейл.`],
+        copyLabel: "Бутонът не работи? Копирайте този линк в браузъра:",
+      },
+      {
+        lang: "en",
+        title: "Claudia is ready",
+        intro: [`Hello! Claudia is ready for <strong>${name}</strong>. Sign in to see your site and everything Claudia prepares for you.`],
+        button: { label: "Sign in to Claudia", href },
+        note: [`The link works once and is valid for a short time. If it has expired, ask for a new one at <a href="${login}" style="color:#684479">${login}</a> with this email.`],
+        copyLabel: "Button not working? Copy this link into your browser:",
+      },
+    ],
+  });
   return { subject, html, text };
 }
 

@@ -9,12 +9,14 @@ interface Common {
   value: string;
   onChange: (v: string) => void;
   prefix?: string;
+  /** Text after the input, such as `.getclaudia.app` for a subdomain address. */
+  suffix?: string;
 }
 
 const SHELL = "rounded-xl bg-panel ring-1 ring-line transition-shadow duration-150 ease-out focus-within:ring-2 focus-within:ring-brand";
 const SHELL_ERR = "rounded-xl bg-panel ring-2 ring-danger transition-shadow duration-150 ease-out focus-within:ring-[3px] focus-within:ring-offset-2 focus-within:ring-offset-canvas";
 
-export function TextField({ label, hint, error, value, onChange, prefix, className = "", ...rest }: Common & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "prefix">) {
+export function TextField({ label, hint, error, value, onChange, prefix, suffix, className = "", ...rest }: Common & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "prefix">) {
   const { t } = useT();
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
@@ -28,7 +30,8 @@ export function TextField({ label, hint, error, value, onChange, prefix, classNa
       <div className={`flex min-h-11 items-stretch ${error ? SHELL_ERR : SHELL}`}>
         {prefix && <span className="flex shrink-0 items-center pl-3.5 text-sm text-fg-soft" aria-hidden="true">{prefix}</span>}
         <input id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={[hintId, errId].filter(Boolean).join(" ") || undefined} aria-invalid={error ? true : undefined}
-          className={`sm-field w-full min-w-0 flex-1 bg-transparent py-2 text-base text-fg outline-none placeholder:text-fg-soft/70 ${prefix ? "pl-0.5 pr-3.5" : "px-3.5"}`} {...rest} />
+          className={`sm-field w-full min-w-0 flex-1 bg-transparent py-2 text-base text-fg outline-none placeholder:text-fg-soft/70 ${prefix ? "pl-0.5" : "pl-3.5"} ${suffix ? "pr-0.5" : "pr-3.5"}`} {...rest} />
+        {suffix && <span className="flex shrink-0 items-center pr-3.5 text-sm text-fg-soft" aria-hidden="true">{suffix}</span>}
       </div>
       {hint && <p id={hintId} className="text-sm leading-snug text-fg-soft [overflow-wrap:anywhere]">{hint}</p>}
       {error && <p id={errId} role="alert" className="text-sm font-semibold text-danger">{error}</p>}
@@ -36,7 +39,7 @@ export function TextField({ label, hint, error, value, onChange, prefix, classNa
   );
 }
 
-export function TextArea({ label, hint, error, value, onChange, className = "", ...rest }: Omit<Common, "prefix"> & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
+export function TextArea({ label, hint, error, value, onChange, className = "", ...rest }: Omit<Common, "prefix" | "suffix"> & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
   const errId = error ? `${id}-err` : undefined;

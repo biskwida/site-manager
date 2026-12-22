@@ -1,7 +1,7 @@
 // test/shopify-client.test.ts
 import { describe, expect, it } from "vitest";
 import { sameMoney } from "@/src/destinations/shopify";
-import { refreshShopifyToken, ShopifyApiError, ShopifyClient, toGid, tokenIsStale, validateShopDomain } from "@/src/destinations/shopify-client";
+import { productQuery, refreshShopifyToken, ShopifyApiError, ShopifyClient, toGid, tokenIsStale, validateShopDomain } from "@/src/destinations/shopify-client";
 import { shopifyErrorText } from "@/src/destinations/shopify-errors";
 import { FakeShopify } from "./fake-shopify";
 
@@ -19,6 +19,13 @@ describe("shop addresses and ids", () => {
     expect(toGid("Product", "gid://shopify/Product/12")).toBe("gid://shopify/Product/12");
     expect(toGid("Product", "gid://shopify/Page/12")).toBeNull();
     expect(toGid("Page", "12; drop")).toBeNull();
+  });
+  it("searches products by words, never as search syntax", () => {
+    expect(productQuery("T-shirt: red")).toBe("title:t* title:shirt* title:red*");
+    expect(productQuery('mug OR status:"draft"')).toBe("title:mug* title:or* title:status* title:draft*");
+    expect(productQuery("Свещ")).toBe("title:свещ*");
+    expect(productQuery(" -* ")).toBeNull();
+    expect(productQuery(undefined)).toBeNull();
   });
   it("compares prices as numbers and treats null and empty as no price", () => {
     expect(sameMoney("13.5", "13.50")).toBe(true);

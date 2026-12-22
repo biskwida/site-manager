@@ -1,6 +1,7 @@
 // src/config.ts
 // Server-only: never import from app/ client components or src/i18n.
 import { resolveAppHost } from "./server/host";
+import { parseOpsChats } from "./ops/notify";
 
 export type Effort = "low" | "medium" | "high";
 
@@ -45,6 +46,42 @@ export interface Config {
   maxSitesPerDay: number;
   /** For https://t.me/<bot>?start=<code> links on the wizard's done page. */
   telegramBotUsername: string | null;
+  /**
+   * CHAT_BUILDER_ENABLED (default false): a chat with no venue can build a site by answering questions (src/builder): it opens
+   * t.me/<bot>?start=NEW or writes /new. Off = such a chat gets the no-access line, as before. Turn it on only after
+   * supabase/migrations/2026-12-20-chat-built-sites.sql is applied (the publish writes created_via 'chat').
+   */
+  chatBuilderEnabled: boolean;
+  /**
+   * CHAT_BUILDER_ASK_PART (default true): the builder first asks "a website, social media or both"; social media only creates a venue
+   * without a website. false = every build is a website and the question is not asked.
+   */
+  chatBuilderAskPart: boolean;
+  /**
+   * CHAT_BUILDER_SORT_MODEL (default claude-haiku-5-5): the small model that files each message of a chat build under the question it
+   * really answers (src/builder/sort.ts): a correction of an earlier answer, an answer to a later question, several at once.
+   */
+  chatBuilderSortModel: string;
+  /** MODERATION_MODEL: the small model that reads a new site's name and texts before it is published (src/server/moderation.ts). */
+  moderationModel: string;
+  /**
+   * CHAT_BUILDER_PREVIEW (default true): a website built in the chat starts as a PREVIEW (src/billing/preview.ts): a "Preview" bar on
+   * the page, hidden from search engines, PREVIEW_CHANGE_LIMIT changes, taken down after PREVIEW_DAYS. It becomes a normal site when the
+   * owner pays, or with `npm run venue:set -- --slug <slug> --preview off`. false = chat-built sites are normal sites from the start.
+   */
+  chatBuilderPreview: boolean;
+  /**
+   * PREVIEW_AUTO_DELETE (default true): a preview that ended and stayed unpaid and unused is deleted for good PREVIEW_DELETE_DAYS after
+   * its end, with a warning to the owner's chat PREVIEW_DELETE_WARN_DAYS before (src/billing/preview-delete.ts). false = nothing is
+   * warned or deleted.
+   */
+  previewAutoDelete: boolean;
+  /**
+   * CHAT_SOCIAL_FREE (default true): the social media part of a venue made in the chat costs nothing for now: no free trial is started
+   * for it, so with billing on it is not limited and never paused. false = it follows billing like a venue made on /start (the free
+   * trial starts when the venue is created). Without BILLING_ENABLED the switch changes nothing.
+   */
+  chatSocialFree: boolean;
   /** Meta app secret (App settings → Basic); verifies webhook signatures. Required with any Meta token. */
   metaAppSecret: string | null;
   /** Random string pasted into the app's Webhooks "Verify token" field. */
@@ -114,6 +151,23 @@ export interface Config {
   restyleMonthlyLimit: number;
   /** RESTYLE_TRIAL_LIMIT (default 5, 0 to 10000): restyled photos per venue during the free trial. */
   restyleTrialLimit: number;
+  /**
+   * Daily backups (src/backup/): the S3-compatible bucket at another provider (BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET,
+   * BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY, BACKUP_S3_REGION default "auto" for Cloudflare R2). null = backups are off
+   * (all four must be set; offline memory mode keeps them in memory instead).
+   */
+  backupS3: { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string; region: string } | null;
+  /** BACKUP_HOUR (default 4, 0 to 23): the venue's local hour from which its daily backup is taken. */
+  backupHour: number;
+  /** BACKUP_KEEP (default 3, 1 to 30): backups kept per venue; the next one deletes the oldest. */
+  backupKeep: number;
+  /** OPS_EMAILS (comma separated, lower case): signed-in accounts that may open /ops/backups and restore any venue. Empty = nobody. */
+  opsEmails: string[];
+  /**
+   * OPS_TELEGRAM_CHATS (comma separated Telegram chat ids): the operator's chats with the bot. Every new site, every site the check
+   * refused and every visitor's report is sent there (src/ops/notify.ts). Empty = only the log (and OPS_EMAILS when RESEND_API_KEY is set).
+   */
+  opsTelegramChats: string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -173,6 +227,14 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
   if (!Number.isInteger(restyleMonthlyLimit) || restyleMonthlyLimit < 0 || restyleMonthlyLimit > 10000) throw new Error("RESTYLE_MONTHLY_LIMIT must be a whole number from 0 to 10000");
   const restyleTrialLimit = Number(optional("RESTYLE_TRIAL_LIMIT") ?? 5);
   if (!Number.isInteger(restyleTrialLimit) || restyleTrialLimit < 0 || restyleTrialLimit > 10000) throw new Error("RESTYLE_TRIAL_LIMIT must be a whole number from 0 to 10000");
+  const backupHour = Number(optional("BACKUP_HOUR") ?? 4);
+  if (!Number.isInteger(backupHour) || backupHour < 0 || backupHour > 23) throw new Error("BACKUP_HOUR must be a whole hour from 0 to 23");
+  const backupKeep = Number(optional("BACKUP_KEEP") ?? 3);
+  if (!Number.isInteger(backupKeep) || backupKeep < 1 || backupKeep > 30) throw new Error("BACKUP_KEEP must be a whole number from 1 to 30");
+  const s3 = { endpoint: optional("BACKUP_S3_ENDPOINT"), bucket: optional("BACKUP_S3_BUCKET"), accessKeyId: optional("BACKUP_S3_ACCESS_KEY_ID"), secretAccessKey: optional("BACKUP_S3_SECRET_ACCESS_KEY") };
+  const s3Set = Object.values(s3).filter(Boolean).length;
+  if (s3Set > 0 && s3Set < 4 && !opts.lenient) throw new Error("BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY go together: set all four or none");
+  if (s3.endpoint && !/^https:\/\//i.test(s3.endpoint) && !opts.lenient) throw new Error("BACKUP_S3_ENDPOINT must start with https://");
   // Without a scheme the admin link is a bare domain that the translation layer would not recognise as a link (src/bot/translate.ts).
   const publicBaseUrl = need("PUBLIC_BASE_URL");
   if (publicBaseUrl && !opts.lenient && !/^https?:\/\//i.test(publicBaseUrl)) throw new Error("PUBLIC_BASE_URL must start with http:// or https://");
@@ -199,6 +261,13 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     rateSalt: optional("RATE_SALT") ?? "dev-salt",
     maxSitesPerDay: maxSites,
     telegramBotUsername: optional("TELEGRAM_BOT_USERNAME")?.replace(/^@/, "") ?? null,
+    chatBuilderEnabled: /^(1|true)$/i.test(optional("CHAT_BUILDER_ENABLED") ?? ""),
+    chatBuilderAskPart: !/^(0|false)$/i.test(optional("CHAT_BUILDER_ASK_PART") ?? ""),
+    chatBuilderSortModel: optional("CHAT_BUILDER_SORT_MODEL") ?? "claude-haiku-5-5",
+    moderationModel: optional("MODERATION_MODEL") ?? "claude-haiku-5-5",
+    chatBuilderPreview: !/^(0|false)$/i.test(optional("CHAT_BUILDER_PREVIEW") ?? ""),
+    previewAutoDelete: !/^(0|false)$/i.test(optional("PREVIEW_AUTO_DELETE") ?? ""),
+    chatSocialFree: !/^(0|false)$/i.test(optional("CHAT_SOCIAL_FREE") ?? ""),
     metaAppSecret,
     metaVerifyToken,
     metaPageToken,
@@ -231,5 +300,10 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     restyleModel: optional("RESTYLE_MODEL") ?? "gemini-nano-banana-2.1",
     restyleMonthlyLimit,
     restyleTrialLimit,
+    backupS3: s3Set === 4 ? { endpoint: s3.endpoint!, bucket: s3.bucket!, accessKeyId: s3.accessKeyId!, secretAccessKey: s3.secretAccessKey!, region: optional("BACKUP_S3_REGION") ?? "auto" } : null,
+    backupHour,
+    backupKeep,
+    opsEmails: (optional("OPS_EMAILS") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+    opsTelegramChats: parseOpsChats(optional("OPS_TELEGRAM_CHATS")),
   };
 }

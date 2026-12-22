@@ -4,10 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import DataDeletionPage from "@/app/data-deletion/page";
 import PrivacyPage from "@/app/privacy/page";
+import TermsPage from "@/app/terms/page";
 import { Landing } from "@/app/(landing)/components/Landing";
 import { DICTS } from "@/src/i18n/dicts";
 import { makeServerDeps, type ServerDeps } from "@/src/server/deps";
-import { privacyContactEmail } from "@/src/server/legal";
+import { companyAddress, privacyContactEmail } from "@/src/server/legal";
 import { RESERVED_SLUGS } from "@/src/wizard/schema";
 
 const g = globalThis as { __siteManagerDeps?: Promise<ServerDeps> | null };
@@ -20,6 +21,7 @@ afterEach(() => {
 
 const sp = (o: Record<string, string>) => ({ params: Promise.resolve({}), searchParams: Promise.resolve(o) });
 const privacy = async (o: Record<string, string> = {}) => renderToStaticMarkup(await PrivacyPage(sp(o) as never));
+const terms = async (o: Record<string, string> = {}) => renderToStaticMarkup(await TermsPage(sp(o) as never));
 const deletion = async (o: Record<string, string> = {}) => renderToStaticMarkup(await DataDeletionPage(sp(o) as never));
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 
@@ -61,6 +63,47 @@ describe("/privacy", () => {
   });
 });
 
+describe("/terms", () => {
+  const addr0 = process.env.COMPANY_ADDRESS;
+  afterEach(() => {
+    if (addr0 === undefined) delete process.env.COMPANY_ADDRESS;
+    else process.env.COMPANY_ADDRESS = addr0;
+  });
+
+  it("names the company, its ЕИК and the plan prices in Bulgarian, with links to /privacy", async () => {
+    delete process.env.COMPANY_ADDRESS;
+    const html = await terms();
+    const t = text(html);
+    expect(t).toContain(DICTS.bg["terms.title"]);
+    expect(t).toContain("Халфмун Солюшънс");
+    expect(t).toContain("ЕИК 209052922");
+    expect(t).toContain("София, България");
+    for (const price of ["19 €", "39 €", "49 €", "199 €"]) expect(t).toContain(price);
+    for (const k of ["terms.cancel.title", "terms.pay.title", "terms.law.title"] as const) expect(t, k).toContain(DICTS.bg[k]);
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain('href="/terms"');
+  });
+
+  it("renders in English with ?lang=en and shows COMPANY_ADDRESS when set", async () => {
+    process.env.COMPANY_ADDRESS = "1 Example St, 1000 Sofia, Bulgaria";
+    const t = text(await terms({ lang: "en" }));
+    expect(t).toContain("HALFMOON SOLUTIONS EOOD, UIC 209052922, 1 Example St, 1000 Sofia, Bulgaria.");
+    expect(t).toContain("€19");
+    expect(t).not.toContain(DICTS.bg["terms.title"]);
+  });
+
+  it("companyAddress trims and ignores empty or overlong values", () => {
+    expect(companyAddress({ COMPANY_ADDRESS: "  ул. Примерна 1, София " })).toBe("ул. Примерна 1, София");
+    expect(companyAddress({ COMPANY_ADDRESS: " " })).toBeNull();
+    expect(companyAddress({ COMPANY_ADDRESS: "x".repeat(201) })).toBeNull();
+    expect(companyAddress({})).toBeNull();
+  });
+
+  it("the privacy policy names the company as the controller", async () => {
+    expect(text(await privacy())).toContain("ЕИК 209052922");
+  });
+});
+
 describe("/data-deletion", () => {
   it("lists the three ways in BG and EN", async () => {
     await serveMemory();
@@ -91,12 +134,13 @@ describe("landing footer and slugs", () => {
   it("links to both pages", () => {
     const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} />);
     expect(html).toContain('href="/privacy"');
+    expect(html).toContain('href="/terms"');
     expect(html).toContain('href="/data-deletion"');
     expect(text(html)).toContain(DICTS.bg["legal.privacy"]);
     expect(text(html)).toContain(DICTS.bg["legal.deletion"]);
   });
 
   it("no venue can take the pages' addresses", () => {
-    expect(RESERVED_SLUGS).toEqual(expect.arrayContaining(["privacy", "data-deletion"]));
+    expect(RESERVED_SLUGS).toEqual(expect.arrayContaining(["privacy", "data-deletion", "terms"]));
   });
 });

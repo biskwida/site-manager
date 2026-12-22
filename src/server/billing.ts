@@ -23,6 +23,8 @@ export interface BillingDeps {
   now: () => Date;
   /** The signed-in account of this request; defaults to the Supabase session cookies. Tests inject one. */
   sessionUser?: () => Promise<SessionUser | null>;
+  /** The webhook only: a payment ended a venue's preview (ApplyContext.onLive). Must not throw. */
+  onLive?: (venueId: string) => Promise<void>;
 }
 
 let cached: { key: string; client: StripeLike } | null = null;
@@ -69,7 +71,7 @@ async function buyWebsiteLater(d: BillingDeps, venue: Venue, user: { email: stri
   if (venue.site_mode === "claudia") throw new BillingError("invalid", 400, "Вече имате сайт от Claudia.", "You already have a website from Claudia.");
   if (venue.website_fee_paid) throw new BillingError("conflict", 409, "Сайтът е вече платен. Направете го от таблото.", "The website is already paid for. Build it from your dashboard.");
   if (!hasLiveSubscription(venue)) throw new BillingError("conflict", 409, "Първо изберете план.", "Choose a plan first.");
-  if (!canBuyWebsiteLater(venue)) throw new BillingError("invalid", 400, "Сайтът се добавя към Admin или Both.", "A website needs Admin or Both.");
+  if (!canBuyWebsiteLater(venue)) throw new BillingError("invalid", 400, "Сайтът се добавя към плановете Сайт и Both.", "A website needs the Website or Both plan.");
   if (!d.stripe || !d.config.stripePrices.websiteSetup) throw UNAVAILABLE();
   const withCustomer = await ensureCustomer({ ...d, stripe: d.stripe }, venue, user);
   const url = await websiteSetupSession(d.stripe, withCustomer, user, { ...o, prices: d.config.stripePrices, now: d.now() });
@@ -99,7 +101,7 @@ export async function handleCheckout(req: Request, slug: string, d: BillingDeps)
     // The add-on is for a venue that has no Claudia site yet; a wizard-built one already owes its fee, and the fee is never charged twice.
     const ticked = body?.website === true && venue.site_mode !== "claudia";
     const withSetupFee = !venue.website_fee_paid && (needsSetupFee(venue) || ticked);
-    if (withSetupFee && !planHasWebsite(plan)) throw new BillingError("invalid", 400, "Сайтът се добавя към Admin или Both.", "A website needs Admin or Both.");
+    if (withSetupFee && !planHasWebsite(plan)) throw new BillingError("invalid", 400, "Сайтът се добавя към плановете Сайт и Both.", "A website needs the Website or Both plan.");
     // A subscription that is not canceled (live, paused or unpaid) is changed, resumed or given a card in the Customer Portal, never by a second Checkout.
     if (hasStoredSubscription(venue))
       throw new BillingError("conflict", 409, "Вече имате абонамент. Променете го от „Управление на плащането“.", "You already have a subscription. Change it from Manage billing.");
@@ -147,7 +149,7 @@ export async function handlePortal(req: Request, slug: string, d: BillingDeps): 
  * retries. It runs whatever BILLING_ENABLED says. No emails or payload bodies are logged (a failure logs the event type and the error's
  * type and code; a mismatch or double-charge alarm logs venue, customer and session ids so a person can reconcile it).
  */
-export async function handleStripeWebhook(req: Request, d: Pick<BillingDeps, "store" | "config" | "stripe" | "now">): Promise<Response> {
+export async function handleStripeWebhook(req: Request, d: Pick<BillingDeps, "store" | "config" | "stripe" | "now" | "onLive">): Promise<Response> {
   const secret = d.config.stripeWebhookSecret;
   if (!d.stripe || !secret) return Response.json({ error: "webhook_not_configured" }, { status: 503, headers: NO_STORE });
   const raw = await req.text();
@@ -160,7 +162,7 @@ export async function handleStripeWebhook(req: Request, d: Pick<BillingDeps, "st
     return Response.json({ error: "bad_signature" }, { status: 400, headers: NO_STORE });
   }
   try {
-    const result = await applyStripeEvent(d.store, event, { config: d.config, stripe: d.stripe, now: d.now });
+    const result = await applyStripeEvent(d.store, event, { config: d.config, stripe: d.stripe, now: d.now, onLive: d.onLive });
     return Response.json(result === "duplicate" ? { duplicate: true } : result === "ignored" ? { ignored: true } : { received: true }, { headers: NO_STORE });
   } catch (e) {
     console.error(`[billing] webhook ${event.type} failed: ${describeError(e)}`);

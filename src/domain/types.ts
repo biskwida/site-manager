@@ -34,9 +34,9 @@ export interface Holiday {
   note_en: string;
 }
 
-export type TemplateId = "classic" | "nocturne" | "lumen" | "furna" | "mehana" | "kvartal";
+export type TemplateId = "classic" | "nocturne" | "lumen" | "furna" | "mehana" | "kvartal" | "crema";
 // Newest designs first: this order drives the wizard chooser, the Look step and the dashboard template menu.
-export const TEMPLATE_IDS: readonly TemplateId[] = ["furna", "mehana", "kvartal", "classic", "nocturne", "lumen"];
+export const TEMPLATE_IDS: readonly TemplateId[] = ["crema", "furna", "mehana", "kvartal", "classic", "nocturne", "lumen"];
 export type BusinessType = "cafe" | "bar" | "restaurant";
 export const BUSINESS_TYPES: readonly BusinessType[] = ["cafe", "bar", "restaurant"];
 export type VenueStatus = "draft" | "live";
@@ -48,11 +48,11 @@ export type SiteMode = "claudia" | "own" | "none";
 export const SITE_MODES: readonly SiteMode[] = ["claudia", "own", "none"];
 /**
  * How the venue was made. operator = by us (venue:create, the demo, seeds; the default, and every venue before this column), wizard =
- * published from the website wizard, start = created by the owner on /start (paths B and C). Self-serve own sites ("start") never redirect
- * visitors off our domain (see ownSiteRedirect).
+ * published from the website wizard, start = created by the owner on /start (paths B and C), chat = built by the owner in the chat
+ * (src/builder). Self-serve own sites ("start") never redirect visitors off our domain (see ownSiteRedirect).
  */
-export type CreatedVia = "operator" | "wizard" | "start";
-export const CREATED_VIA: readonly CreatedVia[] = ["operator", "wizard", "start"];
+export type CreatedVia = "operator" | "wizard" | "start" | "chat";
+export const CREATED_VIA: readonly CreatedVia[] = ["operator", "wizard", "start", "chat"];
 
 /** Billing plans (2026-10-19): admin = website changes, social = social media, comments and boosts, both = everything. */
 export type Plan = "admin" | "social" | "both";
@@ -138,7 +138,7 @@ export interface Venue extends VenueBilling {
   comment_limit: number | null;
   /** ISO of the last digest sent (or skipped for lack of comments); one per local day. */
   last_comment_digest_at: string | null;
-  /** Restyled pictures are labelled as AI-made: a note in the caption and Instagram's is_ai_generated. Server-only; null in the DB = off. */
+  /** Legacy (unused since 2026-12-20): restyled pictures are now always labelled as AI-made, whatever this says. Server-only; null in the DB = off. */
   ai_label: boolean;
   tz: string;
   default_lang: Lang;
@@ -163,6 +163,21 @@ export interface Venue extends VenueBilling {
   site_platform: SitePlatform | null;
   /** Server-only (never in the public feed). */
   created_via: CreatedVia;
+  /**
+   * Server-only (never in the public feed). ISO of the moment a site became a PREVIEW: shown with a preview bar, kept out of search
+   * engines, limited to a few changes and taken down after PREVIEW_DAYS (src/billing/preview.ts). null = a normal site. Set when a
+   * site is built in the chat; cleared when the owner pays or the operator puts it live.
+   */
+  preview_since: string | null;
+  /** Server-only. Which preview reminder has gone out ("soon" = it ends in a few days, "ended" = it is over); null = none yet. */
+  preview_reminder_sent: TrialReminder | null;
+  /**
+   * Server-only. ISO of the moment the owner was warned that the ended, unpaid preview will be deleted (src/billing/preview-delete.ts);
+   * the venue is deleted no sooner than PREVIEW_DELETE_WARN_DAYS after it. null = no warning stands (none sent, or the venue came back to
+   * life). Only written by the deletion job and /live, never when a preview starts or ends: a warning counts only for the preview it
+   * was made in (previewDeleteWarning reads it that way), and the app works before the column exists.
+   */
+  preview_delete_warned_at: string | null;
   created_at: string;
 }
 
@@ -318,7 +333,8 @@ export type Row = Record<string, unknown>;
  */
 export interface Change {
   position: number;
-  op: OpName | WpOpName | ShopifyOpName | SocialOpName | BoostOpName;
+  /** "restore": a row of a backup restore (src/backup/snapshot.ts) that no chat op writes (a category, a photo row, the venue name). */
+  op: OpName | WpOpName | ShopifyOpName | SocialOpName | BoostOpName | "restore";
   entity: Entity;
   entity_id: string;
   before: Row | null;
@@ -326,7 +342,7 @@ export interface Change {
 }
 
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment";
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {
@@ -427,7 +443,7 @@ export interface SocialPostRow {
   ig_feed_ratio?: "4:5" | "1.91:1";
   /** Stories (Instagram and Facebook): a 1080×1920 JPEG copy (our storage, https) with the whole photo on the café's colour. Absent when the photo is already 9:16, when none could be made, and on older rows: the story then publishes `image_url`. */
   story_image_url?: string;
-  /** True only for a restyled picture (storage path under `/restyle/`) of a venue with `ai_label` on: Instagram then gets `is_ai_generated: true`, and the caption already carries the "made with AI" suffix. Absent otherwise. */
+  /** True only for a restyled picture (storage path under `/restyle/`), always: Instagram then gets `is_ai_generated: true`, and the caption already carries the "made with AI" suffix. Absent otherwise. */
   ai_generated?: boolean;
 }
 /** Entities that live outside our database (the owner's WordPress site, Shopify store, Facebook, Instagram): applied as no-ops, written by destination pushes. */

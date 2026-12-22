@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { restoreBackup } from "@/src/backup/run";
 import { adminGate } from "@/src/server/admin-auth";
 import { adminCommentAction, parseAdminCommentAction } from "@/src/server/admin-comments";
 import { adminAction, adminOverview, checkDomain, connectDomain, setTemplate, type AdminActionName } from "@/src/server/admin";
@@ -21,14 +22,14 @@ export async function GET(req: Request, ctx: RouteContext<"/api/admin/[slug]">) 
   const { slug } = await ctx.params;
   const { deps, venue, response } = await auth(req, slug);
   if (!venue) return response!;
-  return Response.json(await adminOverview(deps.store, venue, new Date(), deps.config.publicBaseUrl, { hosted: deps.deployer === null, social: socialAvailability(deps.config, deps.destinationSecretKey), google: googleAvailability(deps.config, deps.destinationSecretKey), billing: Boolean(deps.config.billingEnabled) }), { headers: { "cache-control": "no-store" } });
+  return Response.json(await adminOverview(deps.store, venue, new Date(), deps.config.publicBaseUrl, { hosted: deps.deployer === null, social: socialAvailability(deps.config, deps.destinationSecretKey), google: googleAvailability(deps.config, deps.destinationSecretKey), billing: Boolean(deps.config.billingEnabled), backups: deps.backups ? { keep: deps.backups.keep ?? 3 } : false }), { headers: { "cache-control": "no-store" } });
 }
 
 export async function POST(req: Request, ctx: RouteContext<"/api/admin/[slug]">) {
   const { slug } = await ctx.params;
   const { deps, venue, response } = await auth(req, slug);
   if (!venue) return response!;
-  const body = (await req.json().catch(() => ({}))) as { action?: string; change_set_id?: string; template?: unknown; domain?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { action?: string; change_set_id?: string; template?: unknown; domain?: unknown; backup_id?: unknown };
   const siteDeps = { store: deps.store, deployer: deps.deployer, feedUrlFor: (s: string) => `${deps.config.publicBaseUrl}/api/site/${encodeURIComponent(s)}`, now: () => new Date() };
   if (body.action === "set_template") {
     const r = await setTemplate(siteDeps, venue, body.template);
@@ -53,6 +54,12 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/[slug]">)
     if (!a) return Response.json({ error: "bad request" }, { status: 400 });
     const r = await adminCommentAction({ store: deps.store, messenger: deps.messenger, now: () => new Date(), baseUrl: deps.config.publicBaseUrl }, venue, a);
     return Response.json(r, { status: r.ok ? 200 : 409 });
+  }
+  if (body.action === "restore_backup") {
+    // The Backups card: puts the site back to one of the venue's daily backups, as one undoable change set. 409 when refused.
+    if (!deps.backups || typeof body.backup_id !== "string") return Response.json({ error: "bad request" }, { status: 400 });
+    const r = await restoreBackup({ ...deps.backups, messenger: deps.messenger, now: () => new Date() }, venue, body.backup_id, "owner");
+    return Response.json(r, { status: r.ok ? 200 : r.code === "not_found" ? 404 : 409 });
   }
   const actions: AdminActionName[] = ["apply", "reject", "cancel", "undo"];
   if (!actions.includes(body.action as AdminActionName) || typeof body.change_set_id !== "string") return Response.json({ error: "bad request" }, { status: 400 });

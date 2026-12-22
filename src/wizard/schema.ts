@@ -2,6 +2,7 @@
 // Shared by the wizard UI (client), the API routes and publish. No secrets, no store access, no template imports
 // (src/templates loads next/font, which server code and plain node never import).
 import { z } from "zod";
+import { blockedTerm } from "../domain/blocked-names";
 import { isAllergenCode } from "../domain/allergens";
 import { isValidHours } from "../domain/hours";
 import { PRICE_MAX, PRICE_MIN, round2 } from "../domain/pricing";
@@ -10,7 +11,7 @@ import { DEFAULT_HOURS } from "../store/types";
 
 /** 2–39 chars: lowercase letters and digits, single dashes only between them (no leading, trailing or doubled dash). */
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,38}$/;
-export const RESERVED_SLUGS = ["new", "admin", "api", "embed", "draft", "demo", "www", "static", "_next", "privacy", "data-deletion", "start", "login", "dashboard", "onboarding", "auth", "app", "billing", "pricing"];
+export const RESERVED_SLUGS = ["new", "admin", "api", "embed", "draft", "demo", "www", "static", "_next", "privacy", "data-deletion", "terms", "start", "login", "dashboard", "onboarding", "auth", "app", "billing", "pricing", "ops", "mail", "send", "rsend"];
 /** Placeholder slug of an unpublished draft: `draft-<8 hex>`. Never accepted as the final address. */
 export const DRAFT_SLUG_PREFIX = "draft-";
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -37,6 +38,7 @@ export const TEMPLATE_ACCENT_DEFAULTS: Record<TemplateId, string> = {
   furna: "#b8432a",
   mehana: "#6e1f1b",
   kvartal: "#c23a1c",
+  crema: "#1e6e4b",
 };
 
 /**
@@ -74,6 +76,49 @@ export interface WizardCategory {
   /** Like WizardItem.active, for a hidden category. */
   active?: boolean;
 }
+/** The questions of a site built in the chat (src/builder), in the order they are asked. "building" = the answers are in and the site is being made. */
+export const CHAT_BUILD_STEPS = ["part", "name", "type", "address", "hours", "contact", "special", "menu", "photos", "building"] as const;
+export type ChatBuildStep = (typeof CHAT_BUILD_STEPS)[number];
+/** What the owner wants Claudia for: a website, their social media, or both. */
+export const CHAT_BUILD_PARTS = ["site", "social", "both"] as const;
+export type ChatBuildPart = (typeof CHAT_BUILD_PARTS)[number];
+/** Longest answer kept per question (a typed menu may be longer than the rest). */
+export const CHAT_ANSWER_MAX = 1200;
+export const CHAT_MENU_MAX = 6000;
+/** Longest caption kept with a menu-step photo, and how many are kept (a few more than the photos one build takes). */
+export const CHAT_PHOTO_NOTE_MAX = 300;
+export const CHAT_PHOTO_NOTES_MAX = 12;
+/**
+ * A site being built in the chat: the open question and the owner's answers as they wrote them (src/builder turns them into the
+ * draft's fields when the last one is in). Written by the server only; the wizard's PUT patch cannot write it.
+ */
+export interface ChatBuild {
+  /** The owner's chat. */
+  chat_ref: string;
+  step: ChatBuildStep;
+  part: ChatBuildPart;
+  answers: { type: string; address: string; hours: string; contact: string; special: string; menu: string };
+  /** Builds started so far: each one claims its own number, so two "done" messages never build twice and a failed build can be tried again. */
+  attempt: number;
+  /** When the current build started (ISO); a build that died is started again after BUILD_STALE_MS. */
+  building_at: string | null;
+  /**
+   * Messages in a row that did not answer the open question (the owner wrote about another question, or nothing we could file):
+   * the question is asked again once, then the builder moves on (src/builder/flow.ts). Absent = 0.
+   */
+  misses?: number;
+  /**
+   * The town of an address that came without one ("ул. Шипка 12"): "open" while Claudia waits for it, "done" once it was asked
+   * (answered or not), so it is asked once per build. Absent = not asked yet.
+   */
+  ask_town?: "open" | "done";
+  /**
+   * The owner's own words sent with a photo while the menu was asked for ("нашата сьомга"), by the photo's media id. They tell the
+   * build which dish a photo shows (src/builder/dish-photos.ts). Absent = no photo came with words.
+   */
+  photo_notes?: Record<string, string>;
+}
+
 export interface WizardDraft {
   template: TemplateId;
   business_type: BusinessType;
@@ -102,6 +147,8 @@ export interface WizardDraft {
    * limit (MAX_DRAFT_MEDIA) counts only what is uploaded afterwards. Set by the server; the PUT patch cannot write it.
    */
   media_base?: number;
+  /** Only on a draft that is being built in the chat (src/builder). Set by the server; the PUT patch cannot write it. */
+  chat?: ChatBuild;
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -138,6 +185,21 @@ export const WizardItemSchema = z.object({
 });
 export const WizardCategorySchema = z.object({ key: Key, name_bg: Short(80), name_en: Short(80), items: z.array(WizardItemSchema).max(200), active: z.boolean().optional() });
 
+export const ChatBuildSchema = z.object({
+  chat_ref: z.string().min(1).max(200),
+  step: z.enum(CHAT_BUILD_STEPS),
+  part: z.enum(CHAT_BUILD_PARTS),
+  answers: z.object({ type: Short(CHAT_ANSWER_MAX), address: Short(CHAT_ANSWER_MAX), hours: Short(CHAT_ANSWER_MAX), contact: Short(CHAT_ANSWER_MAX), special: Short(CHAT_ANSWER_MAX), menu: Short(CHAT_MENU_MAX) }),
+  attempt: z.number().int().min(0).max(1000),
+  building_at: z.string().max(40).nullable(),
+  misses: z.number().int().min(0).max(1000).optional(),
+  ask_town: z.enum(["open", "done"]).optional(),
+  photo_notes: z
+    .record(z.string().min(1).max(64), Short(CHAT_PHOTO_NOTE_MAX))
+    .refine((o) => Object.keys(o).length <= CHAT_PHOTO_NOTES_MAX, { message: "too many photo notes" })
+    .optional(),
+}) satisfies z.ZodType<ChatBuild>;
+
 export const WizardDraftSchema = z.object({
   template: z.enum(TEMPLATE_IDS),
   business_type: z.enum(BUSINESS_TYPES),
@@ -161,9 +223,10 @@ export const WizardDraftSchema = z.object({
   categories: z.array(WizardCategorySchema).max(40),
   step: z.enum(WIZARD_STEPS),
   media_base: z.number().int().min(0).max(100000).optional(),
+  chat: ChatBuildSchema.optional(),
 }) satisfies z.ZodType<WizardDraft>;
 /** PUT body: any subset of the draft; unknown keys are dropped. */
-export const WizardPatchSchema = WizardDraftSchema.omit({ media_base: true }).partial();
+export const WizardPatchSchema = WizardDraftSchema.omit({ media_base: true, chat: true }).partial();
 
 export function emptyDraft(template: TemplateId): WizardDraft {
   return {
@@ -220,10 +283,13 @@ export function bothLangs(bg: string, en: string): { bg: string; en: string } {
 export function slugError(slug: string): { bg: string; en: string } | null {
   if (!SLUG_RE.test(slug)) return { bg: "Адресът трябва да е от 2 до 39 знака: малки латински букви, цифри и единични тирета между тях.", en: "The address must be 2–39 characters: lowercase letters, digits and single dashes between them." };
   if (RESERVED_SLUGS.includes(slug) || slug.startsWith(DRAFT_SLUG_PREFIX)) return { bg: "Този адрес е запазен. Изберете друг.", en: "This address is reserved. Choose another." };
+  // Brands, banks, the state, scam and adult words (src/domain/blocked-names.ts): a stranger's site must not pass for one of them.
+  if (blockedTerm(slug)) return { bg: "Този адрес не може да се използва. Изберете друг.", en: "This address cannot be used. Choose another." };
   return null;
 }
 
-export function validateForPublish(d: WizardDraft): { ok: true } | { ok: false; errors: PublishError[] } {
+/** `allowEmptyMenu`: a site built in the chat may go up without dishes (the owner adds them by chat afterwards); the wizard never passes it. */
+export function validateForPublish(d: WizardDraft, opts: { allowEmptyMenu?: boolean } = {}): { ok: true } | { ok: false; errors: PublishError[] } {
   const errors: PublishError[] = [];
   const push = (path: string, bg: string, en: string) => {
     if (!errors.some((e) => e.path === path)) errors.push({ path, bg, en });
@@ -233,7 +299,7 @@ export function validateForPublish(d: WizardDraft): { ok: true } | { ok: false; 
   if (slugErr) push("slug", slugErr.bg, slugErr.en);
   if (!isValidHours(d.hours)) push("hours", "Проверете работното време: отварянето трябва да е преди затварянето.", "Check the opening hours: opening must be before closing.");
   if (!HEX.test(d.theme.accent)) push("theme.accent", "Цветът трябва да е във вид #rrggbb.", "The colour must look like #rrggbb.");
-  if (!d.categories.some((c) => c.items.length > 0)) push("categories", "Добавете поне един продукт в менюто.", "Add at least one menu item.");
+  if (!opts.allowEmptyMenu && !d.categories.some((c) => c.items.length > 0)) push("categories", "Добавете поне един продукт в менюто.", "Add at least one menu item.");
   const catKeys = new Set<string>();
   d.categories.forEach((c, i) => {
     if (catKeys.has(c.key)) push(`categories.${i}.key`, "Повтарящ се ключ на категория.", "Duplicate category key.");

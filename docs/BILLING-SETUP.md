@@ -120,6 +120,16 @@ Without a card, "if required" Checkout lets an owner with trial days left start 
 - **The cron tick** (`/api/tick`) pauses free trials whose `trial_ends_at` has passed (no Stripe subscription; a Stripe trial is left to the webhook) and sends two reminders, each once (`trial_reminder_sent`): `soon` at 3 days left or 15 of 20 changes used, `ended` at the end or the 20th change. Each goes to the owner chats and, with `RESEND_API_KEY` set, by email to the account owners.
 - **`TRIAL_REQUIRES_CARD=true`:** while a venue is in a free trial with no subscription, the agent refuses proposals with an "add a card" line and the billing link.
 
-## Going live later
+## Going live (live mode)
 
-Switch Stripe to live mode, make the same four prices, endpoint, portal settings and env values with the live keys, and decide Stripe Tax with the accountant first. Nothing in the code changes.
+The company exists now (HALFMOON SOLUTIONS EOOD, ЕИК 209052922, registered 05.12.2026), so Stripe can be activated in its name. Nothing in the code changes; only Stripe, Vercel env and the database. In order:
+
+1. **Decide the prices first.** `PLAN_PRICE_EUR` and `WEBSITE_SETUP_EUR` in `src/billing/plans.ts` are what the plan page and `/terms` show; Stripe's price objects are what is charged. Change both together, never only one.
+2. **Accountant** (before the first real charge): VAT status (not VAT-registered yet: keep Stripe Tax off and prices "без ДДС" only if that is right), whether card payments through Stripe need a fiscal receipt under Наредба Н-18 or are covered by an exemption, and how invoices are issued (Stripe invoice numbering is not the Bulgarian 10-digit sequence).
+3. **Stripe, Activate account**: business type company, legal name HALFMOON SOLUTIONS EOOD, ЕИК 209052922, registered address, Tanya as representative (ID), the company's UniCredit current account (IBAN) for payouts, website `https://getclaudia.app`, statement descriptor e.g. `CLAUDIA`. Stripe checks that the site shows the business name, prices, contact, a cancellation and refund policy and terms: that is `/terms` and `/privacy`.
+4. **Live mode in Stripe**: repeat sections 2, 3, 5 and 6 (prices, account settings, webhook endpoint on the same API version, Customer Portal with the `/terms` and `/privacy` links). Test-mode objects do not carry over.
+5. **Database**: if not done yet, section 1 (migration, policies, `check:rls`). Remember it grandfathers every venue existing at that moment to `both` / `active` for free; decide which existing customers should pay and set them with `npm run venue:set` instead.
+6. **Vercel env, Production**: the live `STRIPE_SECRET_KEY` (`sk_live_...`), the live endpoint's `STRIPE_WEBHOOK_SECRET`, the four live `price_...` ids, `BILLING_ENABLED=true`, and `COMPANY_ADDRESS` (the registered address, one line; `/terms` and `/privacy` show it). `PRIVACY_CONTACT_EMAIL` should be set too (the contact on both pages). Redeploy. The "test mode" label on the plan page disappears with a live key.
+7. **One real payment**: subscribe a test venue with your own card to the cheapest plan, check the webhook deliveries are 200 and the venue is `active`, then cancel and refund it in Stripe.
+
+Review the drafts in `src/i18n/dicts.ts` (`terms.*`, `privacy.who.body`, `privacy.accounts.*`) before step 6.

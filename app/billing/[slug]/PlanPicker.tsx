@@ -77,7 +77,7 @@ export function PlanPicker(p: PlanPickerProps) {
   return (
     <div className="max-w-2xl">
       <span className={eyebrowCls}>{eyebrow}</span>
-      <h1 className="mt-1.5 font-display text-4xl leading-tight">{t["plan.title"]}</h1>
+      <h1 className="mt-1.5 font-display text-3xl leading-tight sm:text-4xl">{t["plan.title"]}</h1>
       {p.required ? (
         <p role="note" className="mt-3 rounded-2xl bg-[var(--cl-accent-soft)] px-4 py-3 text-[var(--cl-ink)]">
           {addonOn ? fill(t["plan.requiredSetup"], { price: formatEuro(lang, WEBSITE_SETUP_EUR) }) : t["plan.required"]}
@@ -162,6 +162,9 @@ export function PlanPicker(p: PlanPickerProps) {
             <div className="mt-1">
               <button type="submit" disabled={busy} className={btnPrimary}>{busy ? t["cta.busy"] : t.cta}</button>
             </div>
+            <p className="text-sm text-[var(--cl-ink-2)]">
+              {t["terms.before"]}<a href={`/terms?lang=${lang}`} target="_blank" rel="noopener" className="underline underline-offset-4">{t["terms.link"]}</a>{t["terms.after"]}
+            </p>
             <p className="text-sm text-[var(--cl-ink-2)]">
               {t["stripe.note"]}
               {p.testMode ? <> · <span className={pillCls}>{t["stripe.test"]}</span></> : null}

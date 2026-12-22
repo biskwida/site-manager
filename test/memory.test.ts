@@ -67,3 +67,25 @@ describe("conversation memory", () => {
     expect(await holdPhoto(s, v.id, "tg:1", "p-2", "ack", T(2))).toBe(true);
   });
 });
+
+describe("conversation memory: parallel writes", () => {
+  it("keeps every photo of an album that arrives at once, and acknowledges only the first", async () => {
+    const s = new InMemoryStore();
+    const v = await s.createVenue({ slug: "m", name: "M" });
+    const ids = ["p1", "p2", "p3", "p4"];
+    const firsts = await Promise.all(ids.map((id) => holdPhoto(s, v.id, "tg:1", id, "ack", T(0))));
+    expect(firsts.filter(Boolean)).toHaveLength(1);
+    expect((await loadMemory(s, v.id, "tg:1", T(1))).waiting.sort()).toEqual(ids);
+  });
+  it("keeps both turns of two messages answered at the same time", async () => {
+    const s = new InMemoryStore();
+    const v = await s.createVenue({ slug: "m", name: "M" });
+    await Promise.all([
+      appendMemory(s, v.id, "tg:1", { at: T(0).toISOString(), owner: "first", agent: "a" }, T(0)),
+      appendMemory(s, v.id, "tg:1", { at: T(0).toISOString(), owner: "second", agent: "b" }, T(0)),
+    ]);
+    const m = await loadMemory(s, v.id, "tg:1", T(1));
+    expect(m.text).toContain("Owner: first");
+    expect(m.text).toContain("Owner: second");
+  });
+});

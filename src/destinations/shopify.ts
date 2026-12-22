@@ -25,6 +25,25 @@ export function sameMoney(a: unknown, b: unknown): boolean {
 }
 const sameText = (a: unknown, b: unknown) => String(a ?? "") === String(b ?? "");
 
+/**
+ * HTML reduced to what a reader sees: tag names, link and image addresses, and the text. Shopify may store what we send
+ * with other whitespace, attribute order or entities; comparing the raw strings would read that as someone's edit and
+ * block a retry or an undo.
+ */
+function htmlShape(v: unknown): string {
+  return String(v ?? "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<\s*(\/?)\s*([a-z][a-z0-9]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/gi, (_, close: string, name: string, attrs: string) => {
+      const refs = [...attrs.matchAll(/\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)].map((m) => ` ${m[1].toLowerCase()}=${m[2] ?? m[3] ?? m[4]}`).sort();
+      return `\u0001${close}${name.toLowerCase()}${refs.join("")}\u0002`;
+    })
+    .replace(/&nbsp;|&#160;|\u00a0/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;|&#34;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ").replace(/ ?([\u0001\u0002]) ?/g, "$1").trim();
+}
+const HTML_KEYS: ReadonlySet<string> = new Set(["description_html", "body"]);
+/** Did nobody but us touch this field? Exact for plain values, by visible content for HTML. */
+const untouched = (key: string, a: unknown, b: unknown) => sameText(a, b) || (HTML_KEYS.has(key) && htmlShape(a) === htmlShape(b));
+
 function conflict(what: string): ShopifyApiError {
   return new ShopifyApiError(409, "sm_shopify_conflict", `${what} was changed in Shopify in the meantime.`, { retry: false });
 }
@@ -33,14 +52,17 @@ function variantRows(row: Row | null): VariantRow[] {
   return Array.isArray(row?.variants) ? (row.variants as VariantRow[]) : [];
 }
 
-async function pushProduct(client: ShopifyClient, c: Change): Promise<Record<string, unknown>> {
+/** A write that has passed its conflict check and is ready to run. */
+type Ready = () => Promise<Record<string, unknown>>;
+
+async function readyProduct(client: ShopifyClient, c: Change): Promise<Ready> {
   const a = c.after ?? {};
   const b = c.before ?? {};
   const current = await client.product(c.entity_id);
   const fields: ShopifyProductFields = {};
   for (const k of PRODUCT_KEYS) {
     if (typeof a[k] !== "string") continue;
-    if (!sameText(current[k], b[k]) && !sameText(current[k], a[k])) throw conflict(`"${current.title}" (${k})`);
+    if (!untouched(k, current[k], b[k]) && !untouched(k, current[k], a[k])) throw conflict(`"${current.title}" (${k})`);
     if (!sameText(current[k], a[k])) fields[k] = a[k] as string;
   }
   const before = new Map(variantRows(c.before).map((v) => [v.id, v]));
@@ -60,9 +82,11 @@ async function pushProduct(client: ShopifyClient, c: Change): Promise<Record<str
     }
     if (next.price !== undefined || next.compare_at_price !== undefined) prices.push(next);
   }
-  if (Object.keys(fields).length > 0) await client.updateProduct(c.entity_id, fields);
-  if (prices.length > 0) await client.updateVariantPrices(c.entity_id, prices);
-  return { entity: "shopify_product", id: c.entity_id, fields: Object.keys(fields), variants: prices.length };
+  return async () => {
+    if (Object.keys(fields).length > 0) await client.updateProduct(c.entity_id, fields);
+    if (prices.length > 0) await client.updateVariantPrices(c.entity_id, prices);
+    return { entity: "shopify_product", id: c.entity_id, fields: Object.keys(fields), variants: prices.length };
+  };
 }
 
 type Pushed = { entity?: unknown; source_id?: unknown; id?: unknown; variant_id?: unknown; priced?: unknown; deleted?: unknown };
@@ -106,18 +130,20 @@ async function removeAddedProduct(client: ShopifyClient, c: Change, ctx: PushCon
   return { entity: "shopify_product", source_id: c.entity_id, deleted: true };
 }
 
-async function pushPage(client: ShopifyClient, c: Change): Promise<Record<string, unknown>> {
+async function readyPage(client: ShopifyClient, c: Change): Promise<Ready> {
   const a = c.after ?? {};
   const b = c.before ?? {};
   const current = await client.page(c.entity_id);
   const fields: { title?: string; body?: string } = {};
   for (const k of PAGE_KEYS) {
     if (typeof a[k] !== "string") continue;
-    if (!sameText(current[k], b[k]) && !sameText(current[k], a[k])) throw conflict(`The page "${current.title}"`);
+    if (!untouched(k, current[k], b[k]) && !untouched(k, current[k], a[k])) throw conflict(`The page "${current.title}"`);
     if (!sameText(current[k], a[k])) fields[k] = a[k] as string;
   }
-  if (Object.keys(fields).length > 0) await client.updatePage(c.entity_id, fields);
-  return { entity: "shopify_page", id: c.entity_id, fields: Object.keys(fields) };
+  return async () => {
+    if (Object.keys(fields).length > 0) await client.updatePage(c.entity_id, fields);
+    return { entity: "shopify_page", id: c.entity_id, fields: Object.keys(fields) };
+  };
 }
 
 export const shopifyAdapter: DestinationAdapter = {
@@ -137,15 +163,15 @@ export const shopifyAdapter: DestinationAdapter = {
         await ctx.saveConnection?.(ctx.destination.config, secrets);
       }
       const client = new ShopifyClient({ shop, accessToken: secrets.access_token, fetch: ctx.fetch });
+      // Check every change first, then write: one conflict in a 50-product set stops it before anything has changed.
+      const ready: Ready[] = [];
       for (const c of ctx.changes) {
-        if (c.op === "shopify_add_product") {
-          pushed.push(c.after ? await addProduct(client, c, ctx, pushed) : await removeAddedProduct(client, c, ctx));
-          continue;
-        }
-        if (!c.after) continue;
-        if (c.entity === "shopify_product") pushed.push(await pushProduct(client, c));
-        else if (c.entity === "shopify_page") pushed.push(await pushPage(client, c));
+        if (c.op === "shopify_add_product") ready.push(() => (c.after ? addProduct(client, c, ctx, pushed) : removeAddedProduct(client, c, ctx)));
+        else if (!c.after) continue;
+        else if (c.entity === "shopify_product") ready.push(await readyProduct(client, c));
+        else if (c.entity === "shopify_page") ready.push(await readyPage(client, c));
       }
+      for (const write of ready) pushed.push(await write());
       return { ok: true, result: { pushed }, line: SHOPIFY_LINES.ok };
     } catch (e) {
       const retry = e instanceof ShopifyApiError ? e.retryable : true;

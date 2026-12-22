@@ -211,6 +211,18 @@ export function storeContract(
       expect(await s.findMediaByPath(`${v.id}/cutouts/p1.png`)).toEqual(m);
     });
 
+    it("lists media under a path prefix, and answers [] (not an error) when there is none", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t8p", name: "Test" });
+      // Seen live twice: the Supabase store threw "not found" on an empty result, so every first restyle failed (2026-10-24), and so
+      // did every site built in the chat, at its first photo and at the build itself (2026-12-21).
+      expect(await s.listMediaByPathPrefix(v.id, "build/menu/")).toEqual([]);
+      const m = await s.saveMedia(v.id, new Uint8Array([1]), "image/jpeg", { name: "build/menu/1.jpg" });
+      await s.saveMedia(v.id, new Uint8Array([2]), "image/jpeg");
+      expect((await s.listMediaByPathPrefix(v.id, "build/menu/")).map((x) => x.id)).toEqual([m.id]);
+      expect(await s.listMediaByPathPrefix(v.id, "build/place/")).toEqual([]);
+    });
+
     it("stores media and conversations", async () => {
       const s = await make();
       const v = await s.createVenue({ slug: "t8", name: "Test" });
@@ -224,6 +236,14 @@ export function storeContract(
       const conv = { turns: [{ at: NOW, owner: "hi", agent: "hello" }], correction_for: null, updated_at: NOW };
       await s.setConversation(v.id, "tg:10", conv);
       expect(await s.getConversation(v.id, "tg:10")).toEqual(conv);
+      // Compare-and-swap: only against the updated_at read; a new row only when there is none.
+      const later = "2026-10-09T09:00:01.000Z";
+      expect(await s.swapConversation(v.id, "tg:10", "2026-01-01T00:00:00.000Z", { ...conv, updated_at: later })).toBe(false);
+      expect(await s.swapConversation(v.id, "tg:10", null, { ...conv, updated_at: later })).toBe(false);
+      expect(await s.swapConversation(v.id, "tg:10", NOW, { turns: [], correction_for: "cs1", updated_at: later })).toBe(true);
+      expect(await s.getConversation(v.id, "tg:10")).toEqual({ turns: [], correction_for: "cs1", updated_at: later });
+      expect(await s.swapConversation(v.id, "tg:11", null, conv)).toBe(true);
+      expect(await s.getConversation(v.id, "tg:11")).toEqual(conv);
     });
 
     it("clears venue content but keeps members", async () => {
@@ -1192,6 +1212,46 @@ export function storeContract(
           await s.deleteVenue(fresh.id);
         }
         await expect(s.claimTrialReminder(crypto.randomUUID(), "soon")).rejects.toThrow();
+      } finally {
+        await s.deleteVenue(v.id);
+      }
+    });
+
+    it("preview: preview_since is null by default, kept from createVenue and updateVenue; the reminders are claimed once each, only while it is a preview", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t-pv1", name: "P" });
+      const born = await s.createVenue({ slug: "t-pv2", name: "P2", preview_since: "2026-12-20T10:00:00.000Z" });
+      try {
+        expect(v).toMatchObject({ preview_since: null, preview_reminder_sent: null });
+        expect(born).toMatchObject({ preview_since: "2026-12-20T10:00:00.000Z", preview_reminder_sent: null });
+        expect(await s.claimPreviewReminder(v.id, "soon")).toBe(false); // not a preview: nothing to remind about
+        expect(await s.claimPreviewReminder(v.id, "ended")).toBe(false);
+        expect((await s.updateVenue(v.id, { preview_since: "2026-12-21T09:00:00.000Z" })).preview_since).toBe("2026-12-21T09:00:00.000Z");
+        const soon = await Promise.all([s.claimPreviewReminder(v.id, "soon"), s.claimPreviewReminder(v.id, "soon"), s.claimPreviewReminder(v.id, "soon")]);
+        expect(soon.filter(Boolean)).toHaveLength(1);
+        expect((await s.getVenue(v.id)).preview_reminder_sent).toBe("soon");
+        const ended = await Promise.all([s.claimPreviewReminder(v.id, "ended"), s.claimPreviewReminder(v.id, "ended")]);
+        expect(ended.filter(Boolean)).toHaveLength(1);
+        expect(await s.claimPreviewReminder(v.id, "ended")).toBe(false);
+        expect(await s.claimPreviewReminder(v.id, "soon")).toBe(false);
+        expect(await s.claimPreviewReminder(born.id, "ended")).toBe(true); // straight to 'ended' from no marker
+        await expect(s.claimPreviewReminder(crypto.randomUUID(), "soon")).rejects.toThrow();
+      } finally {
+        await s.deleteVenue(v.id);
+        await s.deleteVenue(born.id);
+      }
+    });
+
+    it("preview: endPreview ends it once (one of two callers), clears the reminder marker, and is false for a normal site", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t-pv3", name: "P3", preview_since: "2026-12-20T10:00:00.000Z" });
+      try {
+        expect(await s.claimPreviewReminder(v.id, "soon")).toBe(true);
+        const ended = await Promise.all([s.endPreview(v.id), s.endPreview(v.id)]);
+        expect(ended.filter(Boolean)).toHaveLength(1);
+        expect(await s.getVenue(v.id)).toMatchObject({ preview_since: null, preview_reminder_sent: null, status: "live" });
+        expect(await s.endPreview(v.id)).toBe(false);
+        await expect(s.endPreview(crypto.randomUUID())).rejects.toThrow();
       } finally {
         await s.deleteVenue(v.id);
       }

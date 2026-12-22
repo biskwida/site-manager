@@ -127,7 +127,12 @@ export function shopifyTools(d: AgentDeps, k: ToolKit) {
       k.attempt(async () => {
         const p = await api(() => shop.product(gid("Product", input.product_id)));
         const text = strip(p.description_html);
-        return { id: p.id, title: p.title, status: p.status, url: p.url, description_text: text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}…` : text, description_html: p.description_html.slice(0, BODY_LIMIT), variants: p.variants };
+        return {
+          id: p.id, title: p.title, status: p.status, url: p.url, description_text: text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}…` : text, description_html: p.description_html.slice(0, BODY_LIMIT),
+          ...(p.description_html.length > BODY_LIMIT ? { description_truncated: true } : {}),
+          variants: p.variants,
+          ...(p.more_variants ? { more_variants: "Only the first 100 variants are listed and can be changed from here; tell the owner the rest must be changed in the Shopify admin." } : {}),
+        };
       }),
   });
 
@@ -160,6 +165,7 @@ export function shopifyTools(d: AgentDeps, k: ToolKit) {
           const after: Row = { product_title: p.title, currency: info.currency };
           if (want.title !== undefined && want.title.trim() !== p.title) [before.title, after.title] = [p.title, want.title.trim()];
           if (want.description_html !== undefined && want.description_html !== p.description_html) [before.description_html, after.description_html] = [p.description_html, want.description_html];
+          if (after.description_html !== undefined && p.description_html.length > BODY_LIMIT) throw new Error(`The description of "${p.title}" is too long to rewrite safely from here (you saw only its start); point the owner to the product in the Shopify admin.`);
           if (want.status !== undefined && want.status !== p.status) [before.status, after.status] = [p.status, want.status];
           const was: Row[] = [];
           const next: Row[] = [];
@@ -215,6 +221,7 @@ export function shopifyTools(d: AgentDeps, k: ToolKit) {
         requireOwner();
         if (input.body !== undefined && (input.replacements?.length ?? 0) > 0) throw new Error("Send either body or replacements, not both.");
         const p = await api(() => shop.page(gid("Page", input.page_id)));
+        if (input.body !== undefined && p.body.length > BODY_LIMIT) throw new Error("This page is too long to rewrite whole (you saw only its start); use replacements.");
         let body = input.body ?? p.body;
         for (const r of input.replacements ?? []) {
           const count = body.split(r.find).length - 1;

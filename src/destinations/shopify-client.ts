@@ -42,10 +42,19 @@ export function toGid(type: "Product" | "ProductVariant" | "Page", id: string | 
   return new RegExp(`^gid://shopify/${type}/\\d+$`).test(s) ? s : null;
 }
 
+/**
+ * An owner's or model's words as a Shopify product search: every word must match, and nothing in them is read as search
+ * syntax ("T-shirt: red" is not a field filter, "or" is not an operator). null when no word is left.
+ */
+export function productQuery(raw: string | undefined): string | null {
+  const words = (raw ?? "").replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim().split(" ").filter(Boolean).slice(0, 10);
+  return words.length > 0 ? words.map((w) => `title:${w.toLowerCase()}*`).join(" ") : null;
+}
+
 export interface ShopInfo { name: string; domain: string; url: string; currency: string }
 export interface ShopifyVariant { id: string; title: string; price: string; compare_at_price: string | null }
 export interface ShopifyProductSummary { id: string; title: string; handle: string; status: string; price_min: string; price_max: string; variants_count: number }
-export interface ShopifyProduct { id: string; title: string; handle: string; status: string; description_html: string; url: string | null; updated_at: string; variants: ShopifyVariant[] }
+export interface ShopifyProduct { id: string; title: string; handle: string; status: string; description_html: string; url: string | null; updated_at: string; variants: ShopifyVariant[]; /** The product has more variants than one read returns (100); a price change must not claim to cover them all. */ more_variants: boolean }
 export interface ShopifyPageSummary { id: string; title: string; handle: string; published: boolean }
 export interface ShopifyPage extends ShopifyPageSummary { body: string; updated_at: string }
 export interface ShopifyProductFields { title?: string; description_html?: string; status?: string }
@@ -126,7 +135,7 @@ export interface ShopifyClientOptions {
   fetch?: typeof fetch;
 }
 
-const PRODUCT_FIELDS = "id title handle status descriptionHtml onlineStoreUrl updatedAt variants(first: 100) { nodes { id title price compareAtPrice } }";
+const PRODUCT_FIELDS = "id title handle status descriptionHtml onlineStoreUrl updatedAt variants(first: 100) { nodes { id title price compareAtPrice } pageInfo { hasNextPage } }";
 const PAGE_FIELDS = "id title handle isPublished body updatedAt";
 
 export class ShopifyClient {
@@ -177,7 +186,7 @@ export class ShopifyClient {
     interface Node { id: string; title: string; handle: string; status: string; variantsCount: { count: number } | null; priceRangeV2: { minVariantPrice: { amount: string }; maxVariantPrice: { amount: string } } | null }
     const d = await this.gql<{ products: { nodes: Node[]; pageInfo: { hasNextPage: boolean } } }>(
       "query($first: Int!, $query: String) { products(first: $first, sortKey: TITLE, query: $query) { nodes { id title handle status variantsCount { count } priceRangeV2 { minVariantPrice { amount } maxVariantPrice { amount } } } pageInfo { hasNextPage } } }",
-      { first, query: search?.trim() || null },
+      { first, query: productQuery(search) },
     );
     return {
       products: d.products.nodes.map((n) => ({ id: n.id, title: n.title, handle: n.handle, status: n.status, price_min: n.priceRangeV2?.minVariantPrice.amount ?? "", price_max: n.priceRangeV2?.maxVariantPrice.amount ?? "", variants_count: n.variantsCount?.count ?? 0 })),
@@ -186,11 +195,11 @@ export class ShopifyClient {
   }
 
   async product(id: string): Promise<ShopifyProduct> {
-    interface Node { id: string; title: string; handle: string; status: string; descriptionHtml: string | null; onlineStoreUrl: string | null; updatedAt: string; variants: { nodes: { id: string; title: string; price: string; compareAtPrice: string | null }[] } }
+    interface Node { id: string; title: string; handle: string; status: string; descriptionHtml: string | null; onlineStoreUrl: string | null; updatedAt: string; variants: { nodes: { id: string; title: string; price: string; compareAtPrice: string | null }[]; pageInfo: { hasNextPage: boolean } } }
     const d = await this.gql<{ product: Node | null }>(`query($id: ID!) { product(id: $id) { ${PRODUCT_FIELDS} } }`, { id });
     if (!d.product) throw new ShopifyApiError(404, "sm_shopify_missing", "No such product.", { retry: false });
     const p = d.product;
-    return { id: p.id, title: p.title, handle: p.handle, status: p.status, description_html: p.descriptionHtml ?? "", url: p.onlineStoreUrl, updated_at: p.updatedAt, variants: p.variants.nodes.map((v) => ({ id: v.id, title: v.title, price: v.price, compare_at_price: v.compareAtPrice })) };
+    return { id: p.id, title: p.title, handle: p.handle, status: p.status, description_html: p.descriptionHtml ?? "", url: p.onlineStoreUrl, updated_at: p.updatedAt, variants: p.variants.nodes.map((v) => ({ id: v.id, title: v.title, price: v.price, compare_at_price: v.compareAtPrice })), more_variants: p.variants.pageInfo.hasNextPage };
   }
 
   async updateProduct(id: string, fields: ShopifyProductFields): Promise<void> {

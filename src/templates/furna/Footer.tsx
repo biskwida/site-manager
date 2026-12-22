@@ -3,19 +3,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { SiteState } from "@/src/domain/types";
 import { useLang } from "@/src/i18n";
-import { pageHref } from "../shared/links";
+import { CLAUDIA_URL, pageHref } from "../shared/links";
 import { copy, pick } from "./bits";
 
-/** "Site by Site Manager" points at the Site Manager origin: the feed URL's origin on a deployed site, "/" inside the main app. */
-function poweredHref(feedUrl: string): string {
-  try {
-    return new URL(feedUrl).origin;
-  } catch {
-    return "/";
-  }
-}
-
-export function Footer({ state, feedUrl }: { state: SiteState; feedUrl: string }) {
+export function Footer({ state }: { state: SiteState; feedUrl: string }) {
   const { lang, t } = useLang();
   const note = state.texts.find((x) => x.key === "footer_note");
   const noteText = note ? pick(lang, note.text_bg, note.text_en) : "";
@@ -26,7 +17,7 @@ export function Footer({ state, feedUrl }: { state: SiteState; feedUrl: string }
           <span className="fu-footer-name" translate="no">{state.venue.name}</span>
           {noteText && <span className="fu-footer-note">{noteText}</span>}
         </p>
-        <a href={poweredHref(feedUrl)} className="fu-powered" translate="no">{t("site.poweredBy")}</a>
+        <a href={CLAUDIA_URL} className="fu-powered" translate="no">{t("site.poweredBy")}</a>
       </div>
     </footer>
   );

@@ -15,6 +15,12 @@ export async function downloadTelegramFile(token: string, filePath: string, fetc
 const IMAGE_TYPES: ImageInput["media_type"][] = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const UNINFORMATIVE_TYPES = ["", "application/octet-stream", "binary/octet-stream"];
 
+/** An iPhone photo sent as a file (HEIC/HEIF): Claude and the site cannot read it, and it is not a JPEG whatever its header. */
+export function isHeic(contentType: string, filePath: string): boolean {
+  const ct = contentType.split(";")[0].trim().toLowerCase();
+  return ct === "image/heic" || ct === "image/heif" || /\.(heic|heif)$/i.test(filePath);
+}
+
 export function imageMediaType(contentType: string, filePath: string): ImageInput["media_type"] | null {
   const ct = contentType.split(";")[0].trim().toLowerCase();
   if ((IMAGE_TYPES as string[]).includes(ct)) return ct as ImageInput["media_type"];

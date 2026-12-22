@@ -1,10 +1,13 @@
 "use client";
-// The public privacy policy and data deletion pages (app/privacy, app/data-deletion). The policy text lives in src/i18n/dicts.ts
-// (privacy.* / deletion.*) and is a DRAFT for the owner's review before Meta App Review; nothing on the page says so.
+// The public privacy policy, terms of service and data deletion pages (app/privacy, app/terms, app/data-deletion). The texts live in
+// src/i18n/dicts.ts (privacy.* / terms.* / deletion.*) and are DRAFTS for the owner's (and accountant's) review; nothing on the page says so.
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LangToggle, useLang } from "@/src/i18n";
 import type { MessageKey } from "@/src/i18n/dicts";
+import { COMPANY, companyLine } from "@/src/legal/company";
+import { formatEuro } from "@/src/i18n/billing";
+import { PLAN_PRICE_EUR, WEBSITE_SETUP_EUR } from "@/src/billing/plans";
 
 export interface DeletionStatusProps {
   code: string;
@@ -15,7 +18,7 @@ export interface DeletionStatusProps {
 /** YYYY-MM-DD in UTC: the same on the server and in the browser (no hydration mismatch across time zones). */
 const day = (iso: string) => iso.slice(0, 10);
 
-function Shell({ titleKey, children }: { titleKey: MessageKey; children: ReactNode }) {
+function Shell({ titleKey, updatedKey = "legal.updated", children }: { titleKey: MessageKey; updatedKey?: MessageKey; children: ReactNode }) {
   const { t } = useLang();
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-16 sm:px-6">
@@ -24,7 +27,7 @@ function Shell({ titleKey, children }: { titleKey: MessageKey; children: ReactNo
         <LangToggle />
       </header>
       <h1 className="mt-6 text-3xl font-semibold leading-tight sm:text-4xl">{t(titleKey)}</h1>
-      <p className="mt-2 text-sm text-ink-soft">{t("legal.updated")}</p>
+      <p className="mt-2 text-sm text-ink-soft">{t(updatedKey)}</p>
       <div className="mt-8 space-y-10 leading-relaxed">{children}</div>
       <LegalLinks className="mt-16" />
     </main>
@@ -45,12 +48,20 @@ function Contact({ email }: { email: string | null }) {
   return email ? <a href={`mailto:${email}`} className="font-semibold text-accent underline-offset-4 hover:underline">{email}</a> : <span>{t("privacy.contact.none")}</span>;
 }
 
-/** "Поверителност · Изтриване на данни": the landing footer and both pages. */
+/** The company name, ЕИК and address (or the city when COMPANY_ADDRESS is unset), in the page's language. */
+function useCompany(address: string | null) {
+  const { lang } = useLang();
+  return { company: companyLine(lang), address: address ?? COMPANY.city[lang] };
+}
+
+/** "Поверителност · Общи условия · Изтриване на данни": the bottom of every legal page. */
 export function LegalLinks({ className = "" }: { className?: string }) {
   const { t } = useLang();
   return (
     <nav className={`flex flex-wrap items-center gap-x-2 text-sm text-ink-soft ${className}`}>
       <Link href="/privacy" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t("legal.privacy")}</Link>
+      <span aria-hidden="true">·</span>
+      <Link href="/terms" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t("legal.terms")}</Link>
       <span aria-hidden="true">·</span>
       <Link href="/data-deletion" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t("legal.deletion")}</Link>
     </nav>
@@ -61,13 +72,14 @@ const DATA_ITEMS = ["privacy.data.1", "privacy.data.2", "privacy.data.3", "priva
 const THIRD_PARTIES = ["privacy.third.meta", "privacy.third.telegram", "privacy.third.anthropic", "privacy.third.stt", "privacy.third.vercel", "privacy.third.supabase", "privacy.third.stripe", "privacy.third.resend"] as const;
 const ACCOUNT_ITEMS = ["privacy.accounts.1", "privacy.accounts.2", "privacy.accounts.3", "privacy.accounts.4"] as const;
 
-export function PrivacyPolicy({ contactEmail }: { contactEmail: string | null }) {
+export function PrivacyPolicy({ contactEmail, address = null }: { contactEmail: string | null; address?: string | null }) {
   const { t } = useLang();
+  const who = useCompany(address);
   return (
     <Shell titleKey="privacy.title">
       <p className="text-lg">{t("privacy.intro")}</p>
       <Section title={t("privacy.who.title")}>
-        <p>{t("privacy.who.body")}</p>
+        <p>{t("privacy.who.body", who)}</p>
         <p>{t("privacy.contact.label")} <Contact email={contactEmail} /></p>
       </Section>
       <Section title={t("privacy.data.title")}>
@@ -91,6 +103,37 @@ export function PrivacyPolicy({ contactEmail }: { contactEmail: string | null })
       <Section title={t("privacy.delete.title")}>
         <p>{t("privacy.delete.body")}</p>
         <p><Link href="/data-deletion" className="font-semibold text-accent underline-offset-4 hover:underline">{t("privacy.delete.link")}</Link></p>
+      </Section>
+    </Shell>
+  );
+}
+
+const TERMS_SECTIONS = ["service", "plans", "trial", "pay", "cancel", "changes", "content", "law"] as const;
+
+export function TermsOfService({ contactEmail, address = null }: { contactEmail: string | null; address?: string | null }) {
+  const { t, lang } = useLang();
+  const who = useCompany(address);
+  const prices = {
+    admin: formatEuro(lang, PLAN_PRICE_EUR.admin),
+    social: formatEuro(lang, PLAN_PRICE_EUR.social),
+    both: formatEuro(lang, PLAN_PRICE_EUR.both),
+    setup: formatEuro(lang, WEBSITE_SETUP_EUR),
+  };
+  return (
+    <Shell titleKey="terms.title" updatedKey="terms.updated">
+      <p className="text-lg">{t("terms.intro", who)}</p>
+      <Section title={t("terms.who.title")}>
+        <p>{t("terms.who.body", who)}</p>
+        <p>{t("terms.who.contact")} <Contact email={contactEmail} /></p>
+      </Section>
+      {TERMS_SECTIONS.map((k) => (
+        <Section key={k} title={t(`terms.${k}.title`)}>
+          <p>{t(`terms.${k}.body`, k === "plans" ? prices : undefined)}</p>
+        </Section>
+      ))}
+      <Section title={t("legal.privacy")}>
+        <p>{t("terms.privacy.body")}</p>
+        <p><Link href="/privacy" className="font-semibold text-accent underline-offset-4 hover:underline">{t("terms.privacy.link")}</Link></p>
       </Section>
     </Shell>
   );

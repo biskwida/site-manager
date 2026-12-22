@@ -1,4 +1,5 @@
 // src/bot/copy.ts
+import { PREVIEW_DELETE_DAYS } from "../billing/preview";
 import type { Channel } from "../channels/ref";
 import type { Lang, Role } from "../domain/types";
 import type { InviteView, MemberView } from "./members";
@@ -39,6 +40,7 @@ const BG = {
       ? "Този бот управлява сайта на конкретно заведение. Изпратете /start <код> с кода, който получихте от нас."
       : "Този бот управлява сайта на конкретно заведение. Изпратете кода, който получихте от нас.",
   badCode: "Кодът е невалиден, изтекъл или вече използван. Поискайте нов от нас.",
+  tooManyCodes: "Твърде много опити с код. Опитайте отново след час.",
   welcome: (name: string, adminUrl: string, publicUrl: string, ch: Channel, account = false) =>
     `Свързахте се като собственик на ${name}.\n\nКак работи:\n1. Пишете или пращате гласово: „Капучиното става 3,20“, „Баницата свърши“, „Затворени сме на 24 декември“.\n2. Получавате преглед и го потвърждавате с ✅.\n3. Сайтът се обновява веднага; ${ch === "tg" ? "/undo връща последната промяна" : "„върни последната промяна“ (или /undo) я отменя"}.\n\nСайт: ${publicUrl}\n${account ? `Табло: ${adminUrl} (влизате с имейла си)` : `Табло (пазете линка, той е вашият ключ): ${adminUrl}`}`,
   /** Owner welcome for a venue with no website (social media only): no site line, the posts go to their Instagram. */
@@ -58,6 +60,8 @@ const BG = {
   changePrompt: "Напишете какво да променя в предложението.",
   notYours: "Това предложение не е от този чат.",
   applied: "✅ Приложено",
+  staleProposal: "Това предложение е остаряло: сайтът се промени след него, затова не го приложих. Напишете промяната отново, ако още е нужна.",
+  staffApplied: (summary: string) => `ℹ️ Персоналът приложи на сайта: ${summary}. Ако не е наред, напишете „върни последната промяна“.`,
   /** ✅ on a boost_plan set: phase 1 only saves the ad plan. */
   planSaved: "✅ Планът е запазен — ще може да се пусне, щом рекламите са свързани.",
   /** ✅ on the undo of a boost_plan set. */
@@ -67,6 +71,38 @@ const BG = {
   /** Monthly change limit (src/domain/limits.ts); `resetsOn` is YYYY-MM-DD, the 1st of next month. */
   limitReached: (limit: number, used: number, resetsOn: string) => `Лимитът от ${limit} промени за този месец е достигнат (${used}/${limit}). Нови промени от ${dayMonth(resetsOn, MONTHS_BG)}.`,
   changesThisMonth: (used: number, limit: number) => `Промени този месец: ${used}/${limit}`,
+  /**
+   * Preview until paid (2026-12-20, src/billing/preview.ts). `how` is one of the two goLive lines below: with billing on the owner
+   * chooses a plan, otherwise they ask with /live.
+   */
+  changesInPreview: (used: number, limit: number) => `Промени в прегледа: ${used}/${limit}`,
+  goLivePlan: (url: string) => `За да стане сайтът истински, изберете план: ${url}`,
+  goLiveAsk: "За да стане сайтът истински, напишете ми /live.",
+  /** The last preview change was used (or a new one is refused). Undo still works. */
+  previewLimitReached: (limit: number, how: string) => `Използвахте всички ${limit} промени от прегледа, затова новите промени чакат сайтът да стане истински. Отмяната работи. ${how}`,
+  /** The refusal of a change once the preview is over. */
+  previewEndedRefusal: (how: string) => `Прегледът на сайта ви приключи, затова не приемам нови промени. Всичко е запазено. ${how}`,
+  /** Reminder "soon": `days` whole days left, `when` = "19 януари". */
+  previewEndsSoon: (days: number, when: string, how: string) => `Прегледът на сайта ви свършва след ${days === 1 ? "1 ден" : `${days} дни`}, на ${when}. След това страницата се скрива, а всичко се пази още ${PREVIEW_DELETE_DAYS} дни. ${how}`,
+  /** The last reminder, the day before the end (`today` when the end falls on the same calendar day). */
+  previewEndsTomorrow: (today: boolean, when: string, how: string) => `Прегледът на сайта ви свършва ${today ? "днес" : "утре"}, на ${when}. След това страницата се скрива, а всичко се пази още ${PREVIEW_DELETE_DAYS} дни. ${how}`,
+  /** connect_social (src/agent/connect-tools.ts): the one-tap links, one block per network. */
+  connectLinks: (links: { network: "instagram" | "facebook"; url: string }[]) =>
+    [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅."].join("\n\n"),
+  connectInDashboard: (url: string) => `Свързването става от таблото, карта „Facebook и Instagram“. Влезте с вашия имейл:\n${url}`,
+  /** Reminder "ended". */
+  previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Всичко се пази ${PREVIEW_DELETE_DAYS} дни. ${how}`,
+  /** An ended, unpaid and unused preview is deleted (src/billing/preview-delete.ts): the warning a week or more before, and the goodbye. */
+  previewDeleteSoon: (name: string, when: string, how: string) =>
+    `Сайтът ви ${name} е скрит, откакто прегледът приключи, и оттогава никой не го е ползвал. На ${when} ще го изтрия окончателно, заедно с менюто, снимките и текстовете. ${how} Или просто ми пишете тук и ще го запазя.`,
+  previewDeleted: (name: string) => `Изтрих сайта ${name} заедно с менюто, снимките и текстовете, както ви писах по-рано. Можете да направите нов по всяко време: напишете /new.`,
+  /** /live answers. */
+  liveAlready: (url: string) => `Сайтът ви вече е истински: ${url}`,
+  liveNoSite: "Към този чат няма сайт в преглед.",
+  liveOwnerOnly: "Само собственикът може да пусне сайта.",
+  liveAsked: "Разбрано. Предадох на екипа на Claudia, че искате сайтът да стане истински. Ще ви пишем тук.",
+  /** Sent to the owner when the preview becomes a normal site (payment, or the operator's command). */
+  wentLive: (url: string) => `Сайтът ви вече е истински: ${url}\nЛентата „преглед“ я няма и търсачките могат да го намират.`,
   /** Billing (2026-10-19): the free trial counts its changes over the whole trial, not per month. */
   changesInTrial: (used: number, limit: number) => `Промени в пробния период: ${used}/${limit}`,
   /** The last trial change was used (or a new one is refused): new changes wait for a plan. Undo still works. */
@@ -91,7 +127,7 @@ const BG = {
     return `${what} не са включени във вашия план ${plan}. Вижте плановете и ще го направя веднага: ${url}`;
   },
   /** The plan's name in a sentence. */
-  planName: { admin: "Admin", social: "Социални мрежи", both: "Both" } as Record<"admin" | "social" | "both", string>,
+  planName: { admin: "Сайт", social: "Социални мрежи", both: "Both" } as Record<"admin" | "social" | "both", string>,
   /** Comment replies (2026-10-15): the separate monthly cap on replies and moderations. */
   commentLimitReached: (limit: number, used: number, resetsOn: string) => `Лимитът от ${limit} отговора на коментари за този месец е достигнат (${used}/${limit}). Нови отговори от ${dayMonth(resetsOn, MONTHS_BG)}.`,
   /** Another owner tapped first on a comment proposal; `channel` is a CHANNEL_NAMES value. */
@@ -122,10 +158,15 @@ const BG = {
   voiceFailed: "Не успях да разпозная записа. Опитайте отново или го напишете.",
   heard: (text: string) => `🎤 Чух: „${text}“`,
   photoFailed: "Не успях да изтегля снимката. Опитайте отново.",
+  photoHeic: "Тази снимка е във формат HEIC от iPhone, който не мога да отворя. Изпратете я като снимка (не като файл) и ще стане.",
+  unsupported: "Това не мога да отворя. Пратете ми текст, снимка или гласово съобщение.",
   photoTooBig: "Снимката е над 5 MB. Изпратете по-малка или я пратете като снимка, а не като файл.",
   photoWaiting: "📷 Получих снимката. Какво да направя с нея? Напишете или изпратете гласово съобщение.",
   error: "Възникна грешка. Опитайте отново.",
-  connectUsage: "Свържете сайта си на WordPress: инсталирайте плъгина Claudia, отворете Настройки → Claudia, натиснете „Генерирай код“ и изпратете тук реда, който плъгинът показва:\n/connect https://вашият-сайт.bg КОД",
+  editedResend: "Виждам, че редактирахте съобщението. Изпратете го като ново съобщение, моля.",
+  noWords: "Не разбрах какво да направя. Можете ли да го кажете по друг начин?",
+  tooManyTurns: "Получих много съобщения за кратко време. Изчакайте малко и опитайте отново.",
+  connectUsage: "Имате сайт? Просто ми изпратете адреса му (например moeto-kafene.bg) и ще ви кажа най-лесния начин да го свържем: за WordPress е едно натискане на „Одобри“, за Wix, Squarespace и другите е едно поставяне на код.",
   connectOwnerOnly: "Само собственикът може да свързва сайта.",
   membersOwnerOnly: "Само собственикът може да вижда кой има достъп.",
   members: (name: string, members: MemberView[], invites: InviteView[]) =>
@@ -144,6 +185,7 @@ const EN: typeof BG = {
   noAccess: (ch) =>
     ch === "tg" ? "This bot manages one venue's website. Send /start <code> with the code you received from us." : "This bot manages one venue's website. Send the code you received from us.",
   badCode: "That code is invalid, expired or already used. Ask us for a new one.",
+  tooManyCodes: "Too many code attempts. Please try again in an hour.",
   welcome: (name, adminUrl, publicUrl, ch, account = false) =>
     `You are linked as the owner of ${name}.\n\nHow it works:\n1. Type or send a voice note: “Cappuccino is 3.20 now”, “Banitsa is sold out”, “We're closed on 24 December”.\n2. You get a preview and confirm it with ✅.\n3. The site updates right away; ${ch === "tg" ? "/undo reverts the last change" : "“undo the last change” (or /undo) reverts it"}.\n\nSite: ${publicUrl}\n${account ? `Dashboard: ${adminUrl} (log in with your email)` : `Dashboard (keep this link, it is your key): ${adminUrl}`}`,
   welcomeSocial: (name, adminUrl, ch, account = false) =>
@@ -159,12 +201,33 @@ const EN: typeof BG = {
   changePrompt: "Tell me what to change in the proposal.",
   notYours: "That proposal is not from this chat.",
   applied: "✅ Applied",
+  staleProposal: "This proposal is out of date: the site changed after it, so I didn't apply it. Send the change again if you still want it.",
+  staffApplied: (summary: string) => `ℹ️ Staff applied on the site: ${summary}. If it's not right, write “undo the last change”.`,
   planSaved: "✅ Plan saved — it can run once ads are connected.",
   planRemoved: "✅ Plan removed.",
   scheduled: (when) => `⏰ Scheduled for ${when}`,
   cancelled: "❌ Cancelled",
   limitReached: (limit, used, resetsOn) => `This month's limit of ${limit} changes is reached (${used}/${limit}). New changes from ${dayMonth(resetsOn, MONTHS_EN)}.`,
   changesThisMonth: (used, limit) => `Changes this month: ${used}/${limit}`,
+  changesInPreview: (used, limit) => `Changes in your preview: ${used}/${limit}`,
+  goLivePlan: (url) => `To put the site live, choose a plan: ${url}`,
+  goLiveAsk: "To put the site live, write /live to me.",
+  previewLimitReached: (limit, how) => `You've used all ${limit} changes of the preview, so new changes wait until the site is live. Undo still works. ${how}`,
+  previewEndedRefusal: (how) => `Your site preview has ended, so I'm not taking new changes. Everything is saved. ${how}`,
+  previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden, and everything is kept for ${PREVIEW_DELETE_DAYS} more days. ${how}`,
+  previewEndsTomorrow: (today, when, how) => `Your site preview ends ${today ? "today" : "tomorrow"}, on ${when}. After that the page is hidden, and everything is kept for ${PREVIEW_DELETE_DAYS} more days. ${how}`,
+  connectLinks: (links) =>
+    [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅."].join("\n\n"),
+  connectInDashboard: (url) => `Connecting is done in the dashboard, on the "Facebook and Instagram" card. Log in with your email:\n${url}`,
+  previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Everything is kept for ${PREVIEW_DELETE_DAYS} days. ${how}`,
+  previewDeleteSoon: (name, when, how) =>
+    `Your site ${name} has been hidden since its preview ended, and nobody has used it since. On ${when} I will delete it for good, with its menu, photos and texts. ${how} Or just write to me here and I will keep it.`,
+  previewDeleted: (name) => `I deleted the site ${name} with its menu, photos and texts, as I wrote to you earlier. You can build a new one any time: write /new.`,
+  liveAlready: (url) => `Your site is already live: ${url}`,
+  liveNoSite: "There is no preview site in this chat.",
+  liveOwnerOnly: "Only the owner can put the site live.",
+  liveAsked: "Got it. I've told the Claudia team that you want the site live. We'll write to you here.",
+  wentLive: (url) => `Your site is live now: ${url}\nThe preview bar is gone and search engines can find it.`,
   changesInTrial: (used, limit) => `Changes in your trial: ${used}/${limit}`,
   trialLimitReached: (limit, url) => `That was your ${ordinalEn(limit)} trial change, so new changes are paused until you choose a plan. Undo still works: ${url}`,
   trialEndsSoon: (days, when, url) => `Your free trial ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. To keep going, choose a plan: ${url}`,
@@ -178,7 +241,7 @@ const EN: typeof BG = {
     const what = { site: "Website changes", social: "Social media posts", comments: "Comment replies", boost: "Ads" }[feature];
     return `${what} aren't included in your ${plan} plan. See the plans and I'll do this right away: ${url}`;
   },
-  planName: { admin: "Admin", social: "Social media", both: "Both" },
+  planName: { admin: "Website", social: "Social media", both: "Both" },
   commentLimitReached: (limit, used, resetsOn) => `This month's limit of ${limit} comment replies is reached (${used}/${limit}). New replies from ${dayMonth(resetsOn, MONTHS_EN)}.`,
   decidedByOther: (decision, channel) => (decision === "apply" ? `✅ Answered by another owner (${channel})` : `❌ Declined by another owner (${channel})`),
   alreadyDecided: "Already decided.",
@@ -201,10 +264,15 @@ const EN: typeof BG = {
   voiceFailed: "I couldn't transcribe that. Try again or type it.",
   heard: (text) => `🎤 Heard: “${text}”`,
   photoFailed: "I couldn't download the photo. Please try again.",
+  photoHeic: "This photo is in the iPhone HEIC format, which I can't open. Send it as a photo (not as a file) and it will work.",
+  unsupported: "I can't open that. Send me text, a photo or a voice note.",
   photoTooBig: "The photo is over 5 MB. Send a smaller one, or send it as a photo rather than a file.",
   photoWaiting: "📷 Got the photo. What should I do with it? Type it or send a voice note.",
   error: "Something went wrong. Please try again.",
-  connectUsage: "Connect your WordPress site: install the Claudia plugin, open Settings → Claudia, press “Generate code” and send me the line the plugin shows:\n/connect https://your-site.com CODE",
+  editedResend: "I see you edited a message. Please send it as a new message.",
+  noWords: "I didn't catch what to do. Could you say it another way?",
+  tooManyTurns: "That's a lot of messages in a short time. Please wait a little and try again.",
+  connectUsage: "Have a website? Just send me its address (for example my-cafe.com) and I'll tell you the easiest way to connect it: for WordPress it's one tap on “Approve”, for Wix, Squarespace and the rest it's one copy-paste.",
   connectOwnerOnly: "Only the owner can connect the site.",
   membersOwnerOnly: "Only the owner can see who has access.",
   members: (name, members, invites) =>

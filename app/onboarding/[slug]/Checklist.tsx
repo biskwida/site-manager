@@ -174,7 +174,7 @@ export function Checklist(p: ChecklistProps) {
   return (
     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <div>
-        <h1 className="font-display text-4xl leading-tight">{t["list.title"]}</h1>
+        <h1 className="font-display text-3xl leading-tight sm:text-4xl">{t["list.title"]}</h1>
         <p className="mb-5 mt-2 text-[var(--cl-ink-2)]">{t["list.lead"]}</p>
         <ol className="grid gap-3">
           <Step n={n++} done title={t["list.step.details"]} lang={lang}>

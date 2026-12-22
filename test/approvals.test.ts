@@ -75,3 +75,21 @@ describe("handleDecision", () => {
     expect(r.edit).toEqual({ full: "• Капучино: 2,90 € → 3,20 €\n\n✅ Приложено\nWordPress: обновено ✅", short: "✅ Приложено\nWordPress: обновено ✅" });
   });
 });
+
+describe("handleDecision: staff changes", () => {
+  it("tells the owner when staff apply their own special, and not when the owner applies", async () => {
+    const demo = await makeDemo();
+    const site = await demo.store.getSite(demo.venue.id);
+    const messenger = new FakeMessenger();
+    const d = { store: demo.store, messenger, now: () => T0 };
+    const special = { op: "add_item" as const, item: { category_id: demo.categories.Coffee.id, name_bg: "Спец", name_en: "Special", desc_bg: "", desc_en: "", price_eur: 3, allergens: [], is_special: true, special_expires_at: null } };
+    const cs = await demo.store.createChangeSet({ venue_id: demo.venue.id, chat_ref: "tg:1002", summary_bg: "Спец 3,00 €", summary_en: "Special €3.00", preview_bg: "p", preview_en: "p", source: "text", status: "proposed", changes: planChanges(site, [special], { newId: () => "s1", now: T0.toISOString() }) });
+    await handleDecision(d, "tg:1002", "apply", cs.id);
+    const toOwner = messenger.sent.filter((m) => m.chatRef === "tg:1001");
+    expect(toOwner).toHaveLength(1);
+    expect(toOwner[0].text).toContain("Персоналът приложи на сайта: Спец 3,00 €");
+    const own = await proposal();
+    await handleDecision(own.d, "tg:1001", "apply", own.cs.id);
+    expect(own.messenger.sent.filter((m) => /Персоналът|Staff applied/.test(m.text))).toHaveLength(0);
+  });
+});

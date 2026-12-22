@@ -24,6 +24,7 @@ export function SiteCard({ overview: o, post, adminKey = "", refresh }: { overvi
   // Kept as a key (or the server's bg/en pair) so the line follows the language toggle instead of freezing in the language it was submitted in.
   const [msg, setMsg] = useState<{ tone: "good" | "warn"; key: MessageKey } | { tone: "warn"; bg: string; en: string } | null>(null);
   const d = o.deploy;
+  const pv = o.preview ?? null;
   const publishing = d?.status === "pending" || d?.status === "building";
   const unchanged = template === o.template;
   // After a failed publish the same template can be sent again: setTemplate redeploys (or creates the site) from the error state.
@@ -70,12 +71,24 @@ export function SiteCard({ overview: o, post, adminKey = "", refresh }: { overvi
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-soft">
           {/* No deploy record (hosted mode, or before the first publish): the hosted /<slug> below is the site, so no deploy rows. */}
           {d && <Chip tone={statusTone}>{t(`admin.deploy.${d.status}` as MessageKey)}</Chip>}
+          {pv && <Chip tone="warn">{pv.over ? t("admin.preview.over") : `${t("admin.preview.chip")} · ${pv.days_left <= 1 ? t("admin.preview.day") : t("admin.preview.days", { days: pv.days_left })}`}</Chip>}
           <Chip>{t(`admin.template.${o.template}` as MessageKey)}</Chip>
           {d && <time dateTime={d.updated_at}>{t("admin.lastUpdate", { when: formatDateTime(d.updated_at, lang, o.venue.tz) })}</time>}
         </div>
         <a href={o.site_url} target="_blank" rel="noopener" className="mt-3 inline-flex min-h-11 items-center font-semibold underline underline-offset-4 [overflow-wrap:anywhere] hover:text-accent">
           {o.site_url}<span className="sr-only"> {t("admin.newTab")}</span>
         </a>
+        {/* A site built in the chat that is not paid for yet: what that means, and how it goes live (a plan when billing is on, else the chat). */}
+        {pv && (
+          <p className="text-sm text-ink-soft">
+            {t(pv.over ? "admin.preview.overLine" : "admin.preview.line")}{" "}
+            {o.billing ? (
+              <a href={`/billing/${encodeURIComponent(o.venue.slug)}`} className="font-semibold text-ink underline underline-offset-4 hover:text-accent">{t("admin.preview.plan")}</a>
+            ) : (
+              t("admin.preview.ask")
+            )}
+          </p>
+        )}
         {/* The provider's build log means nothing to an owner (and may be long): a short line, then Try again. */}
         {d?.status === "error" && <p className="text-sm text-clay">{t("admin.deployFailedLine")}</p>}
         <form onSubmit={(e) => void change(e)} className="mt-4 flex flex-wrap items-end gap-2">

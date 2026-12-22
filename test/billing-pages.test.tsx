@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("next/font/google", () => ({ Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
+vi.mock("next/font/google", () => ({ Geologica: () => ({ variable: "font-geologica-var" }), Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
 vi.mock("@/src/server/request-lang", () => ({
   firstParam: (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v),
   readPageLang: async (q: string | string[] | undefined) => ((Array.isArray(q) ? q[0] : q) === "en" ? "en" : "bg"),
@@ -163,7 +163,7 @@ describe("PlanPicker", () => {
 
   it("with Social media selected the add-on is greyed out and explained", () => {
     const h = html({ initialPlan: "social" });
-    expect(h).toContain("Choose Admin or Both to add a website.");
+    expect(h).toContain("Choose Website or Both to add a website.");
     expect(h).toMatch(/<input type="checkbox"[^>]*disabled=""/);
     expect(h).toContain("aria-disabled");
   });
@@ -209,7 +209,7 @@ describe("PlanPicker", () => {
     const sub = (over: Partial<Parameters<typeof PlanPicker>[0]>) => html({ subscribed: true, ...over });
     expect(sub({ canBuyWebsite: true })).toContain("Add a website — €199 once");
     expect(sub({})).not.toContain("Add a website");
-    expect(sub({ socialWebsiteNote: true })).toContain("A website comes with Admin or Both");
+    expect(sub({ socialWebsiteNote: true })).toContain("A website comes with the Website or Both plan");
   });
 
   it("a paid add-on has no box; an operator venue has none either", () => {
@@ -302,7 +302,7 @@ describe("the dashboard's plan card", () => {
     expect(card(buy, "bg")).toContain("Добавете сайт — 199 € еднократно");
     expect(card(b({ plan: "admin", status: "active", subscribed: true }))).not.toContain("Add a website");
     const social = card(b({ plan: "social", status: "active", subscribed: true, website_note: true }));
-    expect(social).toContain("A website comes with Admin or Both");
+    expect(social).toContain("A website comes with the Website or Both plan");
     expect(social).not.toContain("Add a website");
   });
 

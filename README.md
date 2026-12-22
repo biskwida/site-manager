@@ -27,7 +27,7 @@ The same sequence runs offline, without a phone or keys: `npm run e2e`.
 
 ## Creating a site with the wizard
 
-Anyone can create a venue site at `/new` (linked from the landing). The owner picks one of six templates, each shown live with the demo café:
+Anyone can create a venue site at `/new` (linked from the landing). The owner picks one of seven templates, each shown live with the demo café:
 
 - `classic`: warm, editorial pages on cream paper (cafés, restaurants).
 - `nocturne`: dark and bold, for bars and evening venues.
@@ -35,6 +35,7 @@ Anyone can create a venue site at `/new` (linked from the landing). The owner pi
 - `furna`: warm and homely, with each tray from the oven by the hour, for bakeries and breakfast places.
 - `mehana`: wine red, an embroidery border and the menu course by course, for taverns and Bulgarian kitchens.
 - `kvartal`: Swiss grid, huge type and a numbered menu, for brunch by day and cocktails by night.
+- `crema`: cream paper, espresso ink, a floating glass bar and big photos, for specialty coffee and bakeries.
 
 The owner then fills seven steps with the chosen template rendering their data on the right: Basics (name, web address, main language, contact), Look (accent colour, logo, cover), Hours, Menu (type it, or upload photos or a PDF of the current menu and let Claude read it into a review list you accept row by row), Texts (both languages; "Write for me" drafts all of them from a few facts), Photos (gallery), Review. "Create my site" makes the venue live in our database and shows a one-use Telegram code with a QR (`https://t.me/<bot>?start=<code>`; with more apps enabled, one link per app, see [Channels](#channels-telegram-messenger-instagram-whatsapp)). Pressing Start in Telegram links the owner's chat as the owner and, when `VERCEL_TOKEN` is set, starts the deploy: a new Vercel project named after the slug, built from the thin template shell, polled until READY; the bot then messages "your site is live" with the URL and the done page shows it. The deploy finishes without anyone watching: after Start (and after a template switch) the server polls the deployment every 10 s for up to 4 minutes inside `after()`, and the 5-minute cron, the done page and the dashboard (both nudge `POST /api/tick?key=`) cover anything slower. A chat that is already linked (to the demo café, say) can redeem the new code: the bot answers "You now manage <name>." and the chat moves to the new venue. Coming back to `/new` in the same browser offers "Continue your draft"; the Look step switches templates without starting over (an accent still on the old template's default follows the new template's default; the dashboard's template switch does the same), and a failed publish has a "Try again" button on the dashboard. From that moment the Telegram agent manages the content; the deployed site reads `/api/site/<slug>` every 10 s (server) and 5 s (client), so a price change from Telegram is visible on it in seconds. Content never needs a new deployment; only a template switch redeploys.
 
@@ -49,6 +50,74 @@ Guards:
 - "Import photos from Instagram" (Photos step, and under the cover in Look) signs the owner in to their own Instagram professional account and copies the photos they pick; see [Instagram import](#instagram-import).
 
 Without `ANTHROPIC_API_KEY` the wizard still works: the AI routes answer 503 and the two AI buttons are replaced by a one-line explanation. With `SITE_MANAGER_STORE=memory` the fake deployer reports READY after two polls at `https://<slug>.example.test`, so the whole flow runs offline. The fake deployer is offline-only: in production, per-venue Vercel projects need `VERCEL_TOKEN`. Without it no project is created and every site is served from the hosted `<PUBLIC_BASE_URL>/<slug>`: the done page shows that address as live once the owner pressed Start, a template switch applies at once, and custom domains answer "not available on this server".
+
+## Building a site in the chat
+
+An owner with no venue can also get a site without the wizard, just by talking to the bot. It is off until `CHAT_BUILDER_ENABLED=true`.
+
+1. **Start.** The owner opens `https://t.me/<bot>?start=NEW` (put this link behind a QR code), or writes `/new` to the bot. On Messenger and Instagram the same works with the `NEW` referral or `/new`.
+2. **Which part.** Claudia first asks "a website, social media or both" (`CHAT_BUILDER_ASK_PART=false` skips the question: every build is a website). Social media only needs just the name and creates a venue without a website.
+3. **Seven questions.** Name, kind of place, address, opening hours, phone and Instagram, what is special, the menu (dishes with prices typed in as many messages as it takes, photos of the menu, or photos of the dishes themselves; "done" ends it), then photos of the place. Only the name is required: any other question can be answered with "skip". Voice notes work. `/cancel` deletes the draft, `/help` repeats the question. A photo sent before the photos are asked for is kept (as a menu photo when its caption says "menu"), and a file Claudia cannot open (a PDF, a video) gets an answer that says what works instead.
+
+   Owners do not answer in order, so each message is filed under the question it really answers (`src/builder/sort.ts`, one call to a small model, `CHAT_BUILDER_SORT_MODEL`): a correction of an earlier answer ("it is actually a café and a bakery" while the address is asked) replaces that answer, a message with several answers fills them all, and a question that already has its answer is not asked. Claudia says what she noted ("Noted: the kind of place.") and asks the open question once more; after a second message that does not answer it she moves on. A message that is no answer at all is never stored: a question back ("why do you need my phone?" gets "I can answer questions once the site is ready"), an emoji or a single letter, Claudia's own question or the example from it sent back. "Actually I want both", written where the name is asked, changes the choice of website or social media instead of becoming the name. Without `ANTHROPIC_API_KEY`, when the call fails, or past 40 sorted messages in one build, a message is simply the answer to the open question. Either way the step that writes the site reads all the answers together.
+   An address that comes without its town ("ул. Шипка 12", "бул. Витоша 15, ет. 2") gets one follow-up, "Which town or city is the address in?", before the next question, and the reply is added to the address (`src/builder/town.ts`: a list of Bulgarian towns, markers such as "гр." and "с.", a postal code with a name, or a last part after the comma that is words only; a street named after a town, as in "ул. Варна 5", is not a town). It is asked once per build: "skip", a question back or an emoji moves on without one.
+4. **The site.** Claude turns the answers into details and texts in both languages and reads the menu photos (without `ANTHROPIC_API_KEY`, or when the daily AI allowance is used up, plain rules do it from the owner's own words). One more call says what each photo sent with the menu shows (`src/builder/dish-photos.ts`): a picture of a dish goes on that dish (the owner's words under the photo help to tell which), food that matches no dish and a photo of the place join the photos of the place, and a written menu is only read, never shown. When that call fails nothing is placed. The site is published in the `crema` design at `<PUBLIC_BASE_URL>/<slug>`, the address made from the name. The owner gets the link, a list of what is still missing, and the dashboard link. An owner who chose social media also gets a link that opens Instagram's login in one tap (when `INSTAGRAM_APP_ID` and its secret are set); Facebook is connected from the dashboard. From then on the chat is the normal Claudia chat.
+
+Limits: 10 starts per chat per day, `MAX_SITES_PER_DAY` across everyone (shared with the wizard), 6 menu photos, 10 photos of the place. A chat that already manages a venue cannot start a second one (`npm run member:remove` frees it for a test). An unfinished build is deleted after 48 h like a wizard draft.
+
+### Preview until paid
+
+A website built in the chat starts as a **preview** (`CHAT_BUILDER_PREVIEW=false` makes it a normal site from the start):
+
+- Anyone with the link can open it, and every page carries a "Preview" bar with the days left.
+- Search engines are asked to stay away (`noindex`), and the site gets no Vercel project of its own: it is served from the hosted `/<slug>` only.
+- The owner can make **20 changes** over the whole preview (counted like the monthly limit: undo and automatic sets never count, marking a dish sold out is never refused).
+- After **14 days** the page shows "This preview has ended" instead of the site, and no new change is taken. Everything is kept: the site is back the moment it goes live.
+- The owner hears in the chat 3 days before the end, again the day before, and once more when it ended.
+- **90 days after it ended**, a preview that was never paid for and that nobody uses is **deleted for good**, with its photo files and its backups (see "Unpaid previews are deleted" below).
+
+The site goes live, with the bar gone and its own project started, in one of two ways:
+
+- **The owner pays.** With `BILLING_ENABLED=true` the bar, the reminders and `/live` link the plan page; an active Stripe subscription ends the preview (the webhook), and the owner gets "Your site is live now" in the chat. Choosing a plan needs a signed-in owner account, which a chat-only owner does not have yet: invite them with `npm run account:invite` first.
+- **The operator says so.** While billing is off the owner writes `/live`; the operator's Telegram chats in `OPS_TELEGRAM_CHATS` get a short note, and so do the addresses in `OPS_EMAILS` when `RESEND_API_KEY` is set (the server log always has the line `[preview] <slug> asks to go live`). Then:
+
+```bash
+npm run venue:set -- --slug my-cafe --preview off   # live: the owner is told in the chat, the site's own project starts
+npm run venue:set -- --slug my-cafe --preview on    # a hosted site without its own project becomes a preview again, for another 14 days
+```
+
+### Unpaid previews are deleted
+
+A preview that ended is not kept forever (`src/billing/preview-delete.ts`, run by the cron's tick; `PREVIEW_AUTO_DELETE=false` turns it off). Deleting cannot be undone, so every rule leans towards keeping:
+
+- **Who:** only a live venue whose preview ended **90 days** ago, with no Stripe subscription. Paying or going live ends the preview, and such a venue is never looked at.
+- **Only when abandoned.** A venue is in use, and kept, while an Instagram, Facebook, Google or WordPress account is connected to it, or while its people wrote to Claudia or got a change proposed in the last 30 days.
+- **Never without a warning that arrived.** The owner is warned in the chat **7 days before**, with the date and how to keep the site (pay, `/live`, or simply write back). The venue is deleted only 7 days after a warning that an owner's chat really took. An owner who cannot be reached (the bot is blocked, or a Messenger / WhatsApp / Instagram chat outside Meta's 24-hour window) is **not** deleted: the operator gets a note once a week and decides (`npm run site:delete`).
+- **What goes:** the venue and everything of its own: menu, texts, members, change log, photo files, every backup and photo copy in the backup bucket, and its Vercel project if it has one (`src/ops/delete-venue.ts`). The owner gets a last message; the chat is then free to start a new site with `/new`.
+- **Safety:** at most 3 venues a tick; a venue that cannot be deleted completely (for example backups exist but `BACKUP_S3_*` is not set here) is left whole and the operator is told; the operator hears of every warning and every deletion (`OPS_TELEGRAM_CHATS`, `OPS_EMAILS`), each line also goes to the log as `[preview] <slug> ...`.
+
+It needs one small migration (a column that records the warning). Until it is applied nothing is warned and nothing is deleted:
+
+```bash
+npm run db:apply -- supabase/migrations/2026-12-21-preview-delete.sql
+```
+
+### Keeping strangers' sites safe
+
+Anyone can build a site on `<name>.getclaudia.app` without an account, in the chat or in the web wizard, so every new site passes a check before it is published:
+
+1. **Blocked names** (`src/domain/blocked-names.ts`): brands, banks, the state, scam words, our own name, adult words and insults, in the name or the address. Refused at once; the wizard says the address cannot be used.
+2. **The model's check** (`src/server/moderation.ts`, `MODERATION_MODEL`, default the small model): it reads the name and the texts and refuses scams and phishing, sites that pose as a brand, bank or public body, adult content, hate, illegal goods and gambling. If the model cannot be asked, the site goes through on the rules alone. A refused chat build asks the owner for another name; a refused wizard publish answers 422 `refused`. Nothing is published either way.
+3. **"Report this site"**: a link in the preview bar opens `/<slug>/report`, where a visitor picks what is wrong (rate-limited: 5 an hour per visitor, 100 a day in all, at most 5 notes a day about one site).
+4. **The operator hears of everything** (`src/ops/notify.ts`): every new site, every refused build (once a day per chat) and every report goes to the Telegram chats in `OPS_TELEGRAM_CHATS` (comma separated chat ids; write to the bot once first so it may write back) and to `OPS_EMAILS` when `RESEND_API_KEY` is set. Each note has the link and the command that deletes the site: `npm run site:delete -- --slug <slug>`.
+
+Only the website is limited. **Social media is free for now** (`CHAT_SOCIAL_FREE`, default `true`): no free trial is started for a venue made in the chat, so with billing on its posts and comment replies are neither limited nor paused. With `CHAT_SOCIAL_FREE=false` the social part follows billing like a venue made on `/start`: the free trial starts when the venue is created.
+
+Before turning the builder on, apply both migrations (the publish writes `created_via 'chat'`, `template 'crema'` and the preview columns):
+
+```bash
+npm run db:apply -- supabase/migrations/2026-12-20-template-crema.sql supabase/migrations/2026-12-20-chat-built-sites.sql
+```
 
 ## Demo (3 minutes): wizard to live site
 
@@ -92,7 +161,7 @@ Owner's phone ── Telegram ──► POST /api/telegram (Next route, webhook 
                          agent/     Anthropic tool runner, prompt, tools, memory
                          domain/    change ops apply/invert, preview, allergens, hours, pricing
                          bot/       commands, media, voice, approval buttons, bot copy
-                         templates/ classic, nocturne, lumen, furna, mehana, kvartal (shared with the deployed sites)
+                         templates/ classic, nocturne, lumen, furna, mehana, kvartal, crema (shared with the deployed sites)
                          wizard/    draft schema, menu extraction, text drafting
                          deploy/    Vercel deployer (+ fake), file manifest of the thin site shell
                          store/     Store interface: Supabase (prod) + memory (tests, offline mode)
@@ -141,6 +210,12 @@ npm run env:set -- ANTHROPIC_API_KEY   # asks for the value with echo off, write
 | `VERCEL_TEAM_ID` | Vercel → Team Settings → General → Team ID (`team_…`). Needed with a team-scoped token; empty for a personal account | With `VERCEL_TOKEN` |
 | `RATE_SALT` | Any random string: `openssl rand -hex 16`. Hashed with the visitor's IP for the wizard's rate limits, so raw IPs are never stored. When unset it falls back to `dev-salt`, which works but makes the hashes guessable | Yes in production |
 | `MAX_SITES_PER_DAY` | Default `50`: the global cap on new wizard drafts per 24 h | No |
+| `CHAT_BUILDER_ENABLED` | `true` lets a chat with no venue build a site by answering questions (`t.me/<bot>?start=NEW` or `/new`); default off. See "Building a site in the chat" | No |
+| `CHAT_BUILDER_ASK_PART` | Default `true`: the builder first asks "a website, social media or both" | No |
+| `CHAT_BUILDER_SORT_MODEL` | Default `claude-haiku-5-5`: the small model that files each message of a chat build under the question it really answers | No |
+| `CHAT_BUILDER_PREVIEW` | Default `true`: a chat-built website is a preview (bar, noindex, 20 changes, 14 days) until the owner pays or the operator puts it live | No |
+| `PREVIEW_AUTO_DELETE` | Default `true`: an unpaid preview that nobody uses is deleted 90 days after it ended, with a warning in the owner's chat 7 days before. `false` = nothing is warned or deleted | No |
+| `CHAT_SOCIAL_FREE` | Default `true`: no free trial is started for the social media part of a venue made in the chat; only matters with `BILLING_ENABLED` | No |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@` (from @BotFather). Builds the `https://t.me/<bot>?start=<code>` link and QR on the wizard's done page | For the done page's Start link; without it only the code is shown |
 | `INSTAGRAM_APP_ID` | developers.facebook.com → your Business app → Instagram → API setup with Instagram login → **Instagram app ID** (not the Facebook app id). See [Instagram import](#instagram-import) | No: without it (or the secret) the wizard hides "Import photos from Instagram" |
 | `INSTAGRAM_APP_SECRET` | The same page → **Instagram app secret**. Server-only, never `NEXT_PUBLIC_`; it also signs the OAuth `state` (through a derived key) | With `INSTAGRAM_APP_ID` |
@@ -197,13 +272,15 @@ Other scripts:
 | `npm run demo:reset` | Wipes the demo venue's content and change log, re-seeds the menu, texts, hours and theme. Linked phones, invite codes and the admin link stay. |
 | `npm run smoke -- --dry` | One real agent turn ("Капучиното става 3,20" by default, `--text "…"` to change it) against an in-memory demo venue; prints the model, effort, reply and resulting proposal. |
 | `npm run smoke -- --chat <chat id>` | The same against Supabase, with the preview really sent to that linked Telegram chat. |
+| `npm run agent:eval` | Real-model check before a deploy: 29 owner messages (spoken Bulgarian prices, sold out, holidays, bulk, specials, allergens, undo, staff limits, off-topic and rule-bending attempts) each on a fresh in-memory demo venue; prints PASS/FAIL per case, exit 1 on any failure. `--only <word>`, `--verbose`. Nothing reaches Telegram, Supabase or a site. |
 | `npm run cleanup:test-venues` | Deletes venues whose slug starts with `test-` (left by the live store contract test) and their images. |
 | `npm run telegram:set-webhook -- --delete` | Removes the webhook so `bot:dev` can poll again. |
 | `npm run wp:zip` | Rebuilds `public/wp/site-manager.zip` from `integrations/wordpress/site-manager` deterministically; `npm test` fails while the committed zip is stale. |
 | `npm run wp:smoke` | Throwaway WordPress + MySQL in Docker: installs WP, renders the plugin's blocks from the production feed, then connect → preview → apply → undo → options → menus → rate limit → log through our code; `-- --keep` leaves it at http://localhost:8088, `-- --feed <url>` picks another feed. |
 | `npm run test:templates` | Writes each template's thin shell to a temp dir, runs `npm install` (needs network) and `next build` there: the offline proof that a deployed site builds. Slow; not part of `npm test`. Run before a release. |
-| `npm run site:delete -- --slug my-cafe` | Deletes a venue (typically one created by the wizard) and its Vercel project. Prints the venue and the project id and asks you to type the slug again before deleting. Storage objects are not removed. |
+| `npm run site:delete -- --slug my-cafe` | Deletes a venue (typically one created by the wizard or in the chat) with everything of its own: its Vercel project, its photo files and its backups. Prints the venue, the project id and the number of backups, and asks you to type the slug again before deleting. |
 | `npm run venue:set -- --slug coffique --change-limit 60` | Sets a venue's monthly change limit (`--change-limit none` clears it) and prints the limit and this month's count. See "Monthly change limit". |
+| `npm run venue:set -- --slug my-cafe --preview off` | Puts a preview site (built in the chat, not paid for) live: the owner is told in the chat and the site's own project starts. `--preview on` makes a hosted site a preview again. See "Preview until paid". |
 
 ## Monthly change limit
 
@@ -305,6 +382,27 @@ Cron: `vercel.json` runs `/api/tick` every 5 minutes (`*/5 * * * *`; the team is
 - [ ] Rehearse the full script once and run `npm run demo:reset` again.
 - [ ] Messenger/Instagram/WhatsApp: the owner's account is a Tester on the Meta app; send the code via the deep link from `venue:create`.
 
+## Daily backups
+
+Every night from 04:00 in the venue's zone (`BACKUP_HOUR`), the cron tick copies each live venue's site to a separate S3-compatible
+bucket outside the main database (`BACKUP_S3_*`: a second Supabase project's Storage through its S3 endpoint, or Cloudflare R2): menu, categories, texts, hours, holidays, announcements, theme, photo rows **and the
+photo files**. The newest 3 are kept (`BACKUP_KEEP`); the 4th deletes the oldest. The index lives in `venue_backups`; the files are
+`venues/<venue id>/<day>.json` and `media/<storage path>` in the bucket. Up to 25 venues per tick (every 5 minutes), so 300 venues are done
+within an hour. A failed venue is retried at the next tick.
+
+**Restoring.** A restore compares the backup with the live site and applies the difference as one change set with source `restore`:
+it shows in the history, pushes hours to Google like any change, never counts against the change limit, and Undo (dashboard or `/undo`)
+reverts it. Dishes and categories the backup did not have are taken off the menu, not deleted. Template, billing, domain, members and
+comment settings are never touched.
+
+- **Owner:** dashboard → "Backups" card → "Put this one back" (asks once more).
+- **Claudia's team:** `/ops/backups` (accounts in `OPS_EMAILS`): every venue, venues without a recent backup first, "Back up now" and
+  "Put back". The venue's owners get a chat message when the team restores.
+
+**Setup:** create the second Supabase project, its private bucket and an S3 access key (see `.env.example`), set the `BACKUP_S3_*` variables and `OPS_EMAILS` in Vercel, and apply
+`npm run db:apply -- supabase/migrations/2026-12-10-venue-backups.sql`. `npm run db:backup` (a full copy of the whole database to a local
+folder) still exists for operator use.
+
 ## Security notes
 
 - **Anon key.** The browser no longer uses it: public pages, the dashboard and the wizard read through the app's own server routes. Its grants stay locked down anyway: it can read only live venues (and of `venues` only the public feed's columns, granted column by column; `deploy`, `wizard_draft`, `draft_token_hash`, `publishing_at` and `instagram_import` answer `42501`) and their public site tables (`venues`, `site_texts`, `categories`, `items`, `holidays`, `announcements`, `media`), never drafts, members, invites, admin tokens, change sets, changes, conversations or `rate_limits`; it cannot call `bump_rate_limit`; every write is refused (`42501`). `npm run check:rls` proves this against the live project.
@@ -319,13 +417,13 @@ Cron: `vercel.json` runs `/api/tick` every 5 minutes (`*/5 * * * *`; the team is
 - **Rate limits.** 5 new drafts per IP per hour and `MAX_SITES_PER_DAY` per day; 20 AI calls per draft per hour and 500 per day. The IP is hashed with `RATE_SALT` before it is stored; set `RATE_SALT` in production.
 - **Uploaded menus.** Photos and PDFs sent for extraction go to Claude and are not stored; only images the owner places on the site are saved.
 - **Instagram import.** The owner's Instagram access token exists only during the OAuth callback request: never stored, logged or sent to the browser. The app secret never leaves the server (the OAuth `state` is signed with a key derived from it). The callback path is excluded from the dev request log (its query holds the one-time code). Only Instagram CDN URLs from the list read at sign-in are ever fetched. See [Instagram import](#instagram-import).
-- **Deleting a venue** never deletes its Vercel project automatically; `npm run site:delete` does both, with a typed confirmation.
+- **Deleting a venue.** `npm run site:delete` deletes a venue with its Vercel project, photo files and backups, with a typed confirmation. The only automatic deletion is the end of an unpaid, unused preview ("Unpaid previews are deleted").
 
 ## Known gaps
 
-- Only the venue's own site is managed: no delivery apps, no Google Business profile. Integrations with existing sites (WordPress, embed, Google Business Profile, GitHub, Shopify/Wix) are parked in [docs/IDEAS.md](docs/IDEAS.md).
+- Existing sites: the owner sends the address in the chat; WordPress connects with one Approve tap (no plugin), every other site gets the one-line embed (`public/embed.js`). See [docs/INTEGRATION.md](docs/INTEGRATION.md). Still parked: the GitHub connector for AI-built sites and native Wix/Shopify apps ([docs/IDEAS.md](docs/IDEAS.md)).
 - Custom domains exist (dashboard → "Your own domain", Vercel deployer only) but have not been tried against a real domain.
-- Deleting a venue with `site:delete` leaves its storage objects (images) in Supabase Storage; it says so and `scripts/cleanup-test-venues.mts` shows how to remove them. Abandoned drafts are cleaned up together with their images.
+- An unpaid preview whose owner writes only on Messenger, WhatsApp or Instagram can never be warned (Meta's 24-hour window), so it is never deleted automatically; the operator gets a weekly note instead.
 - Voice uses a third-party transcription service (Groq or OpenAI).
 - Allergen detection is keyword-based and advisory.
 - The demo venue is fictional.

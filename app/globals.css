@@ -18,23 +18,24 @@
   --animate-flash: flash 2.2s ease-out both;
   --animate-line-in: line-in 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 
-  /* Site Manager brand (wizard, dashboard): one hue in OKLCH (petrol, h 205), every neutral tinted toward it. */
-  --color-brand: oklch(0.46 0.085 205);
-  --color-brand-strong: oklch(0.39 0.085 205);
-  --color-brand-soft: oklch(0.94 0.025 205);
-  --color-canvas: oklch(0.982 0.005 205);
-  --color-panel: oklch(0.996 0.003 205);
-  --color-sunken: oklch(0.955 0.008 205);
-  --color-fg: oklch(0.23 0.025 215);
-  --color-fg-soft: oklch(0.46 0.025 215);
-  --color-line: oklch(0.875 0.012 205);
-  --color-line-strong: oklch(0.74 0.02 205);
+  /* Claudia brand (wizard): the H1 brand guide. Velvet Plum accent (white text on it is 7.8:1), Warm Ivory page, Plum Charcoal text,
+     Geologica only. Lines are darker than the guide's border #E6DDE8, which is too light to outline a field (1.19:1). */
+  --color-brand: #684479;
+  --color-brand-strong: #553665;
+  --color-brand-soft: #efe6f2;
+  --color-canvas: #f7f2e9;
+  --color-panel: #ffffff;
+  --color-sunken: #efe8df;
+  --color-fg: #352c3a;
+  --color-fg-soft: #5e5466;
+  --color-line: #ddd2df;
+  --color-line-strong: #a898ad;
   --color-danger: oklch(0.49 0.16 28);
   --color-danger-soft: oklch(0.955 0.03 28);
   --color-note: oklch(0.42 0.1 70);
   --color-note-soft: oklch(0.955 0.04 85);
-  --font-brand: var(--font-sofia-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-brand-display: var(--font-commissioner), ui-sans-serif, system-ui, sans-serif;
+  --font-brand: var(--font-geologica), ui-sans-serif, system-ui, sans-serif;
+  --font-brand-display: var(--font-geologica), ui-sans-serif, system-ui, sans-serif;
   --ease-out-quart: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-step-in: step-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
@@ -67,13 +68,19 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
   background-image: radial-gradient(1200px 600px at 85% -10%, color-mix(in oklab, var(--accent, #2f6b4f) 9%, transparent), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgb(183 121 31 / 0.06), transparent 60%); }
 :focus-visible { outline: 3px solid var(--accent, #2f6b4f); outline-offset: 3px; }
+/* The Claudia logo keeps its own colours whatever the page's tokens are: Velvet Plum bubble, white letters and tick.
+   `reversed` is the white outline version for plum and dark backgrounds. */
+.cl-logo { overflow: visible; }
+.cl-logo-bubble { fill: #684479; }
+.cl-logo-letters { fill: #fff; }
+.cl-logo-tick { stroke: #fff; }
+.cl-logo-reversed .cl-logo-bubble { fill: none; stroke: #fff; stroke-width: 6; stroke-linejoin: round; }
 /* Wizard text fields draw their own focus ring on the field shell; the global outline would double it. */
 .sm-field:focus-visible { outline: none; }
-/* Wizard chrome: brand tokens and faces. Template previews live in their own iframe documents (FrameDoc), so nothing here reaches them. */
+/* Wizard chrome (/new): brand tokens and Geologica. Template previews live in their own iframe documents (FrameDoc), so nothing here reaches them. */
 .sm-brand { background: var(--color-canvas); color: var(--color-fg); font-family: var(--font-brand); --font-display: var(--font-brand-display); --accent: var(--color-brand); }
-.sm-brand :where(h1, h2, h3) { font-family: var(--font-brand-display); font-variation-settings: "FLAR" 55; letter-spacing: -0.015em; }
-.sm-brand .font-brand-display { font-variation-settings: "FLAR" 55; }
-body:has(.sm-brand)::before { background-image: radial-gradient(1100px 520px at 90% -10%, oklch(0.46 0.085 205 / 0.07), transparent 60%); }
+.sm-brand :where(h1, h2, h3) { font-family: var(--font-brand-display); font-variation-settings: normal; font-weight: 600; letter-spacing: -0.02em; }
+body:has(.sm-brand)::before { background-image: radial-gradient(1100px 520px at 90% -10%, rgb(104 68 121 / 0.08), transparent 60%); }
 /* Horizontal step strip on phones: scrolls, no visible bar. */
 .sm-scroll-x { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .sm-scroll-x::-webkit-scrollbar { display: none; }
@@ -87,13 +94,27 @@ body:has(.sm-brand)::before { background-image: radial-gradient(1100px 520px at 
 }
 @media (min-width: 1600px) { html { font-size: 112.5%; } }
 
-/* Sign-in (/login): the getclaudia.app landing's warm off-white and terracotta accent, tinted neutrals. The button is a shade darker than the
-   landing's orange so white text on it keeps AA contrast. */
-.cl-auth { --cl-bg: oklch(98.6% 0.005 60); --cl-card: oklch(99.6% 0.003 60); --cl-ink: oklch(23% 0.022 50); --cl-ink-2: oklch(44% 0.02 50);
-  --cl-line: oklch(86% 0.014 60); --cl-accent: oklch(50% 0.15 45); --cl-accent-hover: oklch(45% 0.15 45); --cl-accent-soft: oklch(94.5% 0.045 50);
-  --cl-error: oklch(46% 0.16 28); --accent: oklch(50% 0.15 45); background: var(--cl-bg); color: var(--cl-ink); }
-body:has(.cl-auth)::before { background-image: radial-gradient(1000px 520px at 88% -10%, oklch(62% 0.17 45 / 0.09), transparent 60%); }
+/* Sign-in (/login) and the account pages: the getclaudia.app landing's look, from the H1 brand guide. Warm Ivory page, white cards,
+   Plum Charcoal text, Velvet Plum accent (white text on it is 7.8:1), and Geologica for text and headings (--font-geologica is set
+   on the wrapper by the page). The line colour is darker than the guide's border, which is too light to outline a field. */
+.cl-auth { --cl-bg: #f7f2e9; --cl-card: #ffffff; --cl-ink: #352c3a; --cl-ink-2: #5e5466;
+  --cl-line: #cfc3d4; --cl-accent: #684479; --cl-accent-hover: #553665; --cl-accent-soft: #ece2f0;
+  --cl-error: oklch(46% 0.16 28); --accent: #684479; background: var(--cl-bg); color: var(--cl-ink);
+  --font-display: var(--font-geologica), ui-sans-serif, system-ui, sans-serif; font-family: var(--font-geologica), ui-sans-serif, system-ui, sans-serif; }
+.cl-auth :where(h1, h2, h3, .font-display) { font-variation-settings: normal; font-weight: 600; letter-spacing: -0.02em; }
+body:has(.cl-auth)::before { background-image: radial-gradient(1000px 520px at 88% -10%, rgb(104 68 121 / 0.08), transparent 60%); }
 
-/* Account pages (/start, /onboarding): .cl-auth's tokens with the landing's faces, Sofia Sans for text and Sofia Sans Condensed for headings. */
-.cl-account { --cl-ok: oklch(46% 0.12 150); --font-display: var(--font-sofia-cond), var(--font-sofia), ui-sans-serif, system-ui, sans-serif; font-family: var(--font-sofia), ui-sans-serif, system-ui, sans-serif; }
-.cl-account :where(h1, h2, h3) { font-weight: 800; letter-spacing: -0.01em; text-wrap: balance; }
+/* Account pages (/start, /onboarding): .cl-auth's tokens plus the "done" green. */
+.cl-account { --cl-ok: oklch(46% 0.12 150); }
+.cl-account :where(h1, h2, h3) { text-wrap: balance; }
+
+/* The owner's dashboard (/dashboard, /dashboard/<slug>, the legacy /admin/<slug>?key= page): the H1 brand over the shared app tokens
+   (paper, card, ink, accent) that the dashboard's cards use. Scoped, because the venue sites use the same tokens with their own colours.
+   --font-geologica is set on the wrapper by app/dashboard/layout.tsx and app/admin/layout.tsx.
+   The wizard (.sm-brand) gets the same shared tokens, for its pages that use them (the "done" page). */
+.cl-owner, .sm-brand { --color-paper: #f7f2e9; --color-paper-deep: #f0e8f1; --color-card: #ffffff; --color-ink: #352c3a; --color-ink-soft: #5e5466;
+  --accent: #684479; --accent-ground: #ffffff; }
+.cl-owner { background: var(--color-paper); color: var(--color-ink);
+  --font-sans: var(--font-geologica), ui-sans-serif, system-ui, sans-serif; --font-display: var(--font-sans); font-family: var(--font-sans); }
+.cl-owner :where(h1, h2, h3, .font-display) { font-variation-settings: normal; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+body:has(.cl-owner)::before { background-image: radial-gradient(1000px 520px at 88% -10%, rgb(104 68 121 / 0.08), transparent 60%); }

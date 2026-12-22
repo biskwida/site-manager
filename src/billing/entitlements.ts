@@ -4,6 +4,7 @@
 import type { Config } from "../config";
 import type { Venue } from "../domain/types";
 import { PLANS, type Feature } from "./plans";
+import { PREVIEW_CHANGE_LIMIT, previewOver, previewWindow } from "./preview";
 
 /** The settings billing reads. It lives on the store (`Store.billingConfig`) so the apply-time change limit and the usage lines agree with the agent. */
 export type BillingConfig = Pick<Config, "billingEnabled" | "trialChangeLimit" | "trialRequiresCard" | "publicBaseUrl">;
@@ -71,8 +72,8 @@ export function lockedFeatures(venue: Pick<Venue, "plan" | "billing_status">, co
 }
 
 export interface EffectiveLimit {
-  /** override = venues.change_limit; trial = the free trial's TRIAL_CHANGE_LIMIT; plan = the plan's monthly number; none = unlimited. */
-  kind: "none" | "override" | "trial" | "plan";
+  /** override = venues.change_limit; preview = a preview site's PREVIEW_CHANGE_LIMIT (0 once the preview is over); trial = the free trial's TRIAL_CHANGE_LIMIT; plan = the plan's monthly number; none = unlimited. */
+  kind: "none" | "override" | "preview" | "trial" | "plan";
   /** null = unlimited. */
   limit: number | null;
   /** The ISO [from, to) the changes are counted in; null = the calendar month in the venue's zone. */
@@ -80,14 +81,19 @@ export interface EffectiveLimit {
 }
 
 /**
- * The change limit that applies now. An explicit `change_limit` wins. Then, with billing on: a free trial (no subscription) gets
+ * The change limit that applies now. An explicit `change_limit` wins. Then a PREVIEW site (src/billing/preview.ts), with billing on or
+ * off: PREVIEW_CHANGE_LIMIT over the whole preview, and no counted change at all once the preview is over. Then, with billing on: a free trial (no subscription) gets
  * TRIAL_CHANGE_LIMIT over the whole trial; a venue with a plan AND a Stripe subscription gets that plan's monthly number (Social has none
  * for site changes); a grandfathered venue (active, no subscription) stays unlimited.
  * Same counting rules as src/domain/limits.ts in every case. A free trial that is over by `now` stops nothing (it is paused: only new
  * proposals are refused, by `entitlement`; a scheduled set that comes due still applies).
  */
-export function effectiveLimit(venue: Pick<Venue, "change_limit"> & Partial<BillingFields>, config: Pick<BillingConfig, "billingEnabled" | "trialChangeLimit"> | undefined, now?: Date): EffectiveLimit {
+export function effectiveLimit(venue: Pick<Venue, "change_limit"> & Partial<BillingFields> & Partial<Pick<Venue, "preview_since">>, config: Pick<BillingConfig, "billingEnabled" | "trialChangeLimit"> | undefined, now?: Date): EffectiveLimit {
   if (venue.change_limit !== null) return { kind: "override", limit: venue.change_limit, window: null };
+  if (venue.preview_since) {
+    const preview = { preview_since: venue.preview_since };
+    return { kind: "preview", limit: now && previewOver(preview, now) ? 0 : PREVIEW_CHANGE_LIMIT, window: previewWindow(preview) };
+  }
   if (!config?.billingEnabled || !venue.billing_status) return { kind: "none", limit: null, window: null };
   if (venue.billing_status === "trialing" && !venue.stripe_subscription_id) {
     if (now && venue.trial_ends_at && Date.parse(venue.trial_ends_at) <= now.getTime()) return { kind: "none", limit: null, window: null };

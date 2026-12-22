@@ -46,6 +46,16 @@ describe("shopify tools availability", () => {
   });
 });
 
+describe("a broken connection", () => {
+  it("shows as an error once the refresh token is refused", async () => {
+    const { store, shop, venue } = await setup();
+    const creds = { clientId: shop.clientId, clientSecret: shop.clientSecret };
+    await store.upsertDestination({ venue_id: venue.id, kind: "shopify", config: { shop: shop.shop }, secrets: encryptSecrets({ access_token: "a", refresh_token: "spent", access_expires_at: T0.toISOString() }, KEY) });
+    await expect(shopifyClientFor({ store, secretKey: KEY, creds, fetch: shop.fetch, now: () => T0 }, venue.id)).rejects.toThrow(/no longer accepts/);
+    expect(await store.getDestination(venue.id, "shopify")).toMatchObject({ status: "error", last_error: expect.stringMatching(/^sm_shopify_revoked: /) });
+  });
+});
+
 describe("shopify_list_store / shopify_read_product / shopify_read_page", () => {
   it("lists products with price ranges and pages, and reads one of each", async () => {
     const { tools, shirt, mug, about } = await setup();
@@ -130,6 +140,42 @@ describe("shopify_edit_products", () => {
     expect(shop.writes()).toEqual([]);
     // A conflict says nothing about the connection: the store stays connected.
     expect((await store.getDestination(venue.id, "shopify"))?.status).toBe("connected");
+  });
+  it("writes nothing at all when one product of the set conflicts", async () => {
+    const { tools, shop, shirt, mug, apply } = await setup();
+    const r = await call(tools, "shopify_edit_products", { ...S, products: [{ product_id: shirt.id, title: "Shirt" }, { product_id: mug.id, title: "Mug" }] });
+    mug.title = "Green mug";
+    const decision = await apply(r.change_set_id as string);
+    expect(decision.edit?.full).toContain("Shopify: грешка: някой е променил същото");
+    expect(shop.writes()).toEqual([]);
+    expect(shirt.title).toBe("Linen shirt");
+  });
+  it("undoes a description Shopify stored with other whitespace and entities, but not one somebody rewrote", async () => {
+    const { tools, mug, apply } = await setup();
+    const r = await call(tools, "shopify_edit_products", { ...S, products: [{ product_id: mug.id, description_html: '<p class="x">Tea & <a href="/care">care</a></p>' }] });
+    await apply(r.change_set_id as string);
+    mug.descriptionHtml = '<p>Tea &amp; <a  href="/care" >care</a></p>\n';
+    const undo = await call(tools, "undo", { change_set_id: "last" });
+    await apply(undo.change_set_id as string);
+    expect(mug.descriptionHtml).toBe("<p>Hand-thrown stoneware.</p>");
+
+    const again = await setup();
+    const r2 = await call(again.tools, "shopify_edit_products", { ...S, products: [{ product_id: again.mug.id, description_html: '<p>See <a href="/care">care</a></p>' }] });
+    await again.apply(r2.change_set_id as string);
+    again.mug.descriptionHtml = '<p>See <a href="/washing">care</a></p>'; // only the link changed
+    const undo2 = await call(again.tools, "undo", { change_set_id: "last" });
+    expect((await again.apply(undo2.change_set_id as string)).edit?.full).toContain("някой е променил същото");
+    expect(again.mug.descriptionHtml).toContain("/washing");
+  });
+  it("refuses to rewrite a text it saw only the start of, and says when variants are missing from the list", async () => {
+    const { tools, shop, about } = await setup();
+    const big = shop.addProduct({ title: "Poster", descriptionHtml: `<p>${"long ".repeat(3000)}</p>`, variants: Array.from({ length: 101 }, (_, i) => ({ title: `V${i}`, price: "5.00" })) });
+    const read = await call(tools, "shopify_read_product", { product_id: big.id });
+    expect(read).toMatchObject({ description_truncated: true });
+    expect(read.more_variants).toMatch(/first 100 variants/);
+    expect((await call(tools, "shopify_edit_products", { ...S, products: [{ product_id: big.id, description_html: "<p>x</p>" }] })).error).toMatch(/too long to rewrite safely/);
+    about.body = `<p>${"long ".repeat(3000)}</p>`;
+    expect((await call(tools, "shopify_edit_page", { ...S, page_id: about.id, body: "<p>x</p>" })).error).toMatch(/too long to rewrite whole/);
   });
   it("keeps the change for a retry when Shopify is down, and marks the connection on a revoked token", async () => {
     const { tools, store, shop, mug, apply, venue } = await setup();

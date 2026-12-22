@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("next/font/google", () => ({ Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
+vi.mock("next/font/google", () => ({ Geologica: () => ({ variable: "font-geologica-var" }), Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
 vi.mock("@/app/login/LoginForm", () => ({ LoginForm: (p: { next: string; lang: string }) => <div data-testid="login-form" data-next={p.next} data-lang={p.lang} /> }));
 const langOf = (q: string | string[] | undefined): "bg" | "en" => (q === "en" ? "en" : "bg");
 vi.mock("@/src/server/request-lang", () => ({
@@ -105,7 +105,7 @@ describe("/start/choose", () => {
     expect(a).toBeLessThan(b);
     expect(b).toBeLessThan(c);
     expect(html).toContain("Направете ми сайт");
-    expect(html).not.toContain("Сайтът идва с Admin или Both</span>");
+    expect(html).not.toContain("Сайтът идва с плановете Сайт и Both</span>");
     expect(html).toContain('href="/start/own-site?plan=both&amp;lang=bg"');
     expect(html).not.toContain("Добавете още един бизнес");
   });
@@ -116,10 +116,10 @@ describe("/start/choose", () => {
     expect(b).toBeLessThan(c);
     expect(c).toBeLessThan(a);
     expect(a).toBeGreaterThan(-1);
-    expect(html).toContain("Сайтът идва с Admin или Both");
+    expect(html).toContain("Сайтът идва с плановете Сайт и Both");
     expect(html).toContain('aria-describedby="a-note"');
     const en = (await outcome(() => ChoosePage(sp({ plan: "social", lang: "en" })))) as { html: string };
-    expect(en.html).toContain("A website comes with Admin or Both");
+    expect(en.html).toContain("A website comes with the Website or Both plan");
   });
   it("an owner who already has businesses is offered to add another", async () => {
     const v = await store.createVenue({ slug: "mine", name: "Mine" });

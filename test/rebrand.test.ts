@@ -24,6 +24,8 @@ describe("rebrand to Claudia", () => {
         );
         expect(html).not.toContain(OLD);
         expect(html).toContain(lang === "bg" ? "Сайт от Claudia" : "Site by Claudia");
+        // The credit leads to Claudia's own page, whichever host serves the venue's site (never back to the site itself).
+        expect(html).toMatch(/<a href="https:\/\/getclaudia\.app"[^>]*>(?:Сайт от Claudia|Site by Claudia)<\/a>/);
       });
     }
   }
@@ -41,9 +43,9 @@ describe("rebrand to Claudia", () => {
     }
   });
 
-  it("the bot's WordPress instructions name the Claudia plugin", () => {
-    expect(copy("en").connectUsage).toContain("Claudia plugin");
-    expect(copy("bg").connectUsage).toContain("плъгина Claudia");
+  it("the bot's connect instructions ask for the site's address", () => {
+    expect(copy("en").connectUsage).toContain("send me its address");
+    expect(copy("bg").connectUsage).toContain("изпратете адреса му");
   });
 
   it("the old name survives only as the one 'formerly' note in the privacy policy", () => {

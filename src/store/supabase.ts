@@ -7,7 +7,7 @@ import type { Announcement, BusinessType, Category, Change, ChangeSet, ChatLang,
 import type { Place } from "../geo/osm";
 import type { WizardDraft } from "../wizard/schema";
 import { legacyTelegramId } from "../channels/ref";
-import { DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type SyncStatus, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type DeletionStatus, type CommentStatus, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
+import { type BackupRecord, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type SyncStatus, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type DeletionStatus, type CommentStatus, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
 import { limitBlocks } from "./usage";
 
 type Row = Record<string, unknown>;
@@ -59,8 +59,13 @@ export function toVenue(r: Row): Venue {
     // Missing before the migration is applied (or any unknown value): a Claudia site, as before.
     site_mode: r.site_mode === "own" || r.site_mode === "none" ? r.site_mode : "claudia",
     // Missing before the migration is applied (or any unknown value): not asked.
-    created_via: r.created_via === "wizard" || r.created_via === "start" ? r.created_via : "operator",
+    created_via: r.created_via === "wizard" || r.created_via === "start" || r.created_via === "chat" ? r.created_via : "operator",
     site_platform: SITE_PLATFORMS.includes(r.site_platform as SitePlatform) ? (r.site_platform as SitePlatform) : null,
+    // Missing before the migration is applied: not a preview.
+    preview_since: isoOrNull(r.preview_since),
+    preview_reminder_sent: r.preview_reminder_sent === "soon" || r.preview_reminder_sent === "ended" ? r.preview_reminder_sent : null,
+    // Missing before the 2026-12-21 migration is applied: no warning stands.
+    preview_delete_warned_at: isoOrNull(r.preview_delete_warned_at),
     // Billing (2026-10-19). Missing before the migration is applied (or any unknown value): not set.
     plan: PLAN_IDS.includes(r.plan as Plan) ? (r.plan as Plan) : null,
     billing_status: BILLING_STATUSES.includes(r.billing_status as BillingStatus) ? (r.billing_status as BillingStatus) : null,
@@ -267,15 +272,29 @@ export class SupabaseStore implements Store {
     const { error } = await this.db.from("venues").delete().eq("id", id);
     if (error) throw new Error(`deleteVenue ${id}: ${error.message}`);
   }
-  /** Removes every object under `<venueId>/` in the media bucket (saveMedia's layout), page by page. */
+  /**
+   * Removes every object under `<venueId>/` in the media bucket (saveMedia's layout), page by page, folders included: a site built
+   * in the chat keeps its photos under build/menu/ and build/place/, and a listing shows a folder as an entry without an id.
+   */
   private async removeVenueObjects(venueId: string) {
-    for (let round = 0; round < 50; round++) {
-      const { data, error } = await this.db.storage.from("media").list(venueId, { limit: 100 });
+    const folders = [venueId];
+    const seen = new Set(folders);
+    for (let round = 0; round < 200 && folders.length > 0; round++) {
+      const folder = folders[folders.length - 1];
+      const { data, error } = await this.db.storage.from("media").list(folder, { limit: 100 });
       if (error) throw new Error(`deleteVenue storage list ${venueId}: ${error.message}`);
-      const paths = (data ?? []).filter((o) => o.id !== null).map((o) => `${venueId}/${o.name}`);
-      if (paths.length === 0) return;
-      const { error: removeError } = await this.db.storage.from("media").remove(paths);
-      if (removeError) throw new Error(`deleteVenue storage remove ${venueId}: ${removeError.message}`);
+      const paths = (data ?? []).filter((o) => o.id !== null).map((o) => `${folder}/${o.name}`);
+      if (paths.length > 0) {
+        const { error: removeError } = await this.db.storage.from("media").remove(paths);
+        if (removeError) throw new Error(`deleteVenue storage remove ${venueId}: ${removeError.message}`);
+        continue; // the same folder again: its next page
+      }
+      folders.pop();
+      for (const o of data ?? []) {
+        const sub = `${folder}/${o.name}`;
+        if (o.id === null && !seen.has(sub)) folders.push(sub);
+        seen.add(sub);
+      }
     }
   }
     async getSite(venueId: string): Promise<SiteState> {
@@ -556,7 +575,8 @@ export class SupabaseStore implements Store {
     const escaped = `${venueId}/${prefix}`.replace(/[\\%_]/g, (c) => `\\${c}`); // like wildcards and the escape character itself
     let q = this.db.from("media").select("*").eq("venue_id", venueId).like("storage_path", `${escaped}%`);
     if (range) q = q.gte("created_at", range.from).lt("created_at", range.to);
-    return (await mustRows(q.order("created_at", { ascending: true }), "listMediaByPathPrefix")).map(toMedia);
+    // `must`, not `mustRows`: no rows is the normal answer (no restyled photo yet, a chat-built site without menu photos), never an error.
+    return (await must(q.order("created_at", { ascending: true }), "listMediaByPathPrefix")).map(toMedia);
   }
   async getMedia(id: string) {
     const { data, error } = await this.db.from("media").select("*").eq("id", id).maybeSingle();
@@ -573,6 +593,19 @@ export class SupabaseStore implements Store {
   async setConversation(venueId: string, chatRef: string, c: Conversation) {
     const row = { venue_id: venueId, chat_ref: chatRef, chat_id: legacyTelegramId(chatRef), turns: c.turns, correction_for: c.correction_for, updated_at: c.updated_at }; // legacy chat_id: remove in phase 2
     await must(this.db.from("conversations").upsert(row, { onConflict: "venue_id,chat_ref" }).select("chat_ref"), "setConversation");
+  }
+
+  async swapConversation(venueId: string, chatRef: string, expected: string | null, next: Conversation) {
+    const row = { venue_id: venueId, chat_ref: chatRef, chat_id: legacyTelegramId(chatRef), turns: next.turns, correction_for: next.correction_for, updated_at: next.updated_at }; // legacy chat_id: remove in phase 2
+    if (expected === null) {
+      const { error } = await this.db.from("conversations").insert(row).select("chat_ref");
+      if (!error) return true;
+      if (error.code === "23505") return false; // another request created it first
+      throw new Error(`swapConversation: ${error.message}`);
+    }
+    const { data, error } = await this.db.from("conversations").update(row).eq("venue_id", venueId).eq("chat_ref", chatRef).eq("updated_at", expected).select("chat_ref");
+    if (error) throw new Error(`swapConversation: ${error.message}`);
+    return (data ?? []).length === 1;
   }
 
   async bumpRateLimit(key: string, windowMs: number, max: number, now: string) {
@@ -719,6 +752,24 @@ export class SupabaseStore implements Store {
     if (error) throw new Error(`claimTrialReminder ${venueId}: ${error.message}`);
     if ((data?.length ?? 0) === 1) return true;
     await this.getVenue(venueId);
+    return false;
+  }
+  async claimPreviewReminder(venueId: string, kind: TrialReminder) {
+    if (badVenue(venueId)) throw new Error(`claimPreviewReminder ${venueId}: not found`);
+    let q = this.db.from("venues").update({ preview_reminder_sent: kind }).eq("id", venueId).not("preview_since", "is", null);
+    q = kind === "soon" ? q.is("preview_reminder_sent", null) : q.or("preview_reminder_sent.is.null,preview_reminder_sent.neq.ended");
+    const { data, error } = await q.select("id");
+    if (error) throw new Error(`claimPreviewReminder ${venueId}: ${error.message}`);
+    if ((data?.length ?? 0) === 1) return true;
+    await this.getVenue(venueId);
+    return false;
+  }
+  async endPreview(venueId: string) {
+    if (badVenue(venueId)) throw new Error(`endPreview ${venueId}: not found`);
+    const { data, error } = await this.db.from("venues").update({ preview_since: null, preview_reminder_sent: null }).eq("id", venueId).not("preview_since", "is", null).select("id");
+    if (error) throw new Error(`endPreview ${venueId}: ${error.message}`);
+    if ((data?.length ?? 0) === 1) return true;
+    await this.getVenue(venueId); // throws "not found" for an unknown venue
     return false;
   }
   async findVenueByStripeCustomer(customerId: string) {
@@ -937,6 +988,44 @@ export class SupabaseStore implements Store {
     const claimed = await must(this.db.from("account_invites").update({ claimed_at: new Date().toISOString() }).eq("email", e).is("claimed_at", null).in("venue_id", ids).select("venue_id"), "claimAccountInvites mark");
     return claimed.map((r) => r.venue_id as string);
   }
+
+  // --- Daily backups (appended 2026-12-10) ---
+  async recordBackup(r: Omit<BackupRecord, "id">) {
+    return toBackup(await must(this.db.from("venue_backups").upsert(r, { onConflict: "venue_id,day" }).select("*").single(), "recordBackup"));
+  }
+  async listBackups(venueId: string) {
+    if (badVenue(venueId)) return [];
+    return (await must(this.db.from("venue_backups").select("*").eq("venue_id", venueId).order("day", { ascending: false }), "listBackups")).map(toBackup);
+  }
+  async getBackup(id: string) {
+    if (badVenue(id)) return null;
+    const { data, error } = await this.db.from("venue_backups").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(`getBackup: ${error.message}`);
+    return data ? toBackup(data) : null;
+  }
+  async deleteBackupRecord(id: string) {
+    const { error } = await this.db.from("venue_backups").delete().eq("id", id);
+    if (error) throw new Error(`deleteBackupRecord: ${error.message}`);
+  }
+  async latestBackupDays() {
+    const out = new Map<string, string>();
+    // Ordered newest day first: the first row seen per venue is its newest. A few rows per venue (backups are pruned to 3).
+    for (let page = 0; page < 100; page++) {
+      const rows = await must(this.db.from("venue_backups").select("venue_id, day").order("day", { ascending: false }).order("venue_id").range(page * 1000, page * 1000 + 999), "latestBackupDays");
+      for (const r of rows) if (!out.has(r.venue_id as string)) out.set(r.venue_id as string, String(r.day));
+      if (rows.length < 1000) break;
+    }
+    return out;
+  }
+  async readMediaObject(storagePath: string) {
+    const { data, error } = await this.db.storage.from("media").download(storagePath);
+    if (error || !data) return null;
+    return { bytes: new Uint8Array(await data.arrayBuffer()), contentType: data.type || "application/octet-stream" };
+  }
+  async writeMediaObject(storagePath: string, bytes: Uint8Array, contentType: string) {
+    const { error } = await this.db.storage.from("media").upload(storagePath, bytes, { contentType, upsert: true });
+    if (error) throw new Error(`writeMediaObject: ${error.message}`);
+  }
 }
 
 export function toDeletionRequest(r: Row): DataDeletionRequest {
@@ -1010,5 +1099,14 @@ export function toComment(r: Row): SocialComment {
     held_at: isoOrNull(r.held_at),
     rating: r.rating == null ? null : num(r.rating),
     review_updated_at: isoOrNull(r.review_updated_at),
+  };
+}
+
+// --- Daily backups (appended 2026-12-10) ---
+export function toBackup(r: Row): BackupRecord {
+  const c = (r.counts ?? {}) as Partial<BackupRecord["counts"]>;
+  return {
+    id: str(r.id), venue_id: str(r.venue_id), day: String(r.day), taken_at: iso(r.taken_at), object_key: str(r.object_key), size_bytes: num(r.size_bytes ?? 0),
+    counts: { items: num(c.items ?? 0), categories: num(c.categories ?? 0), photos: num(c.photos ?? 0) },
   };
 }

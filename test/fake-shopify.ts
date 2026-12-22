@@ -6,6 +6,7 @@
 //   token; the old refresh token is spent
 // An unknown or expired access token answers 401. Seed with addProduct/addPage; `failNext` queues one failure.
 import { randomBytes } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { SHOPIFY_API_VERSION, ShopifyClient } from "@/src/destinations/shopify-client";
 
 export interface FakeVariant { id: string; title: string; price: string; compareAtPrice: string | null }
@@ -89,6 +90,8 @@ export class FakeShopify {
     if (!this.accessTokens.has(headers.get("x-shopify-access-token") ?? "")) return Response.json({ errors: "[API] Invalid API key or access token" }, { status: 401 });
     const query = String(body.query ?? "");
     const variables = (body.variables ?? {}) as Json;
+    // Every query with its variables, one JSON per line, to check against Shopify's published schema (docs/SHOPIFY.md).
+    if (process.env.SHOPIFY_QUERY_LOG) appendFileSync(process.env.SHOPIFY_QUERY_LOG, `${JSON.stringify({ query, variables })}\n`);
     const root = ROOTS.find((r) => new RegExp(`[{\\s]${r}\\s*[({]`).test(query)) ?? "unknown";
     this.calls.push({ path: url.pathname, root, variables });
     const failure = this.failures[0] && (this.failures[0].root === undefined || this.failures[0].root === root) ? this.failures.shift() : undefined;
@@ -111,8 +114,8 @@ export class FakeShopify {
       case "shop":
         return { shop: { name: this.name, myshopifyDomain: this.shop, currencyCode: this.currency, primaryDomain: { url: "https://smoke-shop.example" } } };
       case "products": {
-        const q = typeof v.query === "string" ? v.query.toLowerCase() : "";
-        const all = this.products.filter((p) => !q || p.title.toLowerCase().includes(q)).sort((a, b) => a.title.localeCompare(b.title));
+        const words = typeof v.query === "string" ? [...v.query.matchAll(/title:(\S+?)\*(?=\s|$)/g)].map((m) => m[1]) : [];
+        const all = this.products.filter((p) => words.every((w) => p.title.toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).some((t) => t.startsWith(w)))).sort((a, b) => a.title.localeCompare(b.title));
         const first = Number(v.first ?? 50);
         return {
           products: {
@@ -126,7 +129,7 @@ export class FakeShopify {
       }
       case "product": {
         const p = this.products.find((x) => x.id === v.id);
-        return { product: p ? { ...p, onlineStoreUrl: `https://smoke-shop.example/products/${p.handle}`, variants: { nodes: p.variants } } : null };
+        return { product: p ? { ...p, onlineStoreUrl: `https://smoke-shop.example/products/${p.handle}`, variants: { nodes: p.variants.slice(0, 100), pageInfo: { hasNextPage: p.variants.length > 100 } } } : null };
       }
       case "productUpdate": {
         const input = (v.product ?? {}) as Json;

@@ -68,6 +68,15 @@ begin
   end if;
 end $$;
 
+-- Daily backups (2026-12-10): server-only like the tables above. Guarded for a database that has not had 2026-12-10-venue-backups.sql yet.
+do $$
+begin
+  if to_regclass('public.venue_backups') is not null then
+    alter table public.venue_backups enable row level security;
+    revoke all on public.venue_backups from anon, authenticated;
+  end if;
+end $$;
+
 -- 2. No RPCs: the owner dashboard and the public site read through the app's server (service-role key, never in the browser).
 
 -- 3. Realtime for the public site and the dashboard.

@@ -1,11 +1,40 @@
-# Works with your existing WordPress site
+# Works with your existing website
+
+**The easy way for every owner: send Claudia the site's address in the chat** (or `/connect my-cafe.com`). The agent's `connect_website` tool (`src/agent/site-connect-tools.ts`) looks at the site once (`src/destinations/site-inspect.ts`: https and public addresses only, every redirect re-checked) and answers with the one easiest way in:
+
+| The site is | What the owner does | What Claudia can then do |
+|---|---|---|
+| WordPress 5.6+ (Application Passwords on, the default) | Opens the link Claudia sends, logs in, taps **Yes, I approve of this connection** | Edit pages (Gutenberg and Classic), photos, title, tagline, logo, menus, WooCommerce products: no plugin |
+| WordPress with that page turned off (a security plugin, very old WordPress) | Installs the plugin (below) | Everything below |
+| Wix, Squarespace, Webflow, Shopify, Tilda, Framer, Lovable, hand-coded | Pastes one snippet where the menu should appear; Claudia says where, per platform | Live menu, specials, hours, announcements, photos, texts, updated from the chat |
+
+## One tap on WordPress, no plugin
+
+WordPress core's "Authorize Application" page ([Application Passwords](https://make.wordpress.org/core/2020/11/05/application-passwords-integration-guide/)). `src/destinations/wp-approve.ts` builds the link from the site's REST index (`authentication.application-passwords.endpoints.authorization`, same host and https only), with `app_name=Claudia`, a fixed `app_id` and `success_url`/`reject_url` on `/api/wp/approved?state=…`. The state is HMAC-signed with a key derived from `DESTINATION_SECRET_KEY`, names the venue, the owner's chat, the site and its REST root, and expires after an hour. On return (`src/server/wp-approved.ts`) the chat must still be the venue's owner, WordPress's `site_url` must be the same host, and the password must belong to a user who can `edit_pages`; then the connection is stored as a `wordpress` destination with `config.mode = "app_password"` and `api_root`, the user and password encrypted, and the owner gets a ✅ line in the chat. The owner can revoke it any time in WordPress under Users → Profile → Application Passwords ("Claudia"); the next call then fails with `sm_unauthorized` and the agent asks for the address again.
+
+`src/destinations/wp-core-client.ts` (`WpCoreClient`) gives the wp_* tools and the push adapter the same surface as the plugin client, on `wp/v2` (and `wc/v3` for WooCommerce). Differences from the plugin: no pending-page preview link on the real site (the chat preview shows the change), pages made with Elementor, Divi or WPBakery are refused (core does not hold their real content; the plugin handles Elementor text), photos are downloaded from our storage by us and uploaded with the slug `claudia-<media id>` so a retry never duplicates. `wordPressClientFor` and the adapter pick the client from `config.mode` (`wpApiFor`).
+
+Note: WordPress puts the new password in the return URL's query, so it can appear in the hosting provider's request logs (Vercel). Our code never logs it or shows it; the password works only for that one site and the owner can revoke it.
+
+## Any other website: the one-line embed
+
+```html
+<div data-claudia="menu"></div>
+<script src="https://getclaudia.app/embed.js" data-venue="VENUE-CODE" async></script>
+```
+
+`public/embed.js` (no build step, no dependencies) reads the public feed `/api/site/<venue>` (CORS open, no cookies), re-reads it every minute, keeps the last good copy, and renders each `data-claudia` block inside a shadow root so the host site's CSS cannot break it (fonts and colours are inherited). Blocks: `menu`, `specials`, `hours`, `announcements`, `photos`, `text:<welcome|footer_note|tagline|about|address|phone|instagram|name>`; `data-lang="bg|en"` on the script or a block. Rules, labels and classes mirror the WordPress plugin's renderer (`class-sm-render.php`); `test/embed-js.test.ts` renders it against the plugin's feed fixture. Blocks added later by a site builder are picked up (MutationObserver). The dashboard shows the snippet with the venue code filled in ("Any other website" card).
+
+---
+
+# The WordPress plugin
 
 Site Manager manages a café's website from Telegram. If the café already has a WordPress site, the **Site Manager plugin** keeps it in step in two directions:
 
 1. **Reading (always on once configured).** Shortcodes and Gutenberg blocks show the live menu, today's specials, the open-now status and opening hours, upcoming closures, announcements and the photo gallery, in Bulgarian or English. The plugin reads the public feed `GET <Site Manager address>/api/site/<venue code>`, caches it for 30 seconds and keeps the last good copy for a day, so a Site Manager outage never breaks the page.
 2. **Writing (after one `/connect`).** The Telegram agent can change page text, upload photos, set the site title, tagline, logo and icon, replace navigation menus and update WooCommerce products. Every change is a Site Manager change set: the owner sees a preview (with a link that renders the pending page on the real site), taps ✅, and can undo it later. Nothing is written to the site before the tap.
 
-This document covers WordPress only; the embed snippet for other platforms, Google Business Profile and the GitHub connector are planned (see `docs/superpowers/specs/2026-10-10-site-manager-integrations-design.md`).
+The GitHub connector for AI-built sites is still planned (see `docs/superpowers/specs/2026-10-10-site-manager-integrations-design.md`).
 
 ## Install (owner)
 

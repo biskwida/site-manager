@@ -15,14 +15,14 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Claudia",
     description: "Your business online, run from one chat.",
-    images: [{ url: "/landing/poster.jpg", width: 1920, height: 1080 }],
+    images: [{ url: "/landing/og.png", width: 1200, height: 630, alt: "Claudia. Run it all from one chat. Your website and social media." }],
   },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fbfaf8" },
-    { media: "(prefers-color-scheme: dark)", color: "#1b1917" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f2e9" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1720" },
   ],
 };
 

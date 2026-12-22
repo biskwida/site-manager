@@ -1,6 +1,8 @@
 // src/server/wizard.ts
 // Pure functions over Store (tested on the memory store) plus the HTTP handlers the thin app/api/new routes call.
 // Never log the draft token or the cookie.
+import type { SiteContent, Moderator } from "./moderation";
+import { deleteCommand, type NotifyOps } from "../ops/notify";
 import { adminUrl, INVITE_TTL_MS, publicUrl } from "../bot/bot";
 import { imageMediaType } from "../bot/media";
 import type { Messenger } from "../bot/messenger";
@@ -260,19 +262,28 @@ export async function updateDraft(store: Store, venue: Venue, patch: Partial<Wiz
  *     dishes, order, hidden flags, prices and sold-out marks.);
  *   - nobody is newly linked as an owner, the owner invite is skipped when an owner is already in the chat, an existing WordPress
  *     connection is marked disconnected (changes must stop syncing to the old site), and `created_via` is left as it was.
+ *
+ * A site built in the chat (`opts.chat`, src/builder/build.ts) publishes like a wizard draft, with three differences: it may have no
+ * dishes yet (the owner adds them by chat), `created_via` is "chat", and no owner code is made when the owner is already in the chat
+ * (they answered the questions there). The chat state (`wizard_draft.chat`) goes away with the draft.
+ *
+ * `opts.preview` (never for an add-on) makes the new site a PREVIEW (src/billing/preview.ts): `preview_since` is set in the same
+ * final write that puts it live, and the billing trial is not started (the preview is the free period; the owner pays to go live).
  */
-export async function publishDraft(store: Store, venue: Venue, now: Date, opts: { userId?: string | null } = {}): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
+export async function publishDraft(store: Store, venue: Venue, now: Date, opts: { userId?: string | null; chat?: boolean; preview?: boolean } = {}): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
   if (!isOpenDraft(venue)) throw ALREADY_PUBLISHED(venue.slug);
   const addon = venue.status !== "draft";
+  const chat = opts.chat === true && !addon;
+  const preview = opts.preview === true && !addon;
   const d = { ...(venue.wizard_draft ?? emptyDraft(venue.template)), ...(addon ? { slug: venue.slug } : {}) };
-  const v = validateForPublish(d);
+  const v = validateForPublish(d, { allowEmptyMenu: chat });
   if (!v.ok) throw INVALID(v.errors);
   await assertSlugFree(store, d.slug, venue.id);
   const nowIso = now.toISOString();
   // R24: one publisher at a time; a crashed publish releases itself after PUBLISH_CLAIM_TTL_MS, a failed one right away (below).
   if (!(await store.claimPublish(venue.id, nowIso))) throw PUBLISH_IN_PROGRESS();
   try {
-    return await publishClaimed(store, venue, d, now, opts.userId ?? null);
+    return await publishClaimed(store, venue, d, now, opts.userId ?? null, chat, preview);
   } catch (e) {
     await store.releasePublish(venue.id).catch(() => {});
     throw e;
@@ -344,7 +355,7 @@ async function restoreMenu(store: Store, venueId: string, snap: MenuSnapshot): P
   for (const t of snap.site.texts) await store.setSiteText(venueId, t.key, t.text_bg, t.text_en);
 }
 
-async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: Date, userId: string | null): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
+async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: Date, userId: string | null, chat = false, preview = false): Promise<{ venue: Venue; inviteCode: string; adminToken: string }> {
   const nowIso = now.toISOString();
   const addon = venue.status !== "draft";
 
@@ -378,7 +389,7 @@ async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: D
   let updated: Venue = venue;
   if (!addon) {
     try {
-      updated = await store.updateVenue(venue.id, { ...fields, created_via: "wizard" });
+      updated = await store.updateVenue(venue.id, { ...fields, created_via: chat ? "chat" : "wizard" });
     } catch (e) {
       // A row with this slug exists that assertSlugFree let through (another draft mid-publish, or a race): the unique index decides.
       if (e instanceof SlugTakenError) throw SLUG_TAKEN();
@@ -460,6 +471,7 @@ async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: D
       ...(addon ? { ...fields, site_mode: "claudia" as const, site_url: null, site_platform: null } : {}),
       status: "live",
       wizard_draft: null,
+      ...(preview ? { preview_since: nowIso, preview_reminder_sent: null } : {}),
       ...(latest.instagram_import ? { instagram_import: null } : {}),
     });
   } catch (e) {
@@ -478,14 +490,15 @@ async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: D
   }
 
   // 4. Owner invite and admin token. A failure here leaves a live venue without a code; the done page issues a fresh invite.
-  //    A website add-on whose owner is already in the chat needs no new code; an open one is reused rather than doubled.
-  const ownerJoined = addon && (await store.listMembers(venue.id)).some((m) => m.role === "owner");
+  //    A website add-on or a chat-built site whose owner is already in the chat needs no new code; an open one is reused rather than doubled.
+  const ownerJoined = (addon || chat) && (await store.listMembers(venue.id)).some((m) => m.role === "owner");
   const inviteCode = ownerJoined ? "" : ((await store.findOpenInvite(venue.id, "owner", nowIso)) ?? (await store.createInvite(venue.id, "owner", new Date(now.getTime() + INVITE_TTL_MS).toISOString())));
   const adminToken = await store.getAdminToken(venue.id);
   const live = await store.getVenue(venue.id);
   // Every new (non-add-on) venue starts its trial when billing is on, signed in or not: afterVenueCreated is a no-op while billing is off and
-  // never restarts a trial, so a later claim of the venue by an account is harmless.
-  if (!addon) await runAfterVenueCreated(live);
+  // never restarts a trial, so a later claim of the venue by an account is harmless. A preview site starts no trial: the preview is its
+  // free period, and paying is what puts it live.
+  if (!addon && !preview) await runAfterVenueCreated(live);
   return { venue: live, inviteCode, adminToken };
 }
 
@@ -639,11 +652,54 @@ export async function handleMedia(req: Request, d: WizardDeps, venue: Venue): Pr
 }
 
 /** `opts.userId`: the signed-in account, linked as the owner. `opts.startDeploy`: called for a website add-on (its owner is already in the chat, so the first-owner-join deploy will not run). */
-export async function handlePublish(d: WizardDeps, venue: Venue, opts: { userId?: string | null; startDeploy?: (venueId: string) => void } = {}): Promise<Response> {
+/** What a visitor of the published site will read: the moderation reads these (src/server/moderation.ts). */
+export function draftContent(draft: WizardDraft): SiteContent {
+  const texts = [draft.tagline_bg, draft.tagline_en, draft.about_bg, draft.about_en, draft.texts?.welcome?.bg, draft.texts?.welcome?.en, draft.texts?.footer_note?.bg, draft.texts?.footer_note?.en];
+  for (const c of draft.categories ?? []) {
+    texts.push(c.name_bg, c.name_en);
+    for (const i of c.items) texts.push(`${i.name_bg} ${i.name_en} ${i.desc_bg} ${i.desc_en}`);
+  }
+  return { name: draft.name, slug: draft.slug, texts: texts.filter((t): t is string => typeof t === "string" && t.trim() !== "") };
+}
+
+const REFUSED_SITE = () =>
+  new WizardError(
+    "refused",
+    422,
+    "Не можем да публикуваме този сайт: името или текстовете нарушават правилата ни (без измами, чужди марки, банки или институции, съдържание за възрастни и обиди). Ако е грешка, пишете ни.",
+    "We can't publish this site: its name or texts break our rules (no scams, brands, banks or public bodies that aren't yours, adult content or insults). If this is a mistake, write to us.",
+  );
+
+/**
+ * `moderate`: the check before publishing (src/server/moderation.ts); a refused draft stays a draft. `notifyOps`: the operator hears of
+ * every new site and every refusal (src/ops/notify.ts). Both absent in tests that do not need them.
+ */
+export async function handlePublish(
+  d: WizardDeps,
+  venue: Venue,
+  opts: { userId?: string | null; startDeploy?: (venueId: string) => void; moderate?: Moderator; notifyOps?: NotifyOps } = {},
+): Promise<Response> {
   try {
     const addon = venue.status !== "draft";
+    // An incomplete draft is refused by publishDraft below without a model call.
+    if (opts.moderate && venue.wizard_draft && validateForPublish(venue.wizard_draft).ok) {
+      const content = draftContent(venue.wizard_draft);
+      const verdict = await opts.moderate(content);
+      if (!verdict.ok) {
+        console.log(`[wizard] publish refused for ${venue.id} (${verdict.by}): ${verdict.reason}`);
+        const first = await d.store.bumpRateLimit(`ops:refused:${venue.id}`, DAY_MS, 1, d.now().toISOString()).catch(() => true);
+        if (first && opts.notifyOps)
+          await opts.notifyOps({ subject: `Refused a wizard site: ${content.name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Address asked for: ${content.slug}`, "Nothing was published."] }).catch(() => {});
+        throw REFUSED_SITE();
+      }
+    }
     const r = await publishDraft(d.store, venue, d.now(), { userId: opts.userId ?? null });
     if (addon) opts.startDeploy?.(venue.id);
+    const site_url = publicUrl(d.config.publicBaseUrl, r.venue.slug);
+    if (opts.notifyOps)
+      await opts
+        .notifyOps({ subject: `New ${addon ? "website for" : "site"}: ${r.venue.name}`, lines: [site_url, `Built in the web wizard${opts.userId ? " (signed in)" : ""}.`, "", "To delete it:", deleteCommand(r.venue.slug)] })
+        .catch(() => {});
     const bot = d.config.telegramBotUsername;
     return Response.json(
       {
@@ -651,7 +707,7 @@ export async function handlePublish(d: WizardDeps, venue: Venue, opts: { userId?
         invite_code: r.inviteCode,
         start_url: bot && r.inviteCode ? `https://t.me/${bot}?start=${r.inviteCode}` : null,
         admin_url: adminUrl(d.config.publicBaseUrl, r.venue.slug, r.adminToken),
-        site_url: publicUrl(d.config.publicBaseUrl, r.venue.slug),
+        site_url,
       },
       { headers: NO_STORE },
     );

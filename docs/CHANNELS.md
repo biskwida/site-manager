@@ -57,6 +57,7 @@ You create the accounts and paste the keys; the app needs no code change. Every 
    - Open the link on the owner's phone and send. If the link does not carry the code (Meta passes `?ref=` only on some first contacts), sending the bare code alone as a message links the chat too. Then "Капучиното става 3,20" → a preview with three buttons → tap ✅ → "✅ Приложено" and `/kanali-test` updates.
 
 8. **Later, for real customers.**
+   - Full runbook with the company details, permission list and screencast scripts: [META-GO-LIVE.md](META-GO-LIVE.md).
    - **App Review** for `pages_messaging` and `instagram_manage_messages` (App Review → Permissions and features → Request advanced access), with a screencast of the flow. Meta currently warns of about **20 days per submission**; a rejection restarts the clock, so plan 3 to 6 weeks. Business verification of the portfolio is a separate step. Testers keep working meanwhile.
    - **WhatsApp**: a real number (a SIM not registered on WhatsApp) added under WhatsApp → API Setup → Add phone number, plus Meta Business verification to lift the test-number limits. Update `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_NUMBER`; no code change.
 

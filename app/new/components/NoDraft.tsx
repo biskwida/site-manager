@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { LangToggle } from "@/src/i18n";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { BUTTON_BASE, BUTTON_STYLES } from "./Field";
 import { useT } from "./useWizardText";
 
@@ -9,7 +10,7 @@ export function NoDraft() {
   return (
     <main className="mx-auto w-full max-w-xl px-4 pb-16 sm:px-6">
       <header className="flex items-center justify-between py-5">
-        <span className="font-brand-display text-lg font-semibold tracking-tight">{t("brand")}</span>
+        <ClaudiaLogo height={34} />
         <LangToggle />
       </header>
       <h1 className="mt-12 text-3xl font-semibold leading-tight sm:text-4xl">{t("nodraft.title")}</h1>

@@ -17,7 +17,10 @@ import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
 import { planIncludes } from "./billing/entitlements";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
+import { runPreviewDeletion, type PreviewDeleteDeps } from "./billing/preview-delete";
+import { sendPreviewReminders } from "./billing/preview-reminders";
 import { pollVenueReviews } from "./social/reviews-poll";
+import { runDailyBackups, type BackupDeps } from "./backup/run";
 import { notifyGoogleBroken, notifyGoogleHoursFailed } from "./social/google-notices";
 
 export interface TickDeps {
@@ -34,8 +37,15 @@ export interface TickDeps {
   comments?: { draft: DraftFn } | null;
   /** Billing (BILLING_ENABLED on): the free trial's end and its reminders. null/undefined = billing is off, the tick does none of it. */
   billing?: TrialBilling | null;
+  /** Daily backups (BACKUP_S3_* set); null/undefined = no backups are taken. */
+  backups?: BackupDeps | null;
   /** The app's public base URL (PUBLIC_BASE_URL), for the dashboard link of the Google notices; absent = those notices are not sent. */
   baseUrl?: string;
+  /**
+   * Deleting ended, unpaid and unused previews (src/billing/preview-delete.ts): the backup bucket, the deployer and the operator's
+   * notes it works with. null/undefined = nothing is warned or deleted (PREVIEW_AUTO_DELETE=false, and every per-webhook tick).
+   */
+  previewDelete?: Pick<PreviewDeleteDeps, "blobs" | "deployer" | "notifyOps"> | null;
 }
 export interface TickReport {
   applied: string[];
@@ -63,6 +73,15 @@ export interface TickReport {
   trials_paused?: string[];
   /** Trial reminders sent this tick (billing on only). */
   trial_reminders?: number;
+  /** Preview reminders sent this tick ("ends soon", "ended"; src/billing/preview-reminders.ts); absent when none was sent. */
+  preview_reminders?: number;
+  /** Ended, unpaid previews whose owner was warned of the deletion in this tick (venue ids), and the ones deleted (slugs). */
+  preview_delete_warned?: string[];
+  previews_deleted?: string[];
+  /** Venue ids backed up this tick (global tick only). */
+  backed_up?: string[];
+  /** Venue ids whose backup failed this tick (retried at the next tick). */
+  backup_failed?: string[];
 }
 
 const HOUR = 3_600_000;
@@ -158,6 +177,22 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     } catch (e) {
       console.error("[tick] trial end failed:", e instanceof Error ? e.message : e);
     }
+  }
+
+  // 3c. Preview sites (built in the chat, not paid for yet), with billing on or off: the owner hears once that the preview ends soon,
+  //     and once that it ended. The page itself reads the preview's age, so nothing is hidden or deleted here.
+  try {
+    const n = await sendPreviewReminders({ store: d.store, messenger: d.messenger, venueId: d.venueId }, d.now);
+    if (n > 0) report.preview_reminders = n;
+  } catch (e) {
+    console.error("[tick] preview reminders failed:", e instanceof Error ? e.message : e);
+  }
+
+  // 3d. An ended preview that stayed unpaid and unused: the warning a week before, then the deletion (the global tick only).
+  if (d.previewDelete && !d.venueId) {
+    const r = await runPreviewDeletion({ store: d.store, messenger: d.messenger, ...d.previewDelete }, d.now);
+    if (r.warned.length > 0) report.preview_delete_warned = r.warned;
+    if (r.deleted.length > 0) report.previews_deleted = r.deleted;
   }
 
   // 4. Reminders for sets due within 24 h.
@@ -280,6 +315,16 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
       } catch (e) {
         console.error("[tick] comment purge failed:", e instanceof Error ? e.name : "error");
       }
+    }
+  }
+  // 11. Daily site backups (2026-12-10, src/backup/run.ts): global tick only, from the backup hour in each venue's zone, a batch per tick.
+  if (!d.venueId && d.backups) {
+    try {
+      const r = await runDailyBackups(d.backups, d.now);
+      if (r.backed_up.length) report.backed_up = r.backed_up;
+      if (r.failed.length) report.backup_failed = r.failed;
+    } catch (e) {
+      console.error("[tick] backups failed:", e instanceof Error ? e.message : "error");
     }
   }
   return report;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Media } from "@/src/domain/types";
 import type { AppChannel } from "@/src/server/connect-apps";
 import { LangToggle } from "@/src/i18n";
+import { ClaudiaLogo } from "@/app/components/ClaudiaLogo";
 import { stepForPath, validateForPublish, type WizardDraft, type WizardStep } from "@/src/wizard/schema";
 import { api } from "./api";
 import { Autosave, type SaveSnapshot } from "./autosave";
@@ -28,8 +29,8 @@ function referencedMedia(d: WizardDraft): Set<string> {
   return new Set(ids.filter((x): x is string => typeof x === "string"));
 }
 
-export function Wizard({ id, initialDraft, initialMedia, baseUrl, aiAvailable, now, instagramAvailable = false, igReturn = null, apps, slugLocked = false }: {
-  id: string; initialDraft: WizardDraft; initialMedia: Media[]; baseUrl: string; aiAvailable: boolean; now: number;
+export function Wizard({ id, initialDraft, initialMedia, baseUrl, sitesDomain = null, aiAvailable, now, instagramAvailable = false, igReturn = null, apps, slugLocked = false }: {
+  id: string; initialDraft: WizardDraft; initialMedia: Media[]; baseUrl: string; sitesDomain?: string | null; aiAvailable: boolean; now: number;
   /** INSTAGRAM_APP_ID/SECRET are set on this server. */
   instagramAvailable?: boolean;
   /** The messaging apps this server answers (enabledApps). */
@@ -134,7 +135,7 @@ export function Wizard({ id, initialDraft, initialMedia, baseUrl, aiAvailable, n
   }
 
   const closePreview = useCallback(() => setPreviewOpen(false), []);
-  const stepProps: StepProps = { slugLocked, id, draft, media: shownMedia, update, addMedia, baseUrl, aiAvailable, fieldErrors, instagramAvailable, apps, igReturn: ig, onIgConsumed: consumeIg, flush: () => flush() };
+  const stepProps: StepProps = { slugLocked, id, draft, media: shownMedia, update, addMedia, baseUrl, sitesDomain, aiAvailable, fieldErrors, instagramAvailable, apps, igReturn: ig, onIgConsumed: consumeIg, flush: () => flush() };
   const saveText = {
     idle: "",
     saving: t("save.saving"),
@@ -148,7 +149,7 @@ export function Wizard({ id, initialDraft, initialMedia, baseUrl, aiAvailable, n
     <div className="flex-1 lg:grid lg:grid-cols-2">
       <div inert={previewOpen || undefined} className="mx-auto w-full max-w-xl px-4 pb-28 sm:px-6 lg:pb-16">
         <header className="flex items-center justify-between py-5">
-          <span className="font-brand-display text-lg font-semibold tracking-tight">{t("brand")}</span>
+          <ClaudiaLogo height={34} />
           <LangToggle />
         </header>
         <div className="mt-4">

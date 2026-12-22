@@ -2,8 +2,9 @@
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Messenger } from "../bot/messenger";
+import { publicUrl } from "../bot/links";
 import type { ShopifyClient } from "../destinations/shopify-client";
-import type { WordPressClient } from "../destinations/wordpress-client";
+import type { WpApi } from "../destinations/wp-core-client";
 import { isHoursChange } from "../destinations/google";
 import type { GoogleConfig } from "../destinations/google-api";
 import { formatGooglePeriods } from "../destinations/google-hours";
@@ -18,20 +19,23 @@ import type { ChangeOp, ChangeSet, ChangeSource, Lang, Member, SiteState } from 
 import type { Store } from "../store/types";
 import { formatDateTime, nowText } from "../time";
 import { copy } from "../bot/copy";
-import { usageLine } from "../bot/limit";
+import { previewRefusalLine, usageLine } from "../bot/limit";
 import { changeUsage, isSoldOutOnly } from "../store/usage";
 import { countsTowardLimit } from "../domain/limits";
 import { billingUrl, effectiveLimit, entitlement } from "../billing/entitlements";
 import type { Feature } from "../billing/plans";
+import { PREVIEW_CHANGE_LIMIT } from "../billing/preview";
 import { BulkSchema, CancelSchema, CheckAllergensSchema, ListSchema, ProposeSchema, ScheduleSchema, UndoSchema, type ChangeInput } from "./tool-schemas";
 import { boostTools, type InstagramAccess } from "./boost-tools";
 import { commentTools, isCommentReplySet } from "./comment-tools";
 import { socialTools } from "./social-tools";
+import { connectTools } from "./connect-tools";
 import { visualTools } from "./visual-tools";
 import type { LiveComments } from "../social/comments-poll";
 import type { VisualClient } from "../visual/client";
 import { shopifyTools } from "./shopify-tools";
 import { wpTools } from "./wp-tools";
+import { siteConnectTools, type WebsiteConnector } from "./site-connect-tools";
 
 export interface AgentDeps {
   store: Store;
@@ -47,11 +51,15 @@ export interface AgentDeps {
   /** How this turn arrived; recorded on the change set. Default "text". */
   source?: ChangeSource;
   /** The venue's WordPress site, when connected (Task 6 registers the wp_* tools). */
-  wordpress?: WordPressClient | null;
+  wordpress?: WpApi | null;
+  /** "Send me your link": inspects the owner's existing site and makes the WordPress approve link; registers connect_website. */
+  websites?: WebsiteConnector | null;
   /** The venue's Shopify store, when connected (registers the shopify_* tools). */
   shopify?: ShopifyClient | null;
   /** Connected networks (socialConnections): Facebook or Instagram registers social_post; any of the three registers the comment tools. `google` absent = not connected. */
   social?: { facebook: boolean; instagram: boolean; google?: boolean } | null;
+  /** Which accounts this deployment can connect by a link from the chat (socialAvailability); registers connect_social when either is true. */
+  socialConnect?: { facebook: boolean; instagram: boolean } | null;
   /** Reads Instagram and Facebook comments right now (list_comments runs it first); absent = list_comments answers from the saved comments only. */
   liveComments?: LiveComments | null;
   /** The venue's Instagram account for propose_boost's follower and post numbers; absent, null or resolving null = those inputs are missing. */
@@ -129,6 +137,21 @@ export function resolveTokens(ops: ProposeInput["changes"], site: SiteState, now
  * sends (it is not in ChangeInputSchema, so propose_changes cannot mix it with menu changes).
  */
 export type ProposeInput = Omit<z.infer<typeof ProposeSchema>, "changes"> & { changes: (ChangeInput | Extract<ChangeOp, { op: "set_comment_mode" }>)[] };
+
+/**
+ * Sends a proposal's message with its buttons. A message that could not be sent (a network error, a blocked bot) would leave an
+ * invisible proposal that blocks every new change in the chat until it expires 2 hours later: it is cancelled instead, and the
+ * tool error tells the model to say so. Returns the message ref.
+ */
+export async function deliverProposal(d: Pick<AgentDeps, "store" | "messenger" | "chatRef" | "now">, setId: string, text: string, lang: Lang): Promise<string> {
+  const ref = await d.messenger.sendProposal(d.chatRef, text, setId, lang);
+  if (ref === null) {
+    await d.store.cancelChangeSet(setId, d.now().toISOString());
+    throw new Error("The proposal could not be sent to the chat, so it was dropped and nothing will change. Do not retry now; tell the owner in one short sentence that sending failed and to write it again in a moment.");
+  }
+  await d.store.updateChangeSet(setId, { message_ref: ref });
+  return ref;
+}
 
 /** The Telegram message for a proposal: preview, optional extra line (where else it goes), optional schedule line, and the question ("save" for an ad plan). */
 export function proposalText(preview: string, lang: Lang, applyAt: string | null, tz: string, opts: { save?: boolean; extra?: string } = {}): string {
@@ -244,6 +267,10 @@ export function makeTools(deps: AgentDeps) {
     if (opts.overrideOnly && eff.kind !== "override") return; // a sold-out mark: only the venue's own limit applies
     const u = await changeUsage(d.store, venue, d.now());
     if (!u.reached || u.limit === null) return;
+    if (u.kind === "preview") {
+      const line = previewRefusalLine(d.store.billingConfig, venue, PREVIEW_CHANGE_LIMIT, d.now(), lang);
+      throw new Error(`This site is a preview and takes no more changes (${u.used} used): nothing was proposed. Do not retry, split or rephrase this request; reply to the owner with exactly this line: "${line}" Undo still works.`);
+    }
     if (u.kind === "trial" && d.store.billingConfig) {
       const line = copy(lang).trialLimitReached(u.limit, billingUrl(d.store.billingConfig, venue.slug));
       throw new Error(`Trial change limit reached (${u.used}/${u.limit} over the trial): nothing was proposed. Do not retry, split or rephrase this request; reply to the owner with exactly this line: "${line}" Undo still works.`);
@@ -288,8 +315,7 @@ export function makeTools(deps: AgentDeps) {
     // Hours and holidays also go to a connected Google listing after ✅ (src/destinations/google.ts); the owner sees that here.
     const toGoogle = changes.some(isHoursChange) && (await googleDestination())?.status === "connected";
     const extra = toGoogle ? tr(lang, "Отива и в: Google профил", "Also goes to: Google listing") : undefined;
-    const messageRef = await d.messenger.sendProposal(d.chatRef, proposalText(mine(p), lang, applyAt, s.venue.tz, { extra }), cs.id, lang);
-    if (messageRef !== null) await d.store.updateChangeSet(cs.id, { message_ref: messageRef });
+    await deliverProposal(d, cs.id, proposalText(mine(p), lang, applyAt, s.venue.tz, { extra }), lang);
     return { change_set_id: cs.id, status: "proposed", preview: mine(p), apply_at: applyAt, next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
   };
 
@@ -323,7 +349,7 @@ export function makeTools(deps: AgentDeps) {
           now_iso: now.toISOString(),
           owner_lang: d.member.lang, // the owner's own language ("de"), the one the agent writes in; `lang` is only the base of the fixed texts
           member_role: d.member.role,
-          public_url: `${d.baseUrl}/${s.venue.slug}`,
+          public_url: publicUrl(d.baseUrl, s.venue.slug),
           pending_proposal: pending ? { id: pending.id, summary: lang === "bg" ? pending.summary_bg : pending.summary_en, apply_at: pending.apply_at } : null,
           destinations: google
             ? [{ kind: "google" as const, title: gc.title ?? "", connected: google.status === "connected", ...(conflict ? { hours_conflict: true as const, google_hours: formatGooglePeriods(gc.google_hours!, "en") } : {}) }]
@@ -375,6 +401,8 @@ export function makeTools(deps: AgentDeps) {
           throw new Error(`Change set ${cs.id} is a comment reply proposal; cancel_change_set does not cancel those, and no tool ignores a comment. Tell the owner in one short sentence: ${say}`);
         }
         if (cs.status !== "proposed" && cs.status !== "scheduled") throw new Error(`Change set is "${cs.status}"; only proposed or scheduled sets can be cancelled.`);
+        // Staff may withdraw only what their own chat proposed: an owner's proposal or scheduled change (a holiday, a price from Monday) is the owner's to cancel.
+        if (d.member.role !== "owner" && cs.chat_ref !== d.chatRef) throw new Error("Only the owner can cancel a change someone else proposed or scheduled; tell the staff member to ask the owner.");
         await cancelPending(cs, tr(lang, "❌ Отказано.", "❌ Cancelled."));
         return { change_set_id: cs.id, status: "cancelled" };
       }),
@@ -399,7 +427,7 @@ export function makeTools(deps: AgentDeps) {
 
   // Task 11 appends schedule_changes, propose_bulk_price_change, check_allergens, undo here.
   const kit: ToolKit = { attempt, site, ctx, previews, mine, propose, getSet, ensureNoPending, ensureWithinLimit, ensureEntitled, cancelledThisTurn, lang };
-  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
+  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
 }
 
 /** What the shared helpers of makeTools expose to the second group of tools. */
@@ -476,7 +504,7 @@ function extraTools(d: AgentDeps, k: ToolKit) {
 
   const undo = betaZodTool({
     name: "undo",
-    description: 'Propose reverting an applied change set ("last" = the most recent applied one that was not automatic). The owner approves with the buttons; the inverse is applied as a new set.',
+    description: 'Propose reverting an applied change set ("last" = the most recent applied one that was not automatic and not itself an undo, so "undo, undo" goes back two steps; to redo an undone change, pass the undo set\'s id from list_changes). The owner approves with the buttons; the inverse is applied as a new set.',
     inputSchema: UndoSchema,
     run: (input) =>
       k.attempt(async () => {
@@ -486,7 +514,8 @@ function extraTools(d: AgentDeps, k: ToolKit) {
           // listChangeSets orders by created_at; a scheduled set lands long after its creation, so rank by when it was applied.
           const appliedAt = (cs: ChangeSet) => cs.applied_at ?? cs.created_at;
           target = (await d.store.listChangeSets(d.venueId, { status: ["applied"], limit: 50 }))
-            .filter((cs) => cs.source !== "auto")
+            // An undo set is never "the last change": "undo, undo" goes back two steps instead of redoing the first undo.
+            .filter((cs) => cs.source !== "auto" && cs.source !== "undo")
             .sort((a, b) => appliedAt(b).localeCompare(appliedAt(a)))[0];
           if (!target) throw new Error("Nothing to undo: no applied change set yet.");
         } else {
@@ -502,8 +531,7 @@ function extraTools(d: AgentDeps, k: ToolKit) {
           venue_id: d.venueId, chat_ref: d.chatRef, summary_bg: `Отмяна: ${target.summary_bg}`, summary_en: `Undo: ${target.summary_en}`, ...p,
           source: "undo", status: "proposed", undoes_id: target.id, changes,
         });
-        const messageRef = await d.messenger.sendProposal(d.chatRef, proposalText(k.mine(p), k.lang, null, s.venue.tz), cs.id, k.lang);
-        if (messageRef !== null) await d.store.updateChangeSet(cs.id, { message_ref: messageRef });
+        await deliverProposal(d, cs.id, proposalText(k.mine(p), k.lang, null, s.venue.tz), k.lang);
         return { change_set_id: cs.id, status: "proposed", undoes: target.id, preview: k.mine(p), next: "The owner decides with the buttons." };
       }),
   });

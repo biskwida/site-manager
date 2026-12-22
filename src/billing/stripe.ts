@@ -126,7 +126,7 @@ const expiresAt = (now: Date) => Math.floor(now.getTime() / 1000) + SESSION_TTL_
  */
 export async function checkoutSession(stripe: Pick<StripeLike, "checkout">, venue: Venue, user: { email: string }, plan: Plan, opts: CheckoutOptions): Promise<string> {
   if (opts.withSetupFee && !planHasWebsite(plan))
-    throw new BillingError("invalid", 400, "Сайтът се добавя към Admin или Both.", "A website needs Admin or Both.");
+    throw new BillingError("invalid", 400, "Сайтът се добавя към плановете Сайт и Both.", "A website needs the Website or Both plan.");
   const planPrice = priceIdFor(opts.prices, plan);
   if (!planPrice) throw new BillingError("unavailable", 503, "Плащането не е настроено още.", `The price for the ${plan} plan is not set up yet.`);
   const lines = [{ price: planPrice, quantity: 1 }];
@@ -215,6 +215,11 @@ export interface ApplyContext {
   /** Used to re-read a subscription's CURRENT state, so the result never depends on the order events arrive in. */
   stripe?: Pick<StripeLike, "subscriptions"> | null;
   now: () => Date;
+  /**
+   * Called once when a paid subscription ended a venue's PREVIEW (src/billing/preview.ts): the server tells the owner and gives the
+   * site its own project (src/server/go-live.ts). Must not throw.
+   */
+  onLive?: (venueId: string) => Promise<void>;
 }
 
 export type ApplyResult = "applied" | "duplicate" | "ignored";
@@ -264,6 +269,7 @@ const LIVE_STRIPE = new Set(["trialing", "active", "past_due"]);
  * With a different subscription already stored, the incoming one is adopted only when it is live and the stored one is not (a paused or
  * canceled one is being replaced); in every other case the stored one stays. A price that is none of ours changes neither plan nor status.
  * `extra` (the setup fee) is written in every case. `source` "checkout" warns when a second live subscription is refused: it needs a manual refund.
+ * A subscription that is active (or in Stripe's own trial) also ends the venue's preview: the site becomes a normal site.
  */
 async function applySubscription(store: Store, venue: Venue, sub: StripeSubscription, ctx: ApplyContext, extra: VenuePatch = {}, source: "checkout" | "event" = "event"): Promise<void> {
   const keepOnly = async () => {
@@ -295,6 +301,8 @@ async function applySubscription(store: Store, venue: Venue, sub: StripeSubscrip
     stripe_subscription_id: sub.id,
     past_due_since: status === "past_due" ? (venue.past_due_since ?? ctx.now().toISOString()) : status === "paused" ? venue.past_due_since : null,
   });
+  // Paying is what puts a preview site live. The store's conditional update is the claim: of two deliveries only one announces it.
+  if (venue.preview_since !== null && (status === "active" || status === "trialing") && (await store.endPreview(venue.id))) await ctx.onLive?.(venue.id);
 }
 
 async function applyEvent(store: Store, event: StripeEventLike, ctx: ApplyContext): Promise<"applied" | "ignored"> {

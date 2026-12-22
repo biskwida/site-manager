@@ -14,5 +14,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/new/[id]/publis
   if (guard instanceof Response) return guard;
   // A signed-in owner becomes the venue's account owner; without a session this is exactly as before.
   const user = await getSessionUser();
-  return handlePublish({ store: deps.store, config: deps.config, now: () => new Date() }, guard.venue, { userId: user?.id ?? null, startDeploy: deps.startDeploy });
+  return handlePublish({ store: deps.store, config: deps.config, now: () => new Date() }, guard.venue, { userId: user?.id ?? null, startDeploy: deps.startDeploy, moderate: deps.moderate, notifyOps: deps.notifyOps });
 }

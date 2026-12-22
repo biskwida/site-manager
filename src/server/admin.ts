@@ -1,4 +1,5 @@
 // src/server/admin.ts
+import { venuePublicUrl } from "./host";
 import { limitReachedLine, usageLine } from "../bot/limit";
 import type { Messenger } from "../bot/messenger";
 import { invertChanges } from "../domain/changes";
@@ -11,13 +12,14 @@ import type { Feature } from "../billing/plans";
 import { canBuyWebsiteLater, hasStoredSubscription, socialWebsiteNote, trialDaysLeft, websiteAllowed } from "../billing/plans";
 import type { Deployer, DeployInput, DomainInstructions } from "../deploy/types";
 import { normalizeDomain } from "../deploy/vercel-domains";
-import type { DestinationStatus, Store, SyncStatus } from "../store/types";
+import type { BackupRecord, DestinationStatus, Store, SyncStatus } from "../store/types";
 import { formatDateTime } from "../time";
 import { changeUsage, type ChangeUsage } from "../store/usage";
 import { accentAfterTemplateSwitch } from "../wizard/schema";
 import { connectedApps, type ConnectedApp } from "./connect-apps";
 import { publishedIn, safeLink } from "../destinations/social-common";
 import { commentsOverview, type CommentsOverview } from "./admin-comments";
+import { isPreview, PREVIEW_CHANGE_LIMIT, previewDaysLeft, previewEndsAt, previewOver } from "../billing/preview";
 
 export interface AdminOverview {
   venue: Pick<Venue, "id" | "slug" | "name" | "tz" | "default_lang">;
@@ -53,11 +55,27 @@ export interface AdminOverview {
    * Change limit (src/domain/limits.ts): changes applied this calendar month in the venue's zone; limit null = unlimited. In a free
    * trial (billing on, no subscription) it counts the whole trial instead and `trial` is true ("Changes in your trial: 6 / 20").
    */
-  changes_this_month?: { used: number; limit: number | null; trial?: true };
+  changes_this_month?: { used: number; limit: number | null; trial?: true; preview?: true };
+  /**
+   * Set while the site is a PREVIEW (src/billing/preview.ts): days until it is taken down, and whether it already ran out. With
+   * `preview` on changes_this_month the count is over the whole preview ("Changes in your preview: 6 / 20").
+   */
+  preview?: { days_left: number; ends_at: string; over: boolean } | null;
   /** "Comments" card (comment replies, 2026-10-15). */
   comments?: CommentsOverview;
   /** The plan and trial card (billing, 2026-10-19). Present only when billing is on. */
   billing?: BillingOverview;
+  /** "Backups" card (2026-12-10): the venue's daily backups, newest first. Absent when this server takes no backups (no BACKUP_S3_*). */
+  backups?: BackupOverview[];
+  /** How many backups are kept (BACKUP_KEEP). */
+  backups_keep?: number;
+}
+
+export interface BackupOverview {
+  id: string;
+  day: string;
+  taken_at: string;
+  counts: BackupRecord["counts"];
 }
 
 export interface BillingOverview {
@@ -102,7 +120,7 @@ function billingOverview(venue: Venue, now: Date, usage: ChangeUsage): BillingOv
 /** How many proposed sets the generic pending list shows. */
 const PENDING_MAX = 20;
 
-export async function adminOverview(store: Store, venue: Venue, now: Date, baseUrl = "", opts: { hosted?: boolean; social?: { facebook: boolean; instagram: boolean }; google?: boolean; billing?: boolean } = {}): Promise<AdminOverview> {
+export async function adminOverview(store: Store, venue: Venue, now: Date, baseUrl = "", opts: { hosted?: boolean; social?: { facebook: boolean; instagram: boolean }; google?: boolean; billing?: boolean; backups?: boolean | { keep: number } } = {}): Promise<AdminOverview> {
   const [pending, scheduled, log, site, members] = await Promise.all([
     // Comment sets are decided in the Comments card or the chat only: fetched wider, then left out of the generic list.
     store.listChangeSets(venue.id, { status: ["proposed"], limit: 200 }),
@@ -121,14 +139,14 @@ export async function adminOverview(store: Store, venue: Venue, now: Date, baseU
   return {
     venue: { id: venue.id, slug: venue.slug, name: venue.name, tz: venue.tz, default_lang: venue.default_lang },
     now: now.toISOString(),
-    public_url: `${baseUrl}/${venue.slug}`,
+    public_url: venuePublicUrl(baseUrl, venue.slug),
     template: venue.template,
     status: venue.status,
     hosted,
     own_site: ownSite,
     site_mode: venue.site_mode,
     deploy,
-    site_url: ownSite ? (venue.site_url as string) : deploy?.status === "ready" && deploy.url ? deploy.url : `${baseUrl}/${venue.slug}`,
+    site_url: ownSite ? (venue.site_url as string) : deploy?.status === "ready" && deploy.url ? deploy.url : venuePublicUrl(baseUrl, venue.slug),
     custom_domain: deploy?.custom_domain ?? null,
     domain_verified: deploy?.custom_domain ? (deploy.domain_verified ?? false) : null,
     // Summaries and previews without the keep markers their chat copies carry (src/domain/format.ts keep).
@@ -141,12 +159,16 @@ export async function adminOverview(store: Store, venue: Venue, now: Date, baseU
     social: await socialOverview(store, venue.id, opts.social ?? { facebook: false, instagram: false }),
     google: await googleOverview(store, venue.id, opts.google ?? false),
     changes_this_month: changesThisMonth(usage),
+    preview: isPreview(venue) ? { days_left: previewDaysLeft(venue, now) ?? 0, ends_at: previewEndsAt(venue) as string, over: previewOver(venue, now) } : null,
     comments: await commentsOverview(store, venue, now),
     ...(opts.billing ? { billing: billingOverview(venue, now, usage) } : {}),
+    ...(opts.backups ? { backups: (await store.listBackups(venue.id)).map((b) => ({ id: b.id, day: b.day, taken_at: b.taken_at, counts: b.counts })), backups_keep: typeof opts.backups === "object" ? opts.backups.keep : 3 } : {}),
   };
 }
 
-function changesThisMonth(u: ChangeUsage): { used: number; limit: number | null; trial?: true } {
+function changesThisMonth(u: ChangeUsage): { used: number; limit: number | null; trial?: true; preview?: true } {
+  // A preview that ran out takes no change at all (limit 0): the card shows the preview's own number, already used up.
+  if (u.kind === "preview") return { used: u.limit === 0 ? PREVIEW_CHANGE_LIMIT : u.used, limit: PREVIEW_CHANGE_LIMIT, preview: true as const };
   return { used: u.used, limit: u.limit, ...(u.kind === "trial" ? { trial: true as const } : {}) };
 }
 

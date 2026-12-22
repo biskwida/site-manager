@@ -55,10 +55,17 @@ alter table public.venues add constraint venues_site_mode_own_url_check check (s
 alter table public.venues add column if not exists site_platform text;
 alter table public.venues drop constraint if exists venues_site_platform_check;
 alter table public.venues add constraint venues_site_platform_check check (site_platform is null or site_platform in ('wordpress', 'wix', 'squarespace', 'shopify', 'other', 'unknown'));
--- How the venue was made (2026-10-19): operator (default) | wizard | start. Only operator-made own sites redirect off our domain. Owner-only (not granted to anon).
+-- How the venue was made (2026-10-19): operator (default) | wizard | start | chat (2026-12-20: built by the owner in the chat, src/builder). Only operator-made own sites redirect off our domain. Owner-only (not granted to anon).
 alter table public.venues add column if not exists created_via text not null default 'operator';
 alter table public.venues drop constraint if exists venues_created_via_check;
-alter table public.venues add constraint venues_created_via_check check (created_via in ('operator', 'wizard', 'start'));
+alter table public.venues add constraint venues_created_via_check check (created_via in ('operator', 'wizard', 'start', 'chat'));
+-- Preview until paid (2026-12-20, chat-built sites): when the preview began; null = a normal site. Owner-only, never granted to anon.
+alter table public.venues add column if not exists preview_since timestamptz;
+alter table public.venues add column if not exists preview_reminder_sent text;
+alter table public.venues drop constraint if exists venues_preview_reminder_sent_check;
+alter table public.venues add constraint venues_preview_reminder_sent_check check (preview_reminder_sent is null or preview_reminder_sent in ('soon', 'ended'));
+-- Unpaid previews are deleted (2026-12-21): when the owner was warned of the deletion; null = no warning stands. Owner-only, never granted to anon.
+alter table public.venues add column if not exists preview_delete_warned_at timestamptz;
 -- Billing (2026-10-19, Task 6): plan, free trial and Stripe ids. Owner-only (not granted to anon). Existing venues are grandfathered to plan 'both', status 'active'
 -- on the run that adds the columns. billing_events (below) holds the Stripe event ids already handled.
 do $$
@@ -104,7 +111,7 @@ alter table public.venues add column if not exists last_comment_digest_at timest
 -- AI label (2026-10-24): label restyled pictures as AI-made (caption note + Instagram's is_ai_generated). Owner-only, never granted to anon; null = off.
 alter table public.venues add column if not exists ai_label boolean;
 alter table public.venues drop constraint if exists venues_template_check;
-alter table public.venues add constraint venues_template_check check (template in ('classic', 'nocturne', 'lumen', 'furna', 'mehana', 'kvartal'));
+alter table public.venues add constraint venues_template_check check (template in ('classic', 'nocturne', 'lumen', 'furna', 'mehana', 'kvartal', 'crema'));
 alter table public.venues drop constraint if exists venues_business_type_check;
 alter table public.venues add constraint venues_business_type_check check (business_type in ('cafe', 'bar', 'restaurant'));
 alter table public.venues drop constraint if exists venues_status_check;
@@ -258,7 +265,7 @@ create index if not exists change_sets_applied_idx on public.change_sets (venue_
 -- Comment replies (2026-10-15): proposals made by the comment poller / reply_to_comments. Re-created so an existing database learns the new source.
 alter table public.change_sets drop constraint if exists change_sets_source_check;
 alter table public.change_sets add constraint change_sets_source_check
-  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment'));
+  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore'));
 -- One proposal message per owner chat for comment sets: { "<chat_ref>": "<message_ref>" }.
 alter table public.change_sets add column if not exists proposal_refs jsonb;
 
@@ -379,3 +386,18 @@ create table if not exists public.billing_events (
   type text not null,
   received_at timestamptz not null default now()
 );
+
+-- Daily backups (2026-12-10, src/backup/): one row per venue and local day, the index of a snapshot file kept in the separate backup
+-- bucket (BACKUP_S3_*). The newest 3 are kept. A restore is a change set with source 'restore' (undoable like any other).
+-- Server-only (policies.sql). Apply only this: npm run db:apply -- supabase/migrations/2026-12-10-venue-backups.sql
+create table if not exists public.venue_backups (
+  id uuid primary key default gen_random_uuid(),
+  venue_id uuid not null references public.venues(id) on delete cascade,
+  day date not null,
+  taken_at timestamptz not null,
+  object_key text not null,
+  size_bytes bigint not null default 0,
+  counts jsonb not null default '{}'::jsonb,
+  unique (venue_id, day)
+);
+create index if not exists venue_backups_day_idx on public.venue_backups (day desc, venue_id);

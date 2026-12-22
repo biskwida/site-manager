@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/font/google", () => ({ Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
+vi.mock("next/font/google", () => ({ Geologica: () => ({ variable: "font-geologica-var" }), Sofia_Sans: () => ({ variable: "font-sofia-var" }), Sofia_Sans_Condensed: () => ({ variable: "font-cond-var" }) }));
 
 import { AdminPanel } from "@/app/admin/[slug]/components/AdminPanel";
 import { BillingCard } from "@/app/admin/[slug]/components/BillingCard";
@@ -31,13 +31,13 @@ describe("the dashboard's trial counter", () => {
     const both = billing({ trial_changes: tc, plan: "both" });
     expect(card(both, "en")).toContain("Free trial: 9 days and 14 of 20 changes left. Both plan from 28 October, €49 + VAT.");
     expect(card(both, "bg")).toContain("Безплатен пробен период: още 9 дни и 14 от 20 промени. План Both от 28 октомври, 49 € + ДДС.");
-    expect(card(billing({ trial_changes: tc, plan: "admin", trial_days_left: 1 }), "en")).toContain("Free trial: 1 day and 14 of 20 changes left. Admin plan from 28 October, €19 + VAT.");
+    expect(card(billing({ trial_changes: tc, plan: "admin", trial_days_left: 1 }), "en")).toContain("Free trial: 1 day and 14 of 20 changes left. Website plan from 28 October, €19 + VAT.");
   });
   it("under the counter: what the chosen plan gives after the trial (Both when none is chosen)", () => {
     const tc = { used: 6, limit: 20 };
     expect(card(billing({ trial_changes: tc }), "en")).toContain("Then 150 a month on Both.");
     expect(card(billing({ trial_changes: tc }), "bg")).toContain("После 150 на месец с Both.");
-    expect(card(billing({ trial_changes: tc, plan: "admin" }), "en")).toContain("Then 40 a month on Admin.");
+    expect(card(billing({ trial_changes: tc, plan: "admin" }), "en")).toContain("Then 40 a month on Website.");
     expect(card(billing({ trial_changes: tc, plan: "social" }), "en")).not.toContain("a month on");
   });
   it("shows no counter outside a free trial", () => {
@@ -65,7 +65,7 @@ describe("locked cards", () => {
     const h = panel("en", billing({ plan: "admin", status: "active", subscribed: true, trial_days_left: null, locked: ["social", "comments", "boost"] }));
     expect(h).toContain('data-locked="true"');
     expect(h).toContain("Facebook and Instagram");
-    expect(h).toContain("isn&#x27;t part of your Admin plan");
+    expect(h).toContain("isn&#x27;t part of your Website plan");
     expect(h).toContain('href="/billing/coffique?lang=en"');
     expect(h).toContain("Upgrade your plan");
     expect(h).not.toContain("/api/admin/coffique/social/facebook/start");

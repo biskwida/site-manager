@@ -4,13 +4,17 @@ import { followsAgentReply, holdPhoto } from "../agent/memory";
 import { PHOTO_NO_CAPTION } from "../agent/prompt";
 import type { ImageInput } from "../agent/run";
 import { channelOf, isMetaChannel, maskRef, type Channel } from "../channels/ref";
+import { BUILD_CODE, chatBuildOf, handleBuilderMessage, isNewCommand, remindBuilder, startBuilder } from "../builder/flow";
+import { builderCopy } from "../builder/copy";
 import { baseLang, countLatinWords, countWords, detectScriptLang, isLatinText, isMarkerlessCyrillic, keep } from "../domain/format";
 import type { ChatLang, Member, Venue } from "../domain/types";
+import { billingUrl } from "../billing/entitlements";
+import { isPreview } from "../billing/preview";
 import { handleDecision, parseCallback } from "./approvals";
 import type { BotDeps } from "./bot";
 import { copy } from "./copy";
 import { dashboardLink, publicUrl } from "./links";
-import { imageMediaType, MAX_IMAGE_BYTES } from "./media";
+import { imageMediaType, isHeic, MAX_IMAGE_BYTES } from "./media";
 import { memberViews, openInviteViews } from "./members";
 import { audioContentType } from "./voice";
 
@@ -19,7 +23,8 @@ export interface InboundMedia {
 }
 export interface InboundMessage {
   chatRef: string;
-  kind: "text" | "voice" | "photo" | "button";
+  /** "other": something Claudia cannot open (a PDF, a video, a sticker, a location); the sender is told what works instead. */
+  kind: "text" | "voice" | "photo" | "button" | "other";
   /** Body, caption, or button data ("cs:apply:<id>"). */
   text?: string;
   /** Telegram's language_code as a conversation language ("pt-BR" → "pt", bot.ts); absent on Meta. */
@@ -31,6 +36,8 @@ export interface InboundMessage {
   forwarded?: boolean;
   /** m.me / ig.me ?ref=, wa.me ?text= */
   referralCode?: string;
+  /** Telegram: the owner edited an earlier text message; `text` is its new wording. */
+  edited?: boolean;
   /** Platform message id, for dedupe. */
   eventId?: string;
 }
@@ -82,7 +89,35 @@ async function languageOf(d: BotDeps, text: string, current: ChatLang): Promise<
     return byLetters;
   }
 }
-const COMMANDS = new Set(["lang", "help", "menu", "undo", "connect", "members"]);
+/**
+ * Cost guard for agent turns (each is a model call of up to 30 tool steps, and voice notes are transcribed first): per chat per
+ * hour and per venue per day. Generous for a real owner (a busy day is a few dozen messages); it stops a looping client, a
+ * leaked chat or a stuck forwarder from running up the bill. The notice is sent at most once an hour per chat.
+ */
+export const TURNS_PER_CHAT_PER_HOUR = 40;
+export const TURNS_PER_VENUE_PER_DAY = 250;
+const HOUR_MS = 3_600_000;
+/** Invite-code attempts per chat per hour (a real owner needs one or two). */
+export const CODE_TRIES_PER_HOUR = 10;
+
+/** true = the turn may run. A failing rate-limit store never costs the owner's message. */
+export async function turnAllowed(d: BotDeps, member: Member): Promise<boolean> {
+  const nowIso = d.now().toISOString();
+  try {
+    const ok =
+      (await d.store.bumpRateLimit(`turns:chat:${member.chat_ref}`, HOUR_MS, TURNS_PER_CHAT_PER_HOUR, nowIso)) &&
+      (await d.store.bumpRateLimit(`turns:venue:${member.venue_id}`, 24 * HOUR_MS, TURNS_PER_VENUE_PER_DAY, nowIso));
+    if (ok) return true;
+    console.warn(`[bot] turn limit reached for ${maskRef(member.chat_ref)} (venue ${member.venue_id})`);
+    if (await d.store.bumpRateLimit(`turns:notice:${member.chat_ref}`, HOUR_MS, 1, nowIso)) await d.messenger.send(member.chat_ref, copy(baseLang(member.lang)).tooManyTurns);
+    return false;
+  } catch (e) {
+    console.error(`[bot] turn limit check failed: ${e instanceof Error ? e.message : String(e)}`);
+    return true;
+  }
+}
+
+const COMMANDS = new Set(["lang", "help", "menu", "undo", "connect", "members", "live"]);
 /** Command words for Meta channels, where there is no command menu. No word for undo: a plain "отмени" may be meant for a proposal, not the last applied change; "/undo" or asking the agent ("върни последната промяна") still works. */
 const WORDS: [RegExp, string][] = [
   [/^(menu|меню)$/i, "/menu"],
@@ -125,6 +160,11 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   const text = (m.text ?? "").trim();
   const say = (t: string) => d.messenger.send(m.chatRef, t);
 
+  if (m.edited) {
+    await handleEdited(d, member, m, text);
+    return;
+  }
+
   if (m.kind === "button") {
     const parsed = parseCallback(text);
     if (!parsed) return;
@@ -144,13 +184,36 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   // prose is English. A code, a link or nothing says nothing: Bulgarian.
   const prose = withoutLinks(text);
   const uiLang: ChatLang = member?.lang ?? m.langHint ?? detectScriptLang(prose) ?? (code === null && /\p{L}/u.test(prose) ? "en" : "bg");
+
+  // A site built in the chat (src/builder/flow.ts). While its questions are open, every message of that chat is an answer and never
+  // reaches the agent; only a real code ("/start <code>" from us) still goes to linking below. A chat with no venue starts a build
+  // with t.me/<bot>?start=NEW (the QR) or /new.
+  const building = d.builder && member?.role === "owner" ? await openBuild(d, member) : null;
+  if (d.builder) {
+    if (member && building && (code === null || code === "" || code === BUILD_CODE)) {
+      await handleBuilderMessage(d, m, member, building);
+      return;
+    }
+    if (!member && (code === BUILD_CODE || (m.kind === "text" && isNewCommand(text)))) {
+      await startBuilder(d, m, uiLang);
+      return;
+    }
+  }
+
   if (code !== null) {
     // A code is tried first, even from a linked chat: the owner may be setting up another venue (the demo phone, a second
     // café). redeemInvite moves the chat to the code's venue. Only without a usable code does a linked chat get welcome-back.
+    // Codes are random and expire, but nothing stopped a chat from guessing: 10 tries an hour, then a pause. A failing limit store never blocks linking.
+    if (code && !(await d.store.bumpRateLimit(`invite:try:${m.chatRef}`, HOUR_MS, CODE_TRIES_PER_HOUR, now.toISOString()).catch(() => true))) {
+      await say(copy(baseLang(uiLang)).tooManyCodes);
+      return;
+    }
     const linked = code ? await d.store.redeemInvite(code, m.chatRef, uiLang, now.toISOString()) : null;
     if (!linked) {
-      if (member) await welcomeBack(d, member);
-      else await say(code ? copy(baseLang(uiLang)).badCode : copy(baseLang(uiLang)).noAccess(channel));
+      // A bad code from a chat that is building its site: the code is refused and the open question is asked again.
+      if (member && building) await remindBuilder(d, member, building, copy(baseLang(uiLang)).badCode);
+      else if (member) await welcomeBack(d, member);
+      else await say(code ? copy(baseLang(uiLang)).badCode : noAccess(d, uiLang, channel));
       return;
     }
     // An owner tapping a staff code for their own venue must not demote themselves (the code is still used up).
@@ -165,7 +228,7 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   if (!member) {
     const cmd = m.kind === "text" ? normalizeCommand(text, channel) : null;
     if (cmd && !COMMANDS.has(splitCommand(cmd).name)) return; // unknown command: silent, as before
-    await say(copy(baseLang(uiLang)).noAccess(channel));
+    await say(noAccess(d, uiLang, channel));
     return;
   }
 
@@ -184,6 +247,7 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
     }
     // The owner's language, saved before the run so that what Claudia sends on its own later follows it.
     const speaker = await followWords(d, member, text, m);
+    if (!(await turnAllowed(d, speaker))) return;
     // Start first: a failed acknowledgement must not lose the message.
     d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member: speaker, text, source: "text", replyTo: m.messageRef });
     await d.messenger.typing(m.chatRef, m.messageRef);
@@ -194,6 +258,44 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
     return;
   }
   if (m.kind === "voice") await handleVoice(d, member, m);
+  if (m.kind === "other") await say(copy(baseLang(member.lang)).unsupported);
+}
+
+/** What the agent reads for an edited message: the new wording, said to replace the earlier one (a pending proposal is corrected, rule 7). */
+export const EDITED_PREFIX = "(The owner edited an earlier message; it now reads:) ";
+
+/**
+ * An edited message used to get silence. A member's edited text goes to the agent as a correction of what they wrote; a chat that
+ * is still building its site is asked to send it again (the builder reads new messages only). Strangers, commands and empty
+ * edits stay silent.
+ */
+async function handleEdited(d: BotDeps, member: Member | null, m: InboundMessage, text: string): Promise<void> {
+  if (!member || m.kind !== "text" || !text || text.startsWith("/")) return;
+  if (d.builder && member.role === "owner" && (await openBuild(d, member))) {
+    await d.messenger.send(m.chatRef, copy(baseLang(member.lang)).editedResend);
+    return;
+  }
+  const speaker = await followWords(d, member, text, m);
+  if (!(await turnAllowed(d, speaker))) return;
+  d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member: speaker, text: `${EDITED_PREFIX}${text}`, source: "text", replyTo: m.messageRef });
+  await d.messenger.typing(m.chatRef, m.messageRef);
+}
+
+/** The venue of a site this chat is still building (src/builder), or null: every other member's venue is live, or a draft the wizard owns. */
+async function openBuild(d: BotDeps, member: Member): Promise<Venue | null> {
+  try {
+    const venue = await d.store.getVenue(member.venue_id);
+    return chatBuildOf(venue) ? venue : null;
+  } catch (e) {
+    console.error(`[bot] venue lookup failed for ${maskRef(member.chat_ref)}: ${e instanceof Error ? e.message : String(e)}`);
+    return null; // the message goes on as for any member
+  }
+}
+
+/** What a chat with no venue is told: to send its code, and, when sites can be built in the chat, how to start one. */
+function noAccess(d: BotDeps, uiLang: ChatLang, channel: Channel): string {
+  const lang = baseLang(uiLang);
+  return d.builder ? `${copy(lang).noAccess(channel)}\n\n${builderCopy(lang).startHint}` : copy(lang).noAccess(channel);
 }
 
 /** Records the owner's last message for Meta's 24-hour window. Best-effort: a failure costs at most a skipped reminder, never the message. */
@@ -227,6 +329,11 @@ async function followWords(d: BotDeps, member: Member, text: string, m: InboundM
   return m.forwarded ? member : followLanguage(d, member, await languageOf(d, text, member.lang));
 }
 
+/** /live from the owner of a preview: a standing deletion warning is withdrawn (the message itself already marks the venue as in use). */
+async function keepPreview(d: BotDeps, venue: Venue): Promise<void> {
+  if (venue.preview_delete_warned_at !== null) await d.store.updateVenue(venue.id, { preview_delete_warned_at: null });
+}
+
 /**
  * The owner's dashboard link: the account dashboard when the venue has an owner account (`account`: the copy then says "log in with
  * your email"), else the key link. A failing owner-account lookup falls back to the key link, so the legacy path never breaks.
@@ -252,7 +359,7 @@ async function welcome(d: BotDeps, member: Member, previous: Member | null) {
     if (d.onOwnerJoined) {
       // The first owner join is the human check that publishes the site; startDeploy ignores venues that already have one
       // and venues with their own site or none (nothing to publish, so no "being published" line either).
-      if (venue.site_mode === "claudia" && venue.status === "live" && venue.deploy === null) await d.messenger.send(member.chat_ref, c.publishing);
+      if (venue.site_mode === "claudia" && venue.status === "live" && venue.deploy === null && venue.preview_since === null) await d.messenger.send(member.chat_ref, c.publishing);
       try {
         d.onOwnerJoined(venue.id);
       } catch (e) {
@@ -304,7 +411,13 @@ async function runCommand(d: BotDeps, member: Member, channel: Channel, cmd: str
         return;
       }
       const [siteUrl, code] = arg.split(/\s+/);
-      if (!siteUrl || !code) {
+      if (siteUrl && !code) {
+        // "/connect my-cafe.com" without a plugin code: Claudia looks at the site and offers the easiest way in (connect_website).
+        d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: `Connect my existing website: ${siteUrl}`, source: "text" });
+        await d.messenger.typing(member.chat_ref);
+        return;
+      }
+      if (!siteUrl) {
         await d.messenger.send(member.chat_ref, c.connectUsage);
         return;
       }
@@ -328,9 +441,51 @@ async function runCommand(d: BotDeps, member: Member, channel: Channel, cmd: str
       return;
     }
     case "undo":
+      if (!(await turnAllowed(d, member))) return;
       d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: "Undo the last change.", source: "text" });
       await d.messenger.typing(member.chat_ref);
       return;
+    case "live": {
+      // Preview until paid (src/billing/preview.ts): how the owner of a preview site puts it live, or asks for it.
+      const venue = await d.store.getVenue(member.venue_id);
+      if (venue.site_mode !== "claudia") {
+        await d.messenger.send(member.chat_ref, c.liveNoSite);
+        return;
+      }
+      if (!isPreview(venue)) {
+        await d.messenger.send(member.chat_ref, c.liveAlready(publicUrl(d.baseUrl, venue.slug)));
+        return;
+      }
+      if (member.role !== "owner") {
+        await d.messenger.send(member.chat_ref, c.liveOwnerOnly);
+        return;
+      }
+      // The owner wants the site: a warning that it will be deleted no longer stands (src/billing/preview-delete.ts).
+      await keepPreview(d, venue).catch((e) => console.error("[bot] keepPreview failed:", e instanceof Error ? e.message : e));
+      const billing = d.store.billingConfig;
+      if (billing?.billingEnabled) {
+        await d.messenger.send(member.chat_ref, c.goLivePlan(billingUrl(billing, venue.slug)));
+        return;
+      }
+      // Billing is off: nobody can pay yet, so the operator is told (once a day per venue) and puts the site live by hand.
+      if (await d.store.bumpRateLimit(`preview:ask:${venue.id}`, 24 * 3_600_000, 1, d.now().toISOString())) {
+        console.log(`[preview] ${venue.slug} asks to go live`);
+        try {
+          d.onLiveAsked?.(venue);
+        } catch (e) {
+          console.error("[bot] onLiveAsked failed:", e instanceof Error ? e.message : e);
+        }
+      }
+      await d.messenger.send(member.chat_ref, c.liveAsked);
+      return;
+    }
+    case "new": {
+      // A chat manages one venue: a new site cannot be started from one that already has a venue. Silent while the builder is off, like any unknown command.
+      if (!d.builder) return;
+      const venue = await d.store.getVenue(member.venue_id);
+      await d.messenger.send(member.chat_ref, builderCopy(lang).alreadyLinked(keep(venue.name)));
+      return;
+    }
     default:
       return; // unknown command: silent, as before
   }
@@ -348,6 +503,10 @@ async function handlePhoto(d: BotDeps, stored: Member, m: InboundMessage) {
     const dl = await m.media.download();
     // Checked here too: Meta downloads do not go through downloadTelegramFile.
     if (dl.bytes.byteLength > MAX_IMAGE_BYTES) throw new Error(`file too large (${dl.bytes.byteLength} bytes)`);
+    if (isHeic(dl.contentType, dl.name ?? "")) {
+      await d.messenger.send(member.chat_ref, c.photoHeic);
+      return;
+    }
     bytes = dl.bytes;
     media_type = imageMediaType(dl.contentType, dl.name ?? "");
   } catch (e) {
@@ -373,6 +532,7 @@ async function handlePhoto(d: BotDeps, stored: Member, m: InboundMessage) {
       return;
     }
   }
+  if (!(await turnAllowed(d, member))) return;
   d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: caption || PHOTO_NO_CAPTION, source: "photo", image, mediaId: media.id, replyTo: m.messageRef });
   await d.messenger.typing(member.chat_ref, m.messageRef);
 }
@@ -383,6 +543,7 @@ async function handleVoice(d: BotDeps, member: Member, m: InboundMessage) {
     await d.messenger.send(member.chat_ref, c.voiceUnavailable);
     return;
   }
+  if (!(await turnAllowed(d, member))) return; // before the transcription, which costs too
   let text: string;
   let spoken: ChatLang | null;
   try {
