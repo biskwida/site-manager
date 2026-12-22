@@ -58,8 +58,8 @@ A theme app extension (`shopify/extensions/claudia-banner`). Shopify lets only t
 
 ## Going live, in order
 
-1. Create the app in the Partner account; `cd shopify && shopify app config link`, then `shopify app deploy` (permissions, notices and the banner block). `shopify/shopify.app.toml` holds the addresses; change them if the app's address changes.
-2. Protected customer data, level 1 (orders), requested in the Partner dashboard. Development stores work without the approval.
+1. The app exists in the Partner account (created 2026-12-22). `cd shopify && shopify app deploy` sends the permissions, notices and the banner block. `use_legacy_install_flow` must stay false: Shopify refuses the notices with it on, and takes the permissions from the file. `shopify/shopify.app.toml` holds the addresses; change them if the app's address changes.
+2. Protected customer data, level 1 (orders): the form with the reasons must be saved before `shopify app deploy` accepts the order notices (done 2026-12-22). The nine data protection questions are still to be answered before the App Store review.
 3. `npm run db:apply -- supabase/migrations/2026-12-22-shopify-features.sql` (includes 2026-11-20-shopify.sql).
 4. `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` in Vercel (`DESTINATION_SECRET_KEY` is there already), then deploy.
 
