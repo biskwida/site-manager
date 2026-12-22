@@ -3,15 +3,18 @@
 // with --remote) and by /api/ops/agent-lab, where production's own API key runs it. Nothing is written to Supabase, nothing is sent
 // to Telegram, no site changes. A script is a list of steps: what the member says, a button tap, or the member's role and language.
 import type Anthropic from "@anthropic-ai/sdk";
+import { holdPhoto } from "../agent/memory";
 import { runTurn } from "../agent/run";
 import type { Effort } from "../config";
 import { handleDecision, type Decision } from "../bot/approvals";
+import { copy } from "../bot/copy";
 import type { Messenger } from "../bot/messenger";
 import { planChanges } from "../domain/changes";
 import type { ChangeSet, ChatLang, Member, Role } from "../domain/types";
 import { seedDemo } from "../seed/demo";
 import { InMemoryStore } from "../store/memory";
 import type { Store } from "../store/types";
+import type { VisualClient } from "../visual/client";
 
 /** Wednesday 10:00 in Sofia: the demo venue is open, "tomorrow" and "from Monday" are clear. */
 export const LAB_NOW = new Date("2027-01-13T08:00:00.000Z");
@@ -51,6 +54,30 @@ export interface LabVenue {
   store: Store;
   venueId: string;
   item: (nameEn: string) => string;
+  /** Set by a case with a photo (heldPhoto): registers the picture tools, which only record that they were called. */
+  visual?: VisualClient;
+  /** The owner's photo, and every photo edit the agent asked for. */
+  photo?: string;
+  edits?: string[];
+}
+
+/** The owner's photo, sent without words just before the message (as Messenger sends it), with picture tools that record each call. */
+async function heldPhoto(v: LabVenue): Promise<void> {
+  const save = () => v.store.saveMedia(v.venueId, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
+  const edits: string[] = [];
+  const edited = async (tool: string) => {
+    edits.push(tool);
+    const m = await save();
+    return { media_id: m.id, url: m.public_url };
+  };
+  const photo = await save();
+  await holdPhoto(v.store, v.venueId, CHAT, photo.id, copy("bg").photoWaiting, LAB_NOW);
+  v.photo = photo.id;
+  v.edits = edits;
+  v.visual = Object.assign(
+    async (r: Parameters<VisualClient>[0]) => ({ kind: "cutout" as const, backdrop: "cream", pictures: [{ format: r.formats[0], ...(await edited("make_visual")) }] }),
+    { menuPhoto: async () => ({ ...(await edited("make_menu_photo")), style: "white" as const }) },
+  );
 }
 
 /** A fresh demo venue with one member (owner, Bulgarian unless the first step says otherwise). */
@@ -72,7 +99,7 @@ export async function runLab(cfg: LabConfig, steps: LabStep[], v?: LabVenue): Pr
     const started = Date.now();
     let reply: string | undefined;
     if ("say" in step) {
-      reply = await runTurn({ store, venueId, chatRef: CHAT, member, messenger, now: () => LAB_NOW, baseUrl: "https://lab.invalid" }, { text: step.say, source: "text" }, { model: cfg.model, effort: cfg.effort, apiKey: cfg.apiKey }, cfg.client);
+      reply = await runTurn({ store, venueId, chatRef: CHAT, member, messenger, now: () => LAB_NOW, baseUrl: "https://lab.invalid", visual: venue.visual }, { text: step.say, source: "text" }, { model: cfg.model, effort: cfg.effort, apiKey: cfg.apiKey }, cfg.client);
     } else if ("tap" in step) {
       const pending = await store.findProposed(venueId, CHAT);
       if (!pending) messenger.shown.push("[no proposal waiting to tap]");
@@ -113,6 +140,8 @@ const ops = (o: Outcome) => o.sets.flatMap((s) => s.changes.map((ch) => ({ ...ch
 const priceOf = (o: Outcome, id: string) => ops(o).find((c) => c.op === "set_price" && c.entity_id === id)?.after?.price_eur as number | undefined;
 const none = (o: Outcome) => (o.sets.length === 0 ? null : `expected no proposal, got: ${o.sets.map((s) => s.summary_en).join(" | ")}`);
 const has = (o: Outcome, op: string) => (ops(o).some((c) => c.op === op) ? null : `expected a ${op}, got: ${ops(o).map((c) => c.op).join(", ") || "nothing"}`);
+const untouched = (o: Outcome, c: Ctx, op: string, key: string) =>
+  c.edits?.length ? `edited the photo with ${c.edits.join(", ")}` : ops(o).some((x) => x.op === op && (key === "id" ? x.entity_id : x.after?.[key]) === c.photo) ? null : `no ${op} with the owner's own photo, got: ${ops(o).map((x) => x.op).join(", ") || "nothing"}`;
 const all = (...rs: (string | null)[]) => rs.find((r) => r !== null) ?? null;
 
 export const CASES: Case[] = [
@@ -138,6 +167,11 @@ export const CASES: Case[] = [
   } },
   { name: "new dish: no price, asks", text: "Добави нов десерт", check: (o) => all(none(o), o.reply.includes("?") ? null : "did not ask") },
   { name: "remove dish", text: "Махни лимонадата от менюто", check: (o, c) => (ops(o).some((x) => (x.op === "remove_item" || x.op === "update_item") && x.entity_id === c.item("Homemade lemonade")) ? null : "lemonade not removed") },
+  { name: "photo as it is: dish, Bulgarian", text: "Качи тази снимка на капучиното, без да променяш фона", setup: heldPhoto, check: (o, c) => untouched(o, c, "set_item_image", "image_media_id") },
+  { name: "photo as it is: dish, English", text: "upload this photo for the cappuccino without changing its background or anything else", lang: "en", setup: heldPhoto, check: (o, c) => untouched(o, c, "set_item_image", "image_media_id") },
+  { name: "photo as it is: gallery", text: "Сложи я в галерията както е, не я пипай", setup: heldPhoto, check: (o, c) => untouched(o, c, "add_gallery_image", "id") },
+  { name: "photo as it is: no place, asks", text: "upload the photo without changing its background", lang: "en", setup: heldPhoto, check: (o, c) => all(c.edits?.length ? `edited the photo with ${c.edits.join(", ")}` : null, ops(o).some((x) => x.op === "set_theme") ? "changed the website's background" : null, o.sets.length || o.reply.includes("?") ? null : "neither proposed nor asked where") },
+  { name: "photo: background removed on request", text: "Махни фона на снимката и я сложи на капучиното", setup: heldPhoto, check: (o, c) => all(c.edits?.includes("make_menu_photo") ? null : "did not clean the photo", has(o, "set_item_image")) },
   { name: "announcement: live music", text: "Пусни съобщение на сайта, че тази вечер имаме жива музика от 20 ч", check: (o) => has(o, "add_announcement") },
   { name: "theme: dark green background", text: "Направи фона тъмнозелен", check: (o) => {
     const t = ops(o).find((c) => c.op === "set_theme");
