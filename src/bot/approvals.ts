@@ -4,6 +4,7 @@ import { syncLines } from "../destinations/sync";
 import { isStale } from "../domain/changes";
 import { baseLang } from "../domain/format";
 import { isBoostPlanSet, isBoostPlanUndoSet, type ChangeSetStatus, type Lang } from "../domain/types";
+import { decideCampaign, settleCampaign } from "../campaigns/settle";
 import { cancelCommentSet, commentsOfSet, concludeCommentOwners, decidedLine, proposalTtlHours } from "../social/comments-propose";
 import type { Store } from "../store/types";
 import { commentUsage } from "../store/usage";
@@ -64,6 +65,7 @@ export async function handleDecision(d: DecisionDeps, chatRef: string, decision:
     await setCorrection(d.store, cs.venue_id, chatRef, cs.id, now);
     return { reply: c.changePrompt, toast: "✏️" };
   }
+  if (cs.source === "campaign") return decideCampaign({ store: d.store, messenger: d.messenger, now }, cs, venue, lang, decision);
   if (decision === "cancel") {
     if (isComment) {
       // Conditional: a ✅ from another owner that landed first keeps the set applied.
@@ -98,6 +100,11 @@ export async function handleDecision(d: DecisionDeps, chatRef: string, decision:
     return conclude(lines[lang]);
   }
   if (result === "skipped") return settled((await d.store.getChangeSet(cs.id)).status);
+  if (cs.undoes_id) {
+    // Taking a campaign's offer back also stops its posts (the tick would notice too, but maybe after the next one went out).
+    const campaign = await d.store.findCampaignBySet(cs.undoes_id).catch(() => null);
+    if (campaign) await settleCampaign({ store: d.store, messenger: d.messenger, now }, campaign);
+  }
   if (isComment) await concludeCommentOwners(d, cs, (l) => decidedLine(l, "apply", chatRef), { except: chatRef });
   // A saved ad plan changed nothing and used no change: it says so, with no "applied" and no usage line.
   if (isBoostPlanSet(cs.changes)) return { edit: { full: `${preview}\n\n${c.planSaved}`, short: c.planSaved }, toast: c.planSaved };

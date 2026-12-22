@@ -144,6 +144,8 @@ export interface Venue extends VenueBilling {
   post_ideas: boolean;
   /** ISO of the last weekly post ideas (one per local week). Server-only. */
   last_post_ideas_at: string | null;
+  /** Campaign proposals around holidays (src/campaigns): false = the owner turned them off. Server-only; null in the DB = on. */
+  campaigns: boolean;
   tz: string;
   default_lang: Lang;
   theme: Theme;
@@ -346,8 +348,9 @@ export interface Change {
 }
 
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
+/** "campaign": the site part of a campaign and each of its scheduled posts (src/campaigns). */
 /** "video": a turn started by a video the owner sent. "idea": a weekly post idea Claudia proposed on her own (src/social/post-ideas). */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea" | "video";
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea" | "video" | "campaign";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {

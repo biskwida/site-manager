@@ -1,4 +1,5 @@
 // src/store/supabase.ts
+import type { Campaign, CampaignPatch, CampaignStatus, NewCampaign } from "../campaigns/types";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { BillingConfig } from "../billing/entitlements";
 import { COMMENT_LIMIT_DEFAULT, countsTowardLimit } from "../domain/limits";
@@ -7,7 +8,7 @@ import type { Announcement, BusinessType, Category, Change, ChangeSet, ChatLang,
 import type { Place } from "../geo/osm";
 import type { WizardDraft } from "../wizard/schema";
 import { legacyTelegramId } from "../channels/ref";
-import { type BackupRecord, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type SyncStatus, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type DeletionStatus, type CommentStatus, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
+import { type BackupRecord, type ListCampaignsOpts, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type SyncStatus, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type DeletionStatus, type CommentStatus, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
 import { limitBlocks } from "./usage";
 
 type Row = Record<string, unknown>;
@@ -47,6 +48,7 @@ export function toVenue(r: Row): Venue {
     // Missing before the migration is applied (null in the DB): on.
     post_ideas: r.post_ideas !== false,
     last_post_ideas_at: isoOrNull(r.last_post_ideas_at),
+    campaigns: r.campaigns !== false,
     tz: str(r.tz) || "Europe/Sofia",
     default_lang: (r.default_lang as Lang) ?? "bg",
     theme: (r.theme as Venue["theme"]) ?? { accent: "#2f6b4f" },
@@ -992,6 +994,38 @@ export class SupabaseStore implements Store {
     return claimed.map((r) => r.venue_id as string);
   }
 
+  // --- Campaigns (appended 2026-12-22) ---
+  async createCampaign(c: NewCampaign) {
+    // Nothing comes back for a row the unique (venue, occasion, year) refused.
+    const rows = await must<Row[]>(this.db.from("campaigns").upsert(c, { onConflict: "venue_id,occasion,year", ignoreDuplicates: true }).select("*"), "createCampaign");
+    return rows.length ? toCampaign(rows[0]) : null;
+  }
+  async getCampaign(id: string) {
+    if (badVenue(id)) return null;
+    const { data, error } = await this.db.from("campaigns").select("*").eq("id", id).maybeSingle();
+    if (error) throw new Error(`getCampaign: ${error.message}`);
+    return data ? toCampaign(data) : null;
+  }
+  async findCampaignBySet(setId: string) {
+    if (badVenue(setId)) return null;
+    const rows = await must<Row[]>(this.db.from("campaigns").select("*").eq("main_set_id", setId).limit(1), "findCampaignBySet");
+    return rows.length ? toCampaign(rows[0]) : null;
+  }
+  async listCampaigns(opts: ListCampaignsOpts) {
+    if (badVenue(opts.venueId)) return [];
+    let q = this.db.from("campaigns").select("*").order("created_at", { ascending: false }).order("id").limit(opts.limit ?? 200);
+    if (opts.venueId) q = q.eq("venue_id", opts.venueId);
+    if (opts.status) q = q.in("status", opts.status);
+    return (await must<Row[]>(q, "listCampaigns")).map(toCampaign);
+  }
+  async claimCampaign(id: string, from: CampaignStatus, to: CampaignStatus) {
+    const rows = await must<Row[]>(this.db.from("campaigns").update({ status: to, updated_at: new Date().toISOString() }).eq("id", id).eq("status", from).select("id"), "claimCampaign");
+    return rows.length > 0;
+  }
+  async updateCampaign(id: string, patch: CampaignPatch) {
+    await mustRows(this.db.from("campaigns").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id).select("id"), "updateCampaign");
+  }
+
   // --- Daily backups (appended 2026-12-10) ---
   async recordBackup(r: Omit<BackupRecord, "id">) {
     return toBackup(await must(this.db.from("venue_backups").upsert(r, { onConflict: "venue_id,day" }).select("*").single(), "recordBackup"));
@@ -1111,5 +1145,15 @@ export function toBackup(r: Row): BackupRecord {
   return {
     id: str(r.id), venue_id: str(r.venue_id), day: String(r.day), taken_at: iso(r.taken_at), object_key: str(r.object_key), size_bytes: num(r.size_bytes ?? 0),
     counts: { items: num(c.items ?? 0), categories: num(c.categories ?? 0), photos: num(c.photos ?? 0) },
+  };
+}
+
+// --- Campaigns (appended 2026-12-22) ---
+export function toCampaign(r: Row): Campaign {
+  return {
+    id: str(r.id), venue_id: str(r.venue_id), occasion: str(r.occasion), year: num(r.year), status: r.status as CampaignStatus,
+    title_bg: str(r.title_bg), title_en: str(r.title_en), starts_on: String(r.starts_on), ends_on: String(r.ends_on),
+    main_set_id: strOrNull(r.main_set_id), plan: (r.plan as Campaign["plan"]) ?? null, result: (r.result as Campaign["result"]) ?? null,
+    created_at: iso(r.created_at), updated_at: iso(r.updated_at),
   };
 }

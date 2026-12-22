@@ -113,6 +113,8 @@ alter table public.venues add column if not exists ai_label boolean;
 -- Weekly post ideas (2026-12-17): false = off, null = on; one batch per local week. Owner-only, never granted to anon.
 alter table public.venues add column if not exists post_ideas boolean;
 alter table public.venues add column if not exists last_post_ideas_at timestamptz;
+-- Campaign proposals around holidays (2026-12-22): false = off, null = on. Owner-only, never granted to anon.
+alter table public.venues add column if not exists campaigns boolean;
 alter table public.venues drop constraint if exists venues_template_check;
 alter table public.venues add constraint venues_template_check check (template in ('classic', 'nocturne', 'lumen', 'furna', 'mehana', 'kvartal', 'crema'));
 alter table public.venues drop constraint if exists venues_business_type_check;
@@ -268,7 +270,7 @@ create index if not exists change_sets_applied_idx on public.change_sets (venue_
 -- Comment replies (2026-10-15): proposals made by the comment poller / reply_to_comments. Re-created so an existing database learns the new source.
 alter table public.change_sets drop constraint if exists change_sets_source_check;
 alter table public.change_sets add constraint change_sets_source_check
-  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'idea', 'video'));
+  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'idea', 'video', 'campaign'));
 -- One proposal message per owner chat for comment sets: { "<chat_ref>": "<message_ref>" }.
 alter table public.change_sets add column if not exists proposal_refs jsonb;
 
@@ -404,3 +406,26 @@ create table if not exists public.venue_backups (
   unique (venue_id, day)
 );
 create index if not exists venue_backups_day_idx on public.venue_backups (day desc, venue_id);
+
+-- Campaigns (2026-12-22, src/campaigns/): one row per venue, occasion and year. The site part and the posts are change sets with source
+-- 'campaign'; plan holds the offer, the banner and the posts, result the report's numbers and the owner's answer (read next year).
+-- Server-only (policies.sql). Apply only this: npm run db:apply -- supabase/migrations/2026-12-22-campaigns.sql
+create table if not exists public.campaigns (
+  id uuid primary key default gen_random_uuid(),
+  venue_id uuid not null references public.venues(id) on delete cascade,
+  occasion text not null,
+  year integer not null,
+  status text not null check (status in ('drafting', 'failed', 'proposed', 'approved', 'declined', 'expired', 'cancelled', 'reported')),
+  title_bg text not null default '',
+  title_en text not null default '',
+  starts_on date not null,
+  ends_on date not null,
+  main_set_id uuid references public.change_sets(id) on delete set null,
+  plan jsonb,
+  result jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (venue_id, occasion, year)
+);
+create index if not exists campaigns_status_idx on public.campaigns (status, created_at desc);
+create index if not exists campaigns_main_set_idx on public.campaigns (main_set_id);

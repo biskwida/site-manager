@@ -25,6 +25,9 @@ import { billingUrl, effectiveLimit, entitlement } from "../billing/entitlements
 import type { Feature } from "../billing/plans";
 import { PREVIEW_CHANGE_LIMIT } from "../billing/preview";
 import { BulkSchema, CancelSchema, CheckAllergensSchema, ListSchema, ProposeSchema, ScheduleSchema, UndoSchema, type ChangeInput } from "./tool-schemas";
+import { campaignTools } from "./campaign-tools";
+import { settleCampaign } from "../campaigns/settle";
+import type { CardProps } from "../visual/card";
 import { boostTools, type InstagramAccess } from "./boost-tools";
 import { commentTools, isCommentReplySet } from "./comment-tools";
 import { socialTools } from "./social-tools";
@@ -64,6 +67,8 @@ export interface AgentDeps {
   fetch?: typeof fetch;
   /** The picture service (photo → Instagram picture); registers make_visual when present. */
   visual?: VisualClient | null;
+  /** Draws a card with words (src/visual/card.tsx) for the campaign posts; absent = propose_campaign refuses. */
+  renderCard?: ((props: CardProps) => Promise<Uint8Array>) | null;
   /** Extra lines for this turn's memory (e.g. the media ids of pictures made), so later messages can refer to them. */
   notes?: string[];
   /** Ids of the change sets this turn created (filled by the tools). One owner message may hold several tasks, so its own proposals never block each other. */
@@ -218,8 +223,8 @@ export function makeTools(deps: AgentDeps) {
 
   /** Proposals from earlier messages block new ones: the one the owner pressed ✏️ on is replaced, any other refuses. This message's own proposals never block. */
   const ensureNoPending = async () => {
-    // Comment proposals (source "comment") and weekly post ideas (source "idea") never block a menu change and are never blocked by one.
-    const waiting = (await d.store.listChangeSets(d.venueId, { status: ["proposed"], limit: 50 })).filter((cs) => cs.chat_ref === d.chatRef && cs.source !== "comment" && !turnSets.has(cs.id));
+    // Comment proposals (source "comment"), campaigns (propose_campaign replaces its own) and weekly post ideas (source "idea") never block a menu change and are never blocked by one.
+    const waiting = (await d.store.listChangeSets(d.venueId, { status: ["proposed"], limit: 50 })).filter((cs) => cs.chat_ref === d.chatRef && cs.source !== "comment" && cs.source !== "campaign" && !turnSets.has(cs.id));
     const earlier = waiting.filter((cs) => cs.source !== "idea");
     // ✏️ on a post idea: the corrected post replaces the idea, like any other corrected proposal.
     const corrected = d.correctionFor ? waiting.find((cs) => cs.id === d.correctionFor) : undefined;
@@ -402,6 +407,9 @@ export function makeTools(deps: AgentDeps) {
         // Staff may withdraw only what their own chat proposed: an owner's proposal or scheduled change (a holiday, a price from Monday) is the owner's to cancel.
         if (d.member.role !== "owner" && cs.chat_ref !== d.chatRef) throw new Error("Only the owner can cancel a change someone else proposed or scheduled; tell the staff member to ask the owner.");
         await cancelPending(cs, tr(lang, "❌ Отказано.", "❌ Cancelled."));
+        // The site part of a campaign: the campaign goes with it, scheduled posts included.
+        const campaign = cs.source === "campaign" ? await d.store.findCampaignBySet(cs.id) : null;
+        if (campaign) await settleCampaign({ store: d.store, messenger: d.messenger, now: d.now() }, campaign);
         return { change_set_id: cs.id, status: "cancelled" };
       }),
   });
@@ -425,7 +433,7 @@ export function makeTools(deps: AgentDeps) {
 
   // Task 11 appends schedule_changes, propose_bulk_price_change, check_allergens, undo here.
   const kit: ToolKit = { attempt, site, ctx, previews, mine, propose, getSet, ensureNoPending, ensureWithinLimit, ensureEntitled, cancelledThisTurn, lang };
-  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
+  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit), ...campaignTools(d, kit)];
 }
 
 /** What the shared helpers of makeTools expose to the second group of tools. */

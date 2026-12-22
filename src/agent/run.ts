@@ -11,7 +11,7 @@ import { nowText } from "../time";
 import { appendMemory, loadMemory, NO_REPLY } from "./memory";
 import { commentsOfSet } from "../social/comments-propose";
 import { isCommentReplySet } from "./comment-tools";
-import { PHOTO_NO_CAPTION, SYSTEM_PROMPT, userMessage, type CorrectionComment, type CorrectionIdea } from "./prompt";
+import { PHOTO_NO_CAPTION, SYSTEM_PROMPT, userMessage, type CorrectionCampaign, type CorrectionComment, type CorrectionIdea } from "./prompt";
 import { makeTools, type AgentDeps } from "./tools";
 
 export interface ImageInput {
@@ -53,9 +53,11 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   // an applied proposal as still waiting ("the holiday still waits for your ✅" right after the owner applied it).
   const memoryText = memory.text ? `${memory.text}\n${await waitingNow(deps)}` : "";
   const correctionIdea = memory.correctionFor ? await correctionIdeaOf(deps, memory.correctionFor) : undefined;
+  const correctionCampaign = memory.correctionFor ? await correctionCampaignOf(deps, memory.correctionFor) : undefined;
+  const salesQuestion = await salesQuestionOf(deps, now);
   const text = userMessage({
     venueName: venue.name, slug: venue.slug, nowText: nowText(now, venue.tz), lang: deps.member.lang, role: deps.member.role,
-    memory: memoryText, correctionFor: memory.correctionFor, correctionComments, correctionIdea, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
+    memory: memoryText, correctionFor: memory.correctionFor, correctionComments, correctionIdea, correctionCampaign, salesQuestion, mediaId: input.mediaId, heldMediaIds: held, text: input.text, source: input.source,
     previewGoLive: isPreview(venue) ? goLiveLine(deps.store.billingConfig, venue.slug, lang) : undefined,
   });
   const content = [
@@ -166,6 +168,25 @@ async function correctionIdeaOf(deps: AgentDeps, setId: string): Promise<Correct
   const row = cs.changes.find((c) => c.op === "social_post")?.after as Record<string, unknown> | null | undefined;
   if (!row || typeof row.media_id !== "string") return undefined;
   return { mediaId: row.media_id, targets: Array.isArray(row.targets) ? row.targets.map(String) : [], caption: String(row.caption ?? ""), applyAt: cs.apply_at ?? null };
+}
+
+/** ✏️ on a campaign: everything propose_campaign needs to write it again. Undefined for any other set. */
+async function correctionCampaignOf(deps: AgentDeps, setId: string): Promise<CorrectionCampaign | undefined> {
+  const c = await deps.store.findCampaignBySet(setId).catch(() => null);
+  if (!c || c.venue_id !== deps.venueId || c.status !== "proposed" || !c.plan) return undefined;
+  const posts = c.plan.posts.map(({ date, time, format, headline, kicker, caption, photo_media_id }) => ({ date, time, format, headline, kicker, caption, photo_media_id }));
+  return { id: c.id, current: { title_bg: c.title_bg, title_en: c.title_en, starts_on: c.starts_on, ends_on: c.ends_on, offer: c.plan.offer, banner: c.plan.banner, posts } };
+}
+
+/** How long after a campaign report a bare "около 20" is read as its answer. */
+const SALES_ANSWER_MS = 5 * 86_400_000;
+
+/** The newest campaign report still waiting for the owner's sales answer. A failure (e.g. no table yet) never costs the turn. */
+async function salesQuestionOf(deps: AgentDeps, now: Date): Promise<{ id: string; title: string; offer: string } | undefined> {
+  if (deps.member.role !== "owner") return undefined;
+  const reported = await deps.store.listCampaigns({ venueId: deps.venueId, status: ["reported"], limit: 5 }).catch(() => []);
+  const c = reported.find((x) => x.plan?.offer && x.result && x.result.sales === null && now.getTime() - Date.parse(x.updated_at) < SALES_ANSWER_MS);
+  return c?.plan?.offer ? { id: c.id, title: c.title_en, offer: c.plan.offer.name_bg } : undefined;
 }
 
 /** Every proposal still waiting in this chat (earlier ones first, then this turn's in the order they were made), for the memory line. */

@@ -72,7 +72,7 @@ export function introLine(n: number, lang: Lang): string {
   );
 }
 
-function targetsFor(format: PostIdea["format"], social: { facebook: boolean; instagram: boolean }): SocialTarget[] {
+export function targetsFor(format: PostIdea["format"], social: { facebook: boolean; instagram: boolean }): SocialTarget[] {
   const out: SocialTarget[] = [];
   if (social.facebook) out.push(format === "story" ? "facebook_story" : "facebook_post");
   if (social.instagram) out.push(format === "story" ? "instagram_story" : "instagram_post");

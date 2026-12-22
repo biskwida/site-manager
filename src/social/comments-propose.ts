@@ -35,9 +35,12 @@ const SINGLE_COMMENT_MAX = 1500;
 export const HOLD_MAX_ATTEMPTS = 5;
 /** A comment proposal waits a day for the owners (spec); every other proposal keeps the 2 hours of src/tick.ts. */
 export const COMMENT_PROPOSAL_TTL_MS = 24 * HOUR;
+/** A campaign is a bigger decision, brought up weeks ahead: three days to think. */
+export const CAMPAIGN_PROPOSAL_TTL_MS = 72 * HOUR;
 const DEFAULT_TTL_MS = 2 * HOUR;
 export function proposalTtlMs(source: ChangeSource): number {
   // A weekly post idea (src/social/post-ideas) waits a day too: it arrives unasked, Monday morning.
+  if (source === "campaign") return CAMPAIGN_PROPOSAL_TTL_MS;
   return source === "comment" || source === "idea" ? COMMENT_PROPOSAL_TTL_MS : DEFAULT_TTL_MS;
 }
 export function proposalTtlHours(source: ChangeSource): number {

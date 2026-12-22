@@ -11,6 +11,7 @@
 //   and neither does a set made only of set_comment_mode rows: choosing how to hear about comments is not a site change.
 // - A set made only of boost_plan rows never counts either: in phase 1 ✅ only saves an ad plan, nothing changes anywhere.
 // - Sets with source "restore" (a daily backup put back, src/backup/restore.ts) never count either: like undo, a safety feature.
+// - Sets with source "idea" (weekly post ideas) and "campaign" (a campaign and its posts) never count: Claudia brought them up.
 // - Rejected, expired and cancelled sets never reached `applied`, so they do not count.
 // - The month is the calendar month in the venue's time zone (venue.tz, e.g. Europe/Sofia).
 // - Venue.change_limit null = unlimited (the default).
@@ -48,7 +49,7 @@ export const COMMENT_LIMIT_DEFAULT = 300;
  * ad plan), keeps its source and is exempt.
  */
 export function countsTowardLimit(source: ChangeSource, rows?: readonly Pick<Change, "op">[]): boolean {
-  if (source === "undo" || source === "auto" || source === "comment" || source === "restore" || source === "idea") return false;
+  if (source === "undo" || source === "auto" || source === "comment" || source === "restore" || source === "idea" || source === "campaign") return false;
   if (!rows || rows.length === 0) return true;
   return !(rows.every((r) => r.op === "set_comment_mode") || rows.every((r) => r.op === "boost_plan"));
 }

@@ -1,4 +1,5 @@
 // src/store/types.ts
+import type { Campaign, CampaignPatch, CampaignStatus, NewCampaign } from "../campaigns/types";
 import type {
   BusinessType, Category, Change, ChangeSet, ChangeSetStatus, ChangeSource, ChatLang, CommentMode, CommentNetwork, Conversation, DeployInfo, DeployStatus, Item, Lang, Media, Member, Role, CreatedVia, SiteMode, SitePlatform, SiteState, SiteTextKey, TemplateId, TrialReminder, Venue, VenueStatus, WeekHours,
 } from "../domain/types";
@@ -49,6 +50,7 @@ export interface NewVenue {
   /** Label restyled pictures as AI-made; default false. */
   ai_label?: boolean;
   post_ideas?: boolean;
+  campaigns?: boolean;
   tz?: string;
   default_lang?: Lang;
   theme?: Venue["theme"];
@@ -112,7 +114,7 @@ export type ChangeSetPatch = Partial<Pick<ChangeSet, "status" | "apply_at" | "re
 export type VenuePatch = Partial<Pick<Venue,
   "slug" | "name" | "tagline_bg" | "tagline_en" | "about_bg" | "about_en" | "address" | "phone" | "maps_url" | "instagram" |
   "hours" | "tz" | "default_lang" | "theme" | "template" | "business_type" | "status" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" |
-  "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" |
+  "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" | "campaigns" |
   "plan" | "billing_status" | "trial_started_at" | "trial_ends_at" | "past_due_since" | "stripe_customer_id" | "stripe_subscription_id" | "trial_reminder_sent" | "website_fee_paid">>;
 
 export interface InviteSummary {
@@ -625,4 +627,24 @@ export interface Store {
   readMediaObject(storagePath: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
   /** Puts a photo file back at its path (overwriting), for a restore whose photo row was deleted with its file. */
   writeMediaObject(storagePath: string, bytes: Uint8Array, contentType: string): Promise<void>;
+}
+
+// --- Campaigns (appended 2026-12-22; supabase/migrations/2026-12-22-campaigns.sql, src/campaigns/) ---
+export interface ListCampaignsOpts {
+  venueId?: string;
+  status?: CampaignStatus[];
+  /** Default 200, newest first. */
+  limit?: number;
+}
+// Declaration merging: the Store interface above gains the campaign methods.
+export interface Store {
+  /** Creates a campaign; null when the venue already has one for this occasion and year (of two ticks only one gets the row). */
+  createCampaign(c: NewCampaign): Promise<Campaign | null>;
+  getCampaign(id: string): Promise<Campaign | null>;
+  /** The campaign whose site part (main_set_id) is this change set; null = none. */
+  findCampaignBySet(setId: string): Promise<Campaign | null>;
+  listCampaigns(opts: ListCampaignsOpts): Promise<Campaign[]>;
+  /** Moves a campaign from one status to another in ONE conditional update; true for the only caller that did it. */
+  claimCampaign(id: string, from: CampaignStatus, to: CampaignStatus): Promise<boolean>;
+  updateCampaign(id: string, patch: CampaignPatch): Promise<void>;
 }

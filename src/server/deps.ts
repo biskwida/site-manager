@@ -25,7 +25,8 @@ import { seedDemo } from "../seed/demo";
 import { InMemoryStore } from "../store/memory";
 import { SupabaseStore } from "../store/supabase";
 import type { Store } from "../store/types";
-import { runTick } from "../tick";
+import { runTick, type TickDeps } from "../tick";
+import { writeCampaign } from "../campaigns/writer";
 import { resolveSecretKey } from "../destinations/secrets";
 import { withDestinationSync } from "../destinations/store-hook";
 import type { SyncDeps } from "../destinations/sync";
@@ -80,6 +81,7 @@ export interface ServerDeps {
   /** Comment reply drafting for the tick; null when integrations are off. */
   comments: { draft: DraftFn } | null;
   /** Weekly post ideas for the tick; null without an API key or integrations. */
+  campaigns: TickDeps["campaigns"];
   postIdeas: { ideas: IdeasFn; render: (p: CardProps) => Promise<Uint8Array> } | null;
   /** The free trial's end and reminders for the tick; null while BILLING_ENABLED is off. */
   billing: TrialBilling | null;
@@ -165,8 +167,11 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const comments = sync ? { draft: (ctx: Parameters<DraftFn>[0]) => draftReply(anthropic, { model: config.commentDraftModel, classify: classifyLang }, ctx) } : null;
   // Weekly post ideas need the model (no fallback text: a week without a usable answer is skipped) and the social integrations.
   // The renderer (next/og, fonts) is loaded only when the tick draws a card.
-  const postIdeas = sync && anthropic
-    ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p) }
+  const renderCard = async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p);
+  const postIdeas = sync && anthropic ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: renderCard } : null;
+  // Campaigns also run for a venue without Facebook or Instagram (the site part alone).
+  const campaigns: TickDeps["campaigns"] = anthropic
+    ? { write: (ctx) => writeCampaign(anthropic, { model: config.campaignModel }, ctx), render: renderCard, insights: sync ? (venueId) => instagramAccess(sync, venueId) : null }
     : null;
   const transcribe =
     o.transcribe !== undefined ? o.transcribe : config.sttApiKey ? makeTranscriber({ apiKey: config.sttApiKey, baseUrl: config.sttBaseUrl, model: config.sttModel }) : null;
@@ -281,7 +286,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     const social = sync ? await socialConnections(s, r.venueId).catch(() => null) : null;
     try {
       await runTurn(
-        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
+        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
         { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, replyTo: r.replyTo },
         { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey || undefined },
         o.client,
@@ -294,7 +299,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const outbound: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
   const blobs = config.backupS3 ? new S3BlobStore(config.backupS3) : isMemory ? new MemoryBlobStore() : null;
   const backups: BackupDeps | null = blobs ? { store: store2, blobs, keep: config.backupKeep, hour: config.backupHour } : null;
-  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, postIdeas, billing, backups, fetch: outbound, moderate, notifyOps };
+  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, postIdeas, campaigns, billing, backups, fetch: outbound, moderate, notifyOps };
 }
 
 // On globalThis, not a module variable: `next dev` (HMR, separate route bundles) then shares one in-memory store between pages and API routes.

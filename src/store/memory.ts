@@ -1,9 +1,10 @@
 // src/store/memory.ts
+import type { Campaign, CampaignPatch, CampaignStatus, NewCampaign } from "../campaigns/types";
 import type { BillingConfig } from "../billing/entitlements";
 import { applyChanges } from "../domain/changes";
 import { COMMENT_LIMIT_DEFAULT, countsTowardLimit } from "../domain/limits";
 import type { Category, ChangeSet, ChatLang, Conversation, DeployInfo, DeployStatus, Item, Media, Member, Role, SiteMode, SiteState, SiteTextKey, TrialReminder, Venue, VenueStatus } from "../domain/types";
-import { type BackupRecord, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
+import { type BackupRecord, type ListCampaignsOpts, DEFAULT_HOURS, extensionFor, newInviteCode, newToken, PUBLISH_CLAIM_TTL_MS, type ChangeSetPatch, type ExpiredTimer, type NewCategory, type NewChangeSet, type NewItem, type NewVenue, type Store, type VenuePatch, SlugTakenError, type Destination, type DestinationKind, type DestinationPatch, type DestinationSync, type DestinationWithSecrets, type NewDestination, type NewSync, type SyncPatch, type ListSyncsOpts, type ApplyResult, checkLimitValue, checkMemberLang, CONFIG_KEY_RE, newConfirmationCode, type DataDeletionRequest, type DeletionProvider, type ListCommentsOpts, type NewSocialComment, type SocialComment, type SocialCommentPatch, COMMENT_REDACTED, redactCommentRow, type VenueSurroundings } from "./types";
 import { limitBlocks } from "./usage";
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -77,6 +78,7 @@ export class InMemoryStore implements Store {
       ai_label: v.ai_label ?? false,
       post_ideas: v.post_ideas ?? true,
       last_post_ideas_at: null,
+      campaigns: v.campaigns ?? true,
       tz: v.tz ?? "Europe/Sofia",
       default_lang: v.default_lang ?? "bg",
       theme: clone(v.theme ?? { accent: "#2f6b4f" }),
@@ -174,6 +176,7 @@ export class InMemoryStore implements Store {
     for (const [did, d] of this.destinations) if (d.venue_id === id) this.destinations.delete(did);
     for (const [sid, s] of this.syncs) if (s.venue_id === id) this.syncs.delete(sid);
     for (const [cid, c] of this.comments) if (c.venue_id === id) this.comments.delete(cid);
+    for (const [cid, c] of this.campaigns) if (c.venue_id === id) this.campaigns.delete(cid);
     this.surroundings.delete(id);
     for (const [k, r] of this.venueUsers) if (r.venue_id === id) this.venueUsers.delete(k);
     for (const [k, r] of this.accountInvites) if (r.venue_id === id) this.accountInvites.delete(k);
@@ -832,5 +835,43 @@ export class InMemoryStore implements Store {
   }
   async writeMediaObject(storagePath: string, bytes: Uint8Array) {
     this.files.set(storagePath, new Uint8Array(bytes));
+  }
+
+  // --- Campaigns (appended 2026-12-22) ---
+  campaigns = new Map<string, Campaign>();
+  async createCampaign(c: NewCampaign) {
+    this.site(c.venue_id);
+    if ([...this.campaigns.values()].some((x) => x.venue_id === c.venue_id && x.occasion === c.occasion && x.year === c.year)) return null;
+    const at = this.clock();
+    const row: Campaign = { ...clone(c), id: crypto.randomUUID(), main_set_id: null, plan: null, result: null, created_at: at, updated_at: at };
+    this.campaigns.set(row.id, row);
+    return clone(row);
+  }
+  async getCampaign(id: string) {
+    const c = this.campaigns.get(id);
+    return c ? clone(c) : null;
+  }
+  async findCampaignBySet(setId: string) {
+    const c = [...this.campaigns.values()].find((x) => x.main_set_id === setId);
+    return c ? clone(c) : null;
+  }
+  async listCampaigns(opts: ListCampaignsOpts) {
+    return [...this.campaigns.values()]
+      .filter((c) => (!opts.venueId || c.venue_id === opts.venueId) && (!opts.status || opts.status.includes(c.status)))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, opts.limit ?? 200)
+      .map(clone);
+  }
+  async claimCampaign(id: string, from: CampaignStatus, to: CampaignStatus) {
+    const c = this.campaigns.get(id);
+    if (!c || c.status !== from) return false;
+    c.status = to;
+    c.updated_at = this.clock();
+    return true;
+  }
+  async updateCampaign(id: string, patch: CampaignPatch) {
+    const c = this.campaigns.get(id);
+    if (!c) throw new Error(`campaign ${id} not found`);
+    Object.assign(c, clone(patch), { updated_at: this.clock() });
   }
 }

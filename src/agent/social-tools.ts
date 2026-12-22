@@ -7,7 +7,7 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { storyBackground } from "../domain/color";
 import { previewPictures } from "../domain/social-preview";
-import { SOCIAL_TARGETS, type Change, type SocialPostRow, type SocialTarget } from "../domain/types";
+import { SOCIAL_TARGETS, type Change, type Lang, type SocialPostRow, type SocialTarget, type Theme } from "../domain/types";
 import type { Store } from "../store/types";
 import { igFeedImage, storyImage } from "./social-image";
 import { deliverProposal, proposalText, type ToolDeps, type ToolKit } from "./tools";
@@ -61,9 +61,59 @@ export function isVideo(m: { storage_path: string; public_url: string }): boolea
   return /\.(mp4|mov)$/i.test(m.storage_path) || /\.(mp4|mov)(\?|$)/i.test(m.public_url);
 }
 
+/**
+ * The caption as it goes out. A restyled picture is AI-made, so it is always labelled: the suffix in the owner's language (in code,
+ * never by the agent) and Instagram's own AI label. Meta cuts reach for unlabelled realistic AI images (Dec 2026) and EU AI Act
+ * art. 50(4) requires the label. No setting turns this off; the venue's old ai_label flag is no longer read here.
+ */
+export function aiCaption(m: { storage_path: string; public_url: string }, text: string, lang: Lang): { caption: string; ai_generated?: true } {
+  const typed = text.trim();
+  if (isVideo(m) || !m.storage_path.includes("/restyle/")) return { caption: typed };
+  // A caption the agent already ended with the label (either language) is left as it is, so the label is never doubled.
+  return { caption: typed + (Object.values(AI_LABEL).some((l) => typed.endsWith(l)) ? "" : AI_LABEL[lang]), ai_generated: true };
+}
+
 /** A JPEG by its stored file name or URL (Telegram photos are JPEG; Instagram accepts nothing else). */
-function isJpeg(m: { storage_path: string; public_url: string }): boolean {
+export function isJpeg(m: { storage_path: string; public_url: string }): boolean {
   return /\.jpe?g$/i.test(m.storage_path) || /\.jpe?g(\?|$)/i.test(m.public_url);
+}
+
+/**
+ * The copies a photo needs for its places, written on `row`: Instagram's feed takes 4:5..1.91:1 only, so a taller or wider photo is
+ * padded; stories are 9:16, so the whole photo goes on the venue's colour. Made before ✅, so what is approved is what is published.
+ * Throws what the agent should tell the owner.
+ */
+export async function preparePictures(d: Pick<ToolDeps, "store" | "venueId" | "fetch">, theme: Theme, row: SocialPostRow): Promise<void> {
+  if (!/^https:\/\//.test(row.image_url)) throw new Error("This photo has no public https address, so Facebook and Instagram cannot fetch it (offline storage). Tell the owner posting works on the hosted site.");
+  const feed = row.targets.includes("instagram_post");
+  const stories = row.targets.some((t) => t.endsWith("_story"));
+  if (!feed && !stories) return;
+  // Read once: the Instagram feed shape and the story picture both come from these bytes.
+  const bytes = await readPhoto(d.fetch ?? fetch, row.image_url);
+  if (bytes === "too_large") throw new Error("This photo is larger than 8 MB, Instagram's limit; ask the owner to send it again as a regular photo (not as a file) or a smaller one.");
+  if (!bytes) throw new Error("Could not read the photo to prepare it for posting; try again in a moment.");
+  if (feed) {
+    const shape = await igFeedImage(bytes);
+    if (shape.kind === "unreadable") throw new Error(UNREADABLE);
+    if (shape.kind === "unavailable") throw new Error(`Instagram feed posts must be between 4:5 (portrait) and 1.91:1 (landscape); this photo is outside that and cannot be padded on this server. Ask the owner for a less ${shape.ratio === "4:5" ? "tall" : "wide"} photo, or post it as a story or to Facebook only.`);
+    if (shape.kind === "padded") {
+      const copy = await d.store.saveMedia(d.venueId, shape.bytes, "image/jpeg");
+      if (!/^https:\/\//.test(copy.public_url)) throw new Error("The padded copy for Instagram has no public https address (offline storage).");
+      row.ig_feed_image_url = copy.public_url;
+      row.ig_feed_ratio = shape.ratio;
+    }
+  }
+  if (stories) {
+    // A photo that already is 9:16 is used as it is, and so is any photo on a server without sharp (stories published the original
+    // before there was a copy).
+    const story = await storyImage(bytes, storyBackground(theme));
+    if (story.kind === "unreadable") throw new Error(UNREADABLE);
+    if (story.kind === "made") {
+      const copy = await d.store.saveMedia(d.venueId, story.bytes, "image/jpeg");
+      if (!/^https:\/\//.test(copy.public_url)) throw new Error("The 9:16 story copy has no public https address (offline storage).");
+      row.story_image_url = copy.public_url;
+    }
+  }
 }
 
 export function socialTools(d: ToolDeps, k: ToolKit) {
@@ -90,13 +140,7 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         if (!/^https:\/\//.test(m.public_url)) throw new Error("This photo has no public https address, so Facebook and Instagram cannot fetch it (offline storage). Tell the owner posting works on the hosted site.");
         const video = isVideo(m);
         if (video && targets.includes("facebook_story")) throw new Error("Facebook video stories are not supported yet: nothing was proposed. Offer the owner an Instagram story (instagram_story) or a Facebook video post (facebook_post) instead.");
-        // A restyled picture is AI-made, so it is always labelled: the suffix in the owner's language (in code, never by the agent) and
-        // Instagram's own AI label. Meta cuts reach for unlabelled realistic AI images (Dec 2026) and EU AI Act art. 50(4) requires the label.
-        // No setting turns this off; the venue's old ai_label flag is no longer read here.
-        const labelled = !video && m.storage_path.includes("/restyle/");
-        const typed = input.caption.trim();
-        // A caption the agent already ended with the label (either language) is left as it is, so the label is never doubled.
-        const caption = typed + (labelled && !Object.values(AI_LABEL).some((l) => typed.endsWith(l)) ? AI_LABEL[k.lang] : "");
+        const { caption, ai_generated } = aiCaption(m, input.caption, k.lang);
         if (!video && targets.some((t) => t.startsWith("instagram_")) && !isJpeg(m)) throw new Error("Instagram accepts only JPEG photos and this one is not a JPEG. Ask the owner to send it as a regular photo (not as a file), or post it to Facebook only.");
         if (targets.includes("instagram_post")) {
           if (Array.from(caption).length > IG_CAPTION_MAX) throw new Error(`The caption is longer than Instagram's 2,200 characters; shorten it.`);
@@ -107,38 +151,9 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
         await k.ensureWithinLimit();
         await k.ensureNoPending();
         const s = await k.site();
-        const row: SocialPostRow = { media_id: m.id, image_url: m.public_url, caption, targets, ...(labelled ? { ai_generated: true } : {}), ...(video ? { video: true } : {}) };
-        const stories = targets.some((t) => t.endsWith("_story"));
+        const row: SocialPostRow = { media_id: m.id, image_url: m.public_url, caption, targets, ...(ai_generated ? { ai_generated } : {}), ...(video ? { video: true } : {}) };
         // A video is published as it is (Instagram checks its length and shape when it processes it): no padded or 9:16 copy.
-        if (!video && (targets.includes("instagram_post") || stories)) {
-          // Read once: the Instagram feed shape and the story picture both come from these bytes.
-          const bytes = await readPhoto(d.fetch ?? fetch, m.public_url);
-          if (bytes === "too_large") throw new Error("This photo is larger than 8 MB, Instagram's limit; ask the owner to send it again as a regular photo (not as a file) or a smaller one.");
-          if (!bytes) throw new Error("Could not read the photo to prepare it for posting; try again in a moment.");
-          if (targets.includes("instagram_post")) {
-            // Instagram's feed takes 4:5..1.91:1 only: pad a taller or wider photo now, so the preview says so and the push only publishes.
-            const shape = await igFeedImage(bytes);
-            if (shape.kind === "unreadable") throw new Error(UNREADABLE);
-            if (shape.kind === "unavailable") throw new Error(`Instagram feed posts must be between 4:5 (portrait) and 1.91:1 (landscape); this photo is outside that and cannot be padded on this server. Ask the owner for a less ${shape.ratio === "4:5" ? "tall" : "wide"} photo, or post it as a story or to Facebook only.`);
-            if (shape.kind === "padded") {
-              const copy = await d.store.saveMedia(d.venueId, shape.bytes, "image/jpeg");
-              if (!/^https:\/\//.test(copy.public_url)) throw new Error("The padded copy for Instagram has no public https address (offline storage).");
-              row.ig_feed_image_url = copy.public_url;
-              row.ig_feed_ratio = shape.ratio;
-            }
-          }
-          if (stories) {
-            // Stories are 9:16: the whole photo on the café's colour. A photo that already is 9:16 is used as it is, and so is any
-            // photo on a server without sharp (stories published the original before there was a copy).
-            const story = await storyImage(bytes, storyBackground(s.venue.theme));
-            if (story.kind === "unreadable") throw new Error(UNREADABLE);
-            if (story.kind === "made") {
-              const copy = await d.store.saveMedia(d.venueId, story.bytes, "image/jpeg");
-              if (!/^https:\/\//.test(copy.public_url)) throw new Error("The 9:16 story copy has no public https address (offline storage).");
-              row.story_image_url = copy.public_url;
-            }
-          }
-        }
+        if (!video) await preparePictures(d, s.venue.theme, row);
         const change: Change = { position: 0, op: "social_post", entity: "social_post", entity_id: m.id, before: null, after: row as unknown as Change["after"] };
         const p = k.previews(s, [change]);
         const cs = await d.store.createChangeSet({ venue_id: d.venueId, chat_ref: d.chatRef, summary_bg: input.summary_bg, summary_en: input.summary_en, ...p, source: d.source ?? "text", status: "proposed", changes: [change] });

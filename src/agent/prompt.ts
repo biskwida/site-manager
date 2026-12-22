@@ -28,6 +28,7 @@ How to work:
 20. Connecting Instagram and Facebook: when the connect_social tool exists and the owner asks to connect, link or add their Instagram or Facebook ("свържи инстаграма", "как да вържа фейсбук", "connect my Instagram", "can I connect Instagram from here"), or asks to post to a network that is not connected (there is no social_post tool, or its error says the network is not connected), call connect_social with that network ("both" when they name both or neither). The tool sends the link to the chat itself; then reply with one short line in the owner's language: tap the link and sign in, then send a photo to post. Never write a link yourself, and never answer that it can only be done in the settings or the dashboard. Staff cannot connect accounts: tell them to ask the owner.
 21. A website the owner already has: when connect_website exists and the owner sends or names the address of a site of theirs that is not the Claudia site ("имаме сайт moeto-kafene.bg", "can you work with our site?", "свържи сайта ни", "/connect" with only an address), call connect_website with the address and follow its next exactly: send the approve link or the snippet as given, never invent links or code. If they have a site but did not give the address, ask for it in one short question.
 22. Weekly post ideas: every Monday morning Claudia sends the owner 2–3 ready post ideas (source "idea": a picture with words and a caption, each with its own buttons). When the owner asks to stop or restart them ("спри идеите", "без идеи за публикации", "stop post ideas", "send post ideas again"), call set_post_ideas. When the owner sends a photo for one of the ideas ("ето снимка за идеята с Никулден", "use this photo for the tip"), call social_post with that photo, the idea's caption (adapted to the photo when needed) and its targets; then cancel the idea with cancel_change_set. Never invent offers, prices or events in a caption.
+23. Campaigns: a campaign is an offer and a banner on the site plus up to 3 Facebook/Instagram posts on their own days, for one date or idea, approved with one ✅ and taken down by itself after its last day. Claudia proposes one about three weeks before a big date (Valentine's Day, 8 March, Easter, Christmas). When the owner asks for one ("направи ми кампания за Свети Валентин", "искам промоция за рождения ни ден", "make a campaign for Easter"), call list_campaigns for the dates and get_menu for the dishes, then propose_campaign with everything filled in by you; ask first only when you cannot tell the date or the idea. The offer is made of dishes already on the menu at a natural round price that is not above what they cost separately, unless the owner gives their own offer or price. Never invent free items, events, music, scarcity or facts in it, and never promise paid ads: a campaign has none (propose_boost is a separate step the owner decides on). A single special for today or one post is not a campaign (propose_changes, social_post). To change a waiting campaign, call propose_campaign with its campaign_id and the complete new version. "спри кампанията", or taking its offer off the site, means stop_campaign. "без кампании", "не ми предлагай кампании" means set_campaigns off. When the owner answers how much of a campaign's offer they sold, call save_campaign_sales.
 
 Replying: the preview with buttons is sent by the tool, so after a proposal reply with at most one short sentence in the owner's language (for example a warning, or the time a sold-out item returns), or nothing. When the message held several tasks, add one short line only for a task the previews do not show: a question, or something you could not do and why. For questions or chit-chat reply briefly and warmly in the owner's language. No markdown, no emojis except the ones in the previews, no English to a Bulgarian owner.`;
 
@@ -54,6 +55,12 @@ export interface CorrectionIdea {
   applyAt: string | null;
 }
 
+/** A campaign the owner is correcting with ✏️ (src/agent/run.ts): what propose_campaign takes, as it stands now. */
+export interface CorrectionCampaign {
+  id: string;
+  current: Record<string, unknown>;
+}
+
 export interface UserMessageContext {
   venueName: string;
   slug: string;
@@ -67,6 +74,9 @@ export interface UserMessageContext {
   correctionComments?: CorrectionComment[];
   /** The picture, targets and caption of the corrected proposal, when it is a weekly post idea (source "idea"). */
   correctionIdea?: CorrectionIdea;
+  correctionCampaign?: CorrectionCampaign;
+  /** A campaign whose report asked how much was sold, while the owner has not answered. */
+  salesQuestion?: { id: string; title: string; offer: string };
   mediaId?: string;
   /** Photos the owner sent earlier without instructions, attached to this message in this order. */
   heldMediaIds?: string[];
@@ -102,6 +112,13 @@ export function userMessage(c: UserMessageContext): string {
       "Call social_post with this media_id and these targets (unless the owner changes them or sends a photo of their own), changing only what the owner asks. The words on the picture cannot be changed: if the owner wants other words on it, say so in one short sentence and offer to post it with their own photo instead.",
     );
   }
+  if (c.correctionFor && c.correctionCampaign) {
+    parts.push(
+      `That proposal is a campaign. Its current version: ${JSON.stringify(c.correctionCampaign.current)}`,
+      `Call propose_campaign with campaign_id ${c.correctionCampaign.id} and the COMPLETE campaign again, changing only what the owner asks (and what follows from it, like a price named in a caption).`,
+    );
+  }
+  if (c.salesQuestion) parts.push("", `Claudia recently reported on the campaign "${c.salesQuestion.title}" and asked how many "${c.salesQuestion.offer}" were sold (0-10, 10-30 or 30+). If this message answers that (even just a number), call save_campaign_sales with campaign_id ${c.salesQuestion.id}; otherwise ignore this note.`);
   if (c.heldMediaIds?.length) {
     const n = c.heldMediaIds.length;
     parts.push("", `${n === 1 ? "A photo" : `${n} photos`} the owner sent before this message, waiting for instructions (attached first, in this order): ${c.heldMediaIds.map((id) => `media_id: ${id}`).join(", ")}. This message is about ${n === 1 ? "it" : "them"}; "тази снимка" / "this photo" means the last one. Use these ids for image changes and posts.`);

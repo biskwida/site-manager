@@ -12,6 +12,8 @@ import { limitReachedLine, usageLine } from "./bot/limit";
 import { channelOf, isMetaChannel } from "./channels/ref";
 import { formatDateTime } from "./time";
 import { COMMENT_POST_WINDOW_MS, pollVenueComments, purgeOldComments } from "./social/comments-poll";
+import { runCampaigns, type CampaignRunDeps } from "./campaigns/run";
+import { settleOpenCampaigns } from "./campaigns/settle";
 import { runPostIdeas, type PostIdeasDeps } from "./social/post-ideas/run";
 import { COMMENT_SET_MAX_ROWS, commentsOfSet, proposalTargets, proposalTtlHours, proposalTtlMs, proposeForComments } from "./social/comments-propose";
 import type { DraftFn } from "./social/comments-draft";
@@ -42,6 +44,8 @@ export interface TickDeps {
   backups?: BackupDeps | null;
   /** Weekly post ideas (src/social/post-ideas): the model call and the card renderer; null/undefined = no ideas are sent. */
   postIdeas?: Pick<PostIdeasDeps, "ideas" | "render"> | null;
+  /** Campaigns around holidays (src/campaigns): the model call, the card renderer and Instagram's numbers; null/undefined = none are proposed or reported. */
+  campaigns?: Pick<CampaignRunDeps, "write" | "render" | "insights"> | null;
   /** The app's public base URL (PUBLIC_BASE_URL), for the dashboard link of the Google notices; absent = those notices are not sent. */
   baseUrl?: string;
   /**
@@ -87,6 +91,9 @@ export interface TickReport {
   backup_failed?: string[];
   /** Venue ids that got their weekly post ideas this tick (global tick only). */
   post_ideas?: string[];
+  /** Venue ids that got a campaign proposal / a campaign report this tick (global tick only). */
+  campaigns_proposed?: string[];
+  campaigns_reported?: string[];
 }
 
 const HOUR = 3_600_000;
@@ -106,7 +113,7 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   const now = d.now.toISOString();
   const report: TickReport = { applied: [], auto: [], reminded: [], expired: [], deployed: [], deployFailed: [], cleaned: [], limited: [] };
 
-  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets and post ideas 24 h, and
+  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets and post ideas 24 h, campaigns 72 h, and
   //    every owner who got a comment set's buttons is told; its comments become expired.
   const cutoff = new Date(d.now.getTime() - PROPOSAL_TTL_MS).toISOString();
   for (const cs of await d.store.listProposedBefore(cutoff, d.venueId)) {
@@ -124,6 +131,14 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
       }
     }
     if (cs.source === "comment") for (const c of await commentsOfSet(d.store, cs)) await d.store.updateComment(c.id, { status: "expired" });
+  }
+
+  // 1b. Campaigns follow their main change set (src/campaigns/settle.ts): decided on the dashboard, expired above, or taken back with an
+  //     undo. Before step 2, so a stopped campaign's next post does not go out.
+  try {
+    await settleOpenCampaigns({ store: d.store, messenger: d.messenger, now: d.now }, d.venueId);
+  } catch (e) {
+    console.error("[tick] settling campaigns failed:", e instanceof Error ? e.name : "error");
   }
 
   // 2. Due scheduled sets.
@@ -341,6 +356,13 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     } catch (e) {
       console.error("[tick] post ideas failed:", e instanceof Error ? e.name : "error");
     }
+  }
+  // 13. Campaigns (2026-12-22, src/campaigns/run.ts): global tick only, in the venue's daytime. The report of one that ended, and the
+  //     proposal of the next date worth one, about three weeks ahead. One ✅ sets it all up; nothing happens before it.
+  if (!d.venueId && d.campaigns && d.messenger) {
+    const r = await runCampaigns({ store: d.store, messenger: d.messenger, now: d.now, ...d.campaigns, billing: d.billing?.config ?? null, log: d.sync?.log });
+    if (r.proposed.length) report.campaigns_proposed = r.proposed;
+    if (r.reported.length) report.campaigns_reported = r.reported;
   }
   return report;
 }
