@@ -1289,5 +1289,35 @@ export function storeContract(
         await s.deleteVenue(v.id);
       }
     });
+
+    it("campaigns: one per venue, occasion and year; a status moves once; found by its main set; gone with the venue", async () => {
+      const s = await make();
+      const v = await s.createVenue({ slug: "t-camp", name: "Camp" });
+      try {
+        expect((await s.getVenue(v.id)).campaigns).toBe(true);
+        await s.updateVenue(v.id, { campaigns: false });
+        expect((await s.getVenue(v.id)).campaigns).toBe(false);
+        const row = { venue_id: v.id, occasion: "valentines", year: 2027, status: "drafting" as const, title_bg: "Свети Валентин", title_en: "Valentine's Day", starts_on: "2027-02-10", ends_on: "2027-02-14" };
+        const both = await Promise.all([s.createCampaign(row), s.createCampaign(row)]);
+        const c = both.find((x) => x !== null)!;
+        expect(both.filter((x) => x !== null)).toHaveLength(1);
+        expect(c).toMatchObject({ ...row, main_set_id: null, plan: null, result: null });
+        expect(await s.createCampaign({ ...row, year: 2028 })).not.toBeNull();
+        const claims = await Promise.all([s.claimCampaign(c.id, "drafting", "proposed"), s.claimCampaign(c.id, "drafting", "proposed")]);
+        expect(claims.filter(Boolean)).toHaveLength(1);
+        const cs = await s.createChangeSet({ venue_id: v.id, chat_ref: null, summary_bg: "а", summary_en: "a", preview_bg: "а", preview_en: "a", source: "campaign", status: "proposed", changes: [] });
+        await s.updateCampaign(c.id, { main_set_id: cs.id, plan: { offer: null, banner: { bg: "б", en: "b" }, posts: [] } });
+        expect(await s.findCampaignBySet(cs.id)).toMatchObject({ id: c.id, status: "proposed", plan: { banner: { en: "b" } } });
+        expect(await s.findCampaignBySet(crypto.randomUUID())).toBeNull();
+        expect((await s.listCampaigns({ venueId: v.id, status: ["proposed"] })).map((x) => x.id)).toEqual([c.id]);
+        expect(await s.listCampaigns({ venueId: v.id })).toHaveLength(2);
+        expect(await s.getCampaign(crypto.randomUUID())).toBeNull();
+        expect(await s.applyChangeSet(cs.id, NOW)).toBe("applied"); // a set without rows still applies
+        await s.deleteVenue(v.id);
+        expect(await s.getCampaign(c.id)).toBeNull();
+      } finally {
+        await s.deleteVenue(v.id);
+      }
+    });
   });
 }

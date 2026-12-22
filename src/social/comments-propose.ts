@@ -35,11 +35,16 @@ const SINGLE_COMMENT_MAX = 1500;
 export const HOLD_MAX_ATTEMPTS = 5;
 /** A comment proposal waits a day for the owners (spec); every other proposal keeps the 2 hours of src/tick.ts. */
 export const COMMENT_PROPOSAL_TTL_MS = 24 * HOUR;
+/** A campaign is a bigger decision, brought up weeks ahead: three days to think. */
+export const CAMPAIGN_PROPOSAL_TTL_MS = 72 * HOUR;
 const DEFAULT_TTL_MS = 2 * HOUR;
 /** A season package is proposed weeks ahead, unasked: it waits three days. */
 const SEASON_TTL_MS = 72 * HOUR;
 export function proposalTtlMs(source: ChangeSource): number {
-  return source === "comment" ? COMMENT_PROPOSAL_TTL_MS : source === "season" ? SEASON_TTL_MS : DEFAULT_TTL_MS;
+  // A weekly post idea (src/social/post-ideas) waits a day too: it arrives unasked, Monday morning.
+  if (source === "campaign") return CAMPAIGN_PROPOSAL_TTL_MS;
+  if (source === "season") return SEASON_TTL_MS;
+  return source === "comment" || source === "idea" ? COMMENT_PROPOSAL_TTL_MS : DEFAULT_TTL_MS;
 }
 export function proposalTtlHours(source: ChangeSource): number {
   return proposalTtlMs(source) / HOUR;

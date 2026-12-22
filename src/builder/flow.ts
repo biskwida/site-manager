@@ -199,7 +199,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
     await takePhoto(d, m, member, venue, chat);
     return;
   }
-  if (m.kind === "other") {
+  if (m.kind === "other" || (m.kind === "video" && !text)) {
     // A PDF of the menu, a video, a location pin: nothing here can open it, and the owner is told what works instead.
     await remindBuilder(d, member, venue, builderCopy(baseLang(member.lang)).fileUnsupported);
     return;

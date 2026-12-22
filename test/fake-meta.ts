@@ -17,9 +17,9 @@ import { randomBytes } from "node:crypto";
 
 export interface FakePage { id: string; name: string; access_token: string; tasks: string[] }
 export interface FakeIgUser { user_id: string; username: string; account_type: "BUSINESS" | "MEDIA_CREATOR" | "PERSONAL"; token: string }
-export interface FakeFbPost { post_id: string; page_id: string; kind: "photo" | "story"; photo_id: string; url: string; caption: string; deleted: boolean; created_time: string }
-export interface FakeContainer { id: string; user_id: string; image_url: string; caption: string; media_type: "IMAGE" | "STORIES"; polls: number; published: boolean; media_id: string | null }
-export interface FakeIgMedia { id: string; user_id: string; image_url: string; caption: string; media_type: "IMAGE" | "STORIES"; permalink: string; timestamp: string }
+export interface FakeFbPost { post_id: string; page_id: string; kind: "photo" | "story" | "video"; photo_id: string; url: string; caption: string; deleted: boolean; created_time: string }
+export interface FakeContainer { id: string; user_id: string; image_url: string; caption: string; media_type: "IMAGE" | "STORIES" | "REELS"; video: boolean; polls: number; published: boolean; media_id: string | null }
+export interface FakeIgMedia { id: string; user_id: string; image_url: string; caption: string; media_type: "IMAGE" | "STORIES" | "REELS"; video?: boolean; permalink: string; timestamp: string }
 export interface FakeFailure { status: number; code: number; message: string; transient?: boolean; subcode?: number }
 export interface FakeCall { method: string; host: string; path: string; url: string; body: Record<string, unknown> | null; auth: boolean }
 /** A comment under a Facebook post or Instagram media (comment replies, 2026-10-15). owner_id = the Page id / Instagram user id whose token may act on it. */
@@ -278,6 +278,13 @@ export class FakeMeta {
         this.posts.set(postId, { post_id: postId, page_id: page.id, kind: "photo", photo_id: photoId, url, caption: String(body?.caption ?? ""), deleted: false, created_time: this.stamp() });
         return Response.json({ id: photoId, post_id: postId });
       }
+      if (parts[1] === "videos") {
+        const url = String(body?.file_url ?? "");
+        if (!url.startsWith("https://")) return graphError(400, 100, "Invalid file_url");
+        const videoId = num();
+        this.posts.set(videoId, { post_id: videoId, page_id: page.id, kind: "video", photo_id: videoId, url, caption: String(body?.description ?? ""), deleted: false, created_time: this.stamp() });
+        return Response.json({ id: videoId });
+      }
       if (parts[1] === "photo_stories") {
         const photo = this.photos.get(String(body?.photo_id ?? ""));
         if (!photo || photo.page_id !== page.id || photo.published) return graphError(400, 100, "Invalid photo_id");
@@ -398,9 +405,11 @@ export class FakeMeta {
     }
     if (method === "POST" && parts.length === 2 && parts[0] === user.user_id) {
       if (parts[1] === "media") {
-        const imageUrl = String(body?.image_url ?? "");
+        const video = typeof body?.video_url === "string";
+        const imageUrl = String((video ? body?.video_url : body?.image_url) ?? "");
         if (!imageUrl.startsWith("https://")) return graphError(400, 9004, "The media could not be fetched from this uri");
-        const c: FakeContainer = { id: num(), user_id: user.user_id, image_url: imageUrl, caption: String(body?.caption ?? ""), media_type: body?.media_type === "STORIES" ? "STORIES" : "IMAGE", polls: 0, published: false, media_id: null };
+        if (body?.media_type === "REELS" && !video) return graphError(400, 100, "video_url is required for REELS");
+        const c: FakeContainer = { id: num(), user_id: user.user_id, image_url: imageUrl, caption: String(body?.caption ?? ""), media_type: body?.media_type === "STORIES" ? "STORIES" : body?.media_type === "REELS" ? "REELS" : "IMAGE", video, polls: 0, published: false, media_id: null };
         this.containers.set(c.id, c);
         return Response.json({ id: c.id });
       }
@@ -411,7 +420,7 @@ export class FakeMeta {
         const id = num();
         c.media_id = id;
         const permalink = c.media_type === "STORIES" ? `https://www.instagram.com/stories/${user.username}/${id}/` : `https://www.instagram.com/p/C${id}/`;
-        this.igMedia.set(id, { id, user_id: user.user_id, image_url: c.image_url, caption: c.caption, media_type: c.media_type, permalink, timestamp: this.stamp() });
+        this.igMedia.set(id, { id, user_id: user.user_id, image_url: c.image_url, caption: c.caption, media_type: c.media_type, video: c.video, permalink, timestamp: this.stamp() });
         return Response.json(this.publishWithoutId ? { success: true } : { id });
       }
     }
