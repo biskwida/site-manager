@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createElement } from "react";
 import { ImageResponse } from "next/og";
+import { Card, type CardProps } from "./card";
 import { Picture, SIZE, type PictureProps } from "./template";
 
 // The renderer does not fall back between files of the same family name, so each script gets its own name and the
@@ -40,6 +41,15 @@ export async function renderPng(props: PictureProps): Promise<Uint8Array> {
 /** The picture as a JPEG ready for Instagram. */
 export async function renderJpeg(props: PictureProps): Promise<Uint8Array> {
   const png = await renderPng(props);
+  const sharp = (await import("sharp")).default;
+  return new Uint8Array(await sharp(png).jpeg({ quality: 90, mozjpeg: true }).toBuffer());
+}
+
+/** A post idea's picture (src/visual/card.tsx) as a JPEG ready for Instagram. */
+export async function renderCardJpeg(props: CardProps): Promise<Uint8Array> {
+  const { width, height } = SIZE[props.format];
+  const res = new ImageResponse(createElement(Card, props), { width, height, fonts: await loadFonts() });
+  const png = new Uint8Array(await res.arrayBuffer());
   const sharp = (await import("sharp")).default;
   return new Uint8Array(await sharp(png).jpeg({ quality: 90, mozjpeg: true }).toBuffer());
 }

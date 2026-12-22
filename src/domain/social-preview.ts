@@ -36,6 +36,7 @@ export function socialPreviewLines(c: Change, lang: Lang): string[] {
   const caption = typeof c.after.caption === "string" && !storyOnly ? c.after.caption.trim() : "";
   // The caption exactly as it will be published, in any language (kept); every line indented.
   if (caption) lines.push(...quote(keep(caption), lang).split("\n").map((l) => `  ${l}`));
+  if (c.after.video === true) lines.push(`  (${tr(lang, targets.includes("instagram_post") ? "видео: в Instagram като Reel" : "видео", targets.includes("instagram_post") ? "video: a Reel on Instagram" : "video")})`);
   const ratio = c.after.ig_feed_ratio;
   if (ratio === "4:5" || ratio === "1.91:1") lines.push(`  (${tr(lang, `за Instagram снимката е допълнена до формат ${ratio}`, `for Instagram the photo is padded to ${ratio}`)})`);
   // Stories carry no text: when a captioned post goes out together with a story, say so (last line). `caption` is already empty for a story-only row.
@@ -62,6 +63,8 @@ export function publishedUrl(row: SocialPostRow, target: SocialTarget): string {
  * ("Instagram + Facebook post"), the formats with ", " ("Facebook post, Facebook story"). Pure; the caller sends them.
  */
 export function previewPictures(row: SocialPostRow, lang: Lang): { url: string; label: string }[] {
+  // A video cannot be shown as a picture in the chat: the owner already has it (they sent it).
+  if (row.video) return [];
   // file -> format -> network names, each in the order the places are met.
   const files = new Map<string, Map<"post" | "story", string[]>>();
   for (const format of ["post", "story"] as const) {

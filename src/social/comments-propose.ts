@@ -37,7 +37,8 @@ export const HOLD_MAX_ATTEMPTS = 5;
 export const COMMENT_PROPOSAL_TTL_MS = 24 * HOUR;
 const DEFAULT_TTL_MS = 2 * HOUR;
 export function proposalTtlMs(source: ChangeSource): number {
-  return source === "comment" ? COMMENT_PROPOSAL_TTL_MS : DEFAULT_TTL_MS;
+  // A weekly post idea (src/social/post-ideas) waits a day too: it arrives unasked, Monday morning.
+  return source === "comment" || source === "idea" ? COMMENT_PROPOSAL_TTL_MS : DEFAULT_TTL_MS;
 }
 export function proposalTtlHours(source: ChangeSource): number {
   return proposalTtlMs(source) / HOUR;

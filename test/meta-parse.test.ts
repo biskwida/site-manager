@@ -41,7 +41,7 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
       ["fb:500", "button", "cs:apply:abc", "", "m5"],
       ["fb:501", "text", "", "ABCD2345", "m6"],
       ["fb:502", "text", "", "WXYZ6789", "502:7"],
-      ["fb:500", "other", "", "", "m10"], // a video: answered with what works instead, never silence
+      ["fb:500", "video", "", "", "m10"],
     ]);
     expect(await out[1].media!.download()).toMatchObject({ contentType: "url:https://cdn/x.jpg" });
   });
@@ -57,9 +57,9 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
       ["text", "0887 654 321 https://www.instagram.com/ugula.cafe", "m1"],
       ["text", "https://www.instagram.com/ugula.cafe", "m2"], // a link shared without a word: the link is the message
       ["text", "ето ни на картата", "m3"],
-      ["text", "вижте клипа", "m4"],
+      ["video", "вижте клипа", "m4"], // a video can be posted (Reels, video stories)
     ]);
-    expect(out.every((m) => m.media === undefined)).toBe(true);
+    expect(out.map((m) => m.media === undefined)).toEqual([true, true, true, false]);
   });
   it("answers what it cannot open (a file, a location, a sticker), takes no sticker for a photo, and stays silent for a story mention", () => {
     const out = parseMetaWebhook(page([

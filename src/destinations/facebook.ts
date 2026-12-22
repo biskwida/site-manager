@@ -130,6 +130,15 @@ async function publish(
   const attempted = (extra: Partial<SocialPublished> = {}): SocialPublished => ({ target, media_id: mediaId, state: "attempted", id: null, permalink: null, attempted_at: now.toISOString(), ...extra });
   // The file the owner saw in the proposal (publishedUrl, shared with the preview): the post the original, the story Claudia's 9:16 copy.
   const url = publishedUrl(row, target);
+  if (target === "facebook_post" && row.video) {
+    // A video post (2026-12-17): Facebook fetches the file itself. The answer is the video's id, which is also its post on the Page.
+    await mark(attempted());
+    const r = await fb.post<{ id?: string; post_id?: string }>(`/${pageId}/videos`, { file_url: url, ...(row.caption ? { description: row.caption } : {}), published: true });
+    const id = r.post_id ?? r.id;
+    if (!id) throw new MetaApiError(0, "sm_fb_unknown", "Facebook did not say whether the video went out.", { retry: true });
+    return String(id);
+  }
+  if (row.video) throw new MetaApiError(400, "sm_fb_video_story", "Facebook video stories are not supported.", { retry: false });
   if (target === "facebook_post") {
     await mark(attempted());
     const r = await fb.post<{ id?: string; post_id?: string }>(`/${pageId}/photos`, { url, ...(row.caption ? { caption: row.caption } : {}), published: true });

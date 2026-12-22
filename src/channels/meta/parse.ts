@@ -2,6 +2,7 @@
 // Meta webhook JSON (object = page | instagram | whatsapp_business_account) → InboundMessage[]. Never throws; unknown shapes are skipped with a one-line log of their keys.
 import type { InboundMessage } from "../../bot/inbound";
 import { makeRef, maskRef, type Channel } from "../ref";
+import { MAX_VIDEO_BYTES } from "../../bot/media";
 import type { MediaFetch } from "./graph";
 
 type J = Record<string, unknown>;
@@ -33,9 +34,9 @@ export function parseMetaWebhook(body: unknown, deps: { waDownload: MediaFetch; 
 }
 
 /** Attachments a person sends on purpose that Claudia cannot open: the sender is told what works instead (kind "other"). */
-const UNREADABLE = new Set(["video", "file", "location"]);
+const UNREADABLE = new Set(["file", "location"]);
 /** The same for WhatsApp message types. Reactions, system notices and types WhatsApp itself calls unsupported get no reply. */
-const WA_UNREADABLE = new Set(["document", "video", "sticker", "location", "contacts"]);
+const WA_UNREADABLE = new Set(["document", "sticker", "location", "contacts"]);
 
 function skip(kind: string, ev: unknown, err: unknown) {
   console.log(`[meta] skipped ${kind} event (${Object.keys(obj(ev) ?? {}).join(",")}): ${err instanceof Error ? err.message : err}`);
@@ -62,6 +63,8 @@ function pageEvent(channel: Channel, ev: J | null, fetchUrl: MediaFetch): Inboun
     const sticker = (a: J) => a.type === "image" && obj(a.payload)?.sticker_id != null;
     const image = att.find((a) => a.type === "image" && !sticker(a));
     if (image) { const m = media(image); return m ? { chatRef, kind: "photo", text, media: m, messageRef: eventId, eventId } : null; }
+    const video = att.find((a) => a.type === "video");
+    if (video) { const url = str(obj(video.payload)?.url); const m = url ? { download: () => fetchUrl(url, MAX_VIDEO_BYTES) } : null; return m ? { chatRef, kind: "video", text, media: m, messageRef: eventId, eventId } : null; }
     const audio = att.find((a) => a.type === "audio");
     if (audio) { const m = media(audio); return m ? { chatRef, kind: "voice", media: m, messageRef: eventId, eventId } : null; }
     // The words are the message. A link typed or pasted in Messenger arrives as the text plus a preview card (an attachment of type
@@ -105,6 +108,7 @@ function waMessage(m: J | null, waDownload: MediaFetch): InboundMessage | null {
   switch (m.type) {
     case "text": { const body = str(obj(m.text)?.body); return body ? { ...base, kind: "text", text: body } : null; }
     case "image": { const md = media("image"); return md ? { ...base, kind: "photo", text: str(obj(m.image)?.caption) ?? "", media: md } : null; }
+    case "video": { const vid = str(obj(m.video)?.id); const md = vid ? { download: () => waDownload(vid, MAX_VIDEO_BYTES) } : null; return md ? { ...base, kind: "video", text: str(obj(m.video)?.caption) ?? "", media: md } : null; }
     case "audio": { const md = media("audio"); return md ? { ...base, kind: "voice", media: md } : null; }
     case "interactive": { const bid = str(obj(obj(m.interactive)?.button_reply)?.id); return bid ? { ...base, kind: "button", text: bid } : null; }
     case "button": { const p = str(obj(m.button)?.payload); return p ? { ...base, kind: "button", text: p } : null; }

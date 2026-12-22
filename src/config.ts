@@ -11,6 +11,8 @@ export interface Config {
   agentEffort: Effort;
   /** Small model for comment reply drafts (COMMENT_DRAFT_MODEL); one short call per comment. */
   commentDraftModel: string;
+  /** Model for the weekly post ideas (POST_IDEAS_MODEL, src/social/post-ideas); one call per venue a week. */
+  postIdeasModel: string;
   /**
    * Small model that names the language of an owner's message and of a customer's comment (LANG_CLASSIFY_MODEL, src/bot/lang-classify.ts).
    * For an owner it is asked first about Latin-only text of four words or more, and about Cyrillic without a marker letter of four
@@ -240,6 +242,7 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     agentModel: optional("AGENT_MODEL") ?? "claude-haiku-5-5",
     agentEffort: effort,
     commentDraftModel: optional("COMMENT_DRAFT_MODEL") ?? "claude-haiku-5-5",
+    postIdeasModel: optional("POST_IDEAS_MODEL") ?? "claude-sonnet-5-5",
     langClassifyModel: optional("LANG_CLASSIFY_MODEL") ?? "claude-haiku-5-5",
     translateModel: optional("TRANSLATE_MODEL") ?? "claude-haiku-5-5",
     telegramToken: need("TELEGRAM_BOT_TOKEN"),

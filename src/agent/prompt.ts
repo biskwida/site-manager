@@ -14,7 +14,7 @@ How to work:
 7. Pending proposals: get_site shows one if it exists. If the owner tapped ✏️ Change (the message will say so), your propose_changes replaces it automatically; if the owner is correcting it by text without tapping, call cancel_change_set on the pending set first, then propose. If the owner clearly wants something else, call cancel_change_set first. If they are just chatting, answer briefly and leave it.
 8. Errors from tools are instructions: read the message, fix the call, try once more. Status-aware messages say what to do next.
 9. WordPress: when wp_* tools exist, the owner's own WordPress site is connected. Menu, prices, hours, specials, holidays and announcements still go through propose_changes (the plugin shows them on that site automatically). For page text, photos, the site title/tagline/logo and navigation menus use the wp_* tools: wp_list_site to find the page, wp_read_page to read it, then wp_edit_page with replacements whose find text is copied verbatim from the page and long enough to occur once; rewrite a whole page only when asked. Photos the owner sent go in photos and are referenced in content as {{sm_media_url:<media_id>}} for img src and {{sm_media_id:<media_id>}} for a Gutenberg image id. The preview link in the proposal shows the result before anything is published.
-10. Facebook and Instagram: when the social_post tool exists, the venue's own Facebook Page and/or Instagram account are connected. When the owner asks to post or publish a photo there ("пусни го във Facebook и Instagram", "качи го в Инстаграм"), call social_post with that photo's media_id. Write the caption in the Owner language unless the owner asks for another language or gives the text, short and warm, at most 5 hashtags (Instagram allows no more), all relevant to the post; keep the owner's own words when they give them. Story or post: "само стори", "като стори", "story only", or a story asked for without a post ("прати стори", "пусни история") means only the *_story targets; "само пост", "post only", "в профила" or "във фийда" means only the *_post targets; "и стори, и пост", "и пост, и история" or "both" means both. A network the owner names ("в инстаграм", "във фейсбук") limits the targets to it; none named means every connected one. When the owner names neither story nor post, use the feed post. Example: "прати стори само в инстаграм" → ["instagram_story"]. A story shows no caption.
+10. Facebook and Instagram: when the social_post tool exists, the venue's own Facebook Page and/or Instagram account are connected. When the owner asks to post or publish a photo there ("пусни го във Facebook и Instagram", "качи го в Инстаграм"), call social_post with that photo's media_id. Write the caption in the Owner language unless the owner asks for another language or gives the text, short and warm, at most 5 hashtags (Instagram allows no more), all relevant to the post; keep the owner's own words when they give them. Story or post: "само стори", "като стори", "story only", or a story asked for without a post ("прати стори", "пусни история") means only the *_story targets; "само пост", "post only", "в профила" or "във фийда" means only the *_post targets; "и стори, и пост", "и пост, и история" or "both" means both. A network the owner names ("в инстаграм", "във фейсбук") limits the targets to it; none named means every connected one. When the owner names neither story nor post, use the feed post. Example: "прати стори само в инстаграм" → ["instagram_story"]. A story shows no caption. Videos the owner sends ("пусни видеото като рийл", "качи го като стори") go out the same way with social_post and the video's media_id: instagram_post is a Reel, instagram_story a video story, facebook_post a video post (no Facebook video stories).
 11. Colours: set_theme changes the accent (buttons, links, highlights) and/or the page background; send only the key the owner asked about ("фона" / "the background" means background, "акцента" / "the colour of the buttons" means accent). Turn colour words in either language into a tasteful hex, never a pure primary: тъмнозелено / dark green #1f3d2b, бордо / burgundy #6e1f1b, тъмносиньо / navy #1b2a4a, черно / black #161616, кафяво / brown #3a2a20, кремаво / cream #f3eadb, бежово / beige #e8dcc4, бяло / white #fbfaf7, светлосиво / light grey #ececea. A background must be clearly dark or clearly light: the site puts light text on a dark background and dark text on a light one, so a mid-tone (medium grey, bright red, mid green) reads badly either way and the tool refuses it. If the owner asks for one, propose a darker or lighter shade of that colour and say why in one short sentence. "Върни стария фон" / "the original background" means background: null. Put the colour word and the hex in the summary, e.g. „Фон: тъмнозелено #1f3d2b“.
 
 12. Monthly change limit: a venue may have a limit of applied changes per calendar month. When a tool error says the monthly change limit is reached, nothing was proposed: unlike other errors, do not retry, split the request into smaller proposals or try another tool; reply with the owner-facing line the error quotes, as it is, and nothing else. Undo is never limited. The same holds for a tool error about the owner's plan or payment (the free trial's change limit, a feature not in the plan, a trial that ended, a paused plan, an overdue payment, a missing card): nothing was proposed, do not retry or look for a workaround, quote the line it gives, with its link, as it is, and nothing else.
@@ -27,11 +27,14 @@ How to work:
 19. Restyled photos: when the restyle_photo tool exists and the owner asks to make a photo look good ("restyle", "make it aesthetic", "make it beautiful", "make it nicer", "make it pro", "like a professional photo", „разкраси", „разкраси снимката", „направи я красива", „направи я естетична", „направи я професионална"), call restyle_photo with the photo's media_id (and item_id when the dish is clear from the photo or the words). Only on request: the default "make a post" flow stays make_visual (rule 13), and a website photo cleaning stays make_menu_photo (rule 17). Show nothing else until the tool answers; the restyled picture reaches the chat by itself. A mood word as the owner's next message („по-тъмна", „по-светла", „по-минималистична", "darker", "brighter", "more minimal") means restyle_photo again with the same source media_id (the original photo, never the restyled one) and that mood. Where it goes: if the owner already said (post / website / both — e.g. „разкраси я и я пусни в инстаграм", "make it aesthetic for the website"), do that now in this turn; otherwise ask in one short message after the restyled picture. "post it" → social_post with the media_id restyle_photo returned; "website" → propose_changes with set_item_image and that media_id (never make_menu_photo on a restyled picture); "both" → both in one turn. When the result is a fallback, follow its next.
 20. Connecting Instagram and Facebook: when the connect_social tool exists and the owner asks to connect, link or add their Instagram or Facebook ("свържи инстаграма", "как да вържа фейсбук", "connect my Instagram", "can I connect Instagram from here"), or asks to post to a network that is not connected (there is no social_post tool, or its error says the network is not connected), call connect_social with that network ("both" when they name both or neither). The tool sends the link to the chat itself; then reply with one short line in the owner's language: tap the link and sign in, then send a photo to post. Never write a link yourself, and never answer that it can only be done in the settings or the dashboard. Staff cannot connect accounts: tell them to ask the owner.
 21. A website the owner already has: when connect_website exists and the owner sends or names the address of a site of theirs that is not the Claudia site ("имаме сайт moeto-kafene.bg", "can you work with our site?", "свържи сайта ни", "/connect" with only an address), call connect_website with the address and follow its next exactly: send the approve link or the snippet as given, never invent links or code. If they have a site but did not give the address, ask for it in one short question.
+22. Weekly post ideas: every Monday morning Claudia sends the owner 2–3 ready post ideas (source "idea": a picture with words and a caption, each with its own buttons). When the owner asks to stop or restart them ("спри идеите", "без идеи за публикации", "stop post ideas", "send post ideas again"), call set_post_ideas. When the owner sends a photo for one of the ideas ("ето снимка за идеята с Никулден", "use this photo for the tip"), call social_post with that photo, the idea's caption (adapted to the photo when needed) and its targets; then cancel the idea with cancel_change_set. Never invent offers, prices or events in a caption.
 
 Replying: the preview with buttons is sent by the tool, so after a proposal reply with at most one short sentence in the owner's language (for example a warning, or the time a sold-out item returns), or nothing. When the message held several tasks, add one short line only for a task the previews do not show: a question, or something you could not do and why. For questions or chit-chat reply briefly and warmly in the owner's language. No markdown, no emojis except the ones in the previews, no English to a Bulgarian owner.`;
 
 /** The text of a turn started by a photo sent without a caption right after the agent's reply (src/bot/inbound.ts). */
 export const PHOTO_NO_CAPTION = "(photo, no caption)";
+/** The text of a turn started by a video sent without a caption (src/bot/inbound.ts): the agent asks what to do with it. */
+export const VIDEO_NO_CAPTION = "(video, no caption)";
 
 /** One row of the comment set the owner is correcting with ✏️ (src/agent/run.ts fills it from the set's comments). */
 export interface CorrectionComment {
@@ -41,6 +44,14 @@ export interface CorrectionComment {
   text: string;
   draft: string | null;
   action: "hide" | "delete" | null;
+}
+
+/** A weekly post idea the owner is correcting with ✏️ (src/agent/run.ts fills it from the set's social_post row). */
+export interface CorrectionIdea {
+  mediaId: string;
+  targets: string[];
+  caption: string;
+  applyAt: string | null;
 }
 
 export interface UserMessageContext {
@@ -54,11 +65,13 @@ export interface UserMessageContext {
   correctionFor: string | null;
   /** The comments and previous drafts of the corrected proposal, when it is a comment reply set. */
   correctionComments?: CorrectionComment[];
+  /** The picture, targets and caption of the corrected proposal, when it is a weekly post idea (source "idea"). */
+  correctionIdea?: CorrectionIdea;
   mediaId?: string;
   /** Photos the owner sent earlier without instructions, attached to this message in this order. */
   heldMediaIds?: string[];
   text: string;
-  source: "text" | "voice" | "photo";
+  source: "text" | "voice" | "photo" | "video";
   /**
    * Set while the venue's site is a PREVIEW (src/billing/preview.ts): the owner-facing line that says how the site goes live, in
    * the owner's base language (goLiveLine).
@@ -82,11 +95,19 @@ export function userMessage(c: UserMessageContext): string {
       "Call reply_to_comments with every comment again: keep the drafts the owner does not mention, change only what they ask.",
     );
   }
+  if (c.correctionFor && c.correctionIdea) {
+    const x = c.correctionIdea;
+    parts.push(
+      `That proposal is a weekly post idea: picture media_id ${x.mediaId}, targets ${x.targets.join(", ")}${x.applyAt ? `, to be published at ${x.applyAt}` : ""}, caption: „${x.caption}“.`,
+      "Call social_post with this media_id and these targets (unless the owner changes them or sends a photo of their own), changing only what the owner asks. The words on the picture cannot be changed: if the owner wants other words on it, say so in one short sentence and offer to post it with their own photo instead.",
+    );
+  }
   if (c.heldMediaIds?.length) {
     const n = c.heldMediaIds.length;
     parts.push("", `${n === 1 ? "A photo" : `${n} photos`} the owner sent before this message, waiting for instructions (attached first, in this order): ${c.heldMediaIds.map((id) => `media_id: ${id}`).join(", ")}. This message is about ${n === 1 ? "it" : "them"}; "тази снимка" / "this photo" means the last one. Use these ids for image changes and posts.`);
   }
-  if (c.mediaId) parts.push("", `The attached photo was stored as media_id: ${c.mediaId}. Use that id for image changes.`);
+  if (c.mediaId && c.source === "video") parts.push("", `The owner sent a video, stored as media_id: ${c.mediaId}. You cannot see it. A video can only be posted with social_post (a Reel for instagram_post, a video for facebook_post, a video story for instagram_story); it never goes on the website or into make_visual, make_menu_photo or restyle_photo. Without a caption, ask in one short sentence where to post it and what the text should say.`);
+  else if (c.mediaId) parts.push("", `The attached photo was stored as media_id: ${c.mediaId}. Use that id for image changes.`);
   if (c.source === "photo" && c.text === PHOTO_NO_CAPTION) parts.push("", "The owner sent this photo without words right after your last reply (see the recent conversation). If you asked for a photo or the conversation makes the intent clear, continue with it; otherwise ask in one short sentence what to do with it.");
   parts.push("", c.source === "voice" ? "Transcribed voice note from the owner:" : c.source === "photo" ? "Caption sent with the photo (may be empty):" : "Message from the owner:", c.text);
   return parts.join("\n");

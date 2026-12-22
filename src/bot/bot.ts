@@ -10,6 +10,7 @@ import type { ConnectResult } from "../destinations/connect";
 import type { Store } from "../store/types";
 import { copy, langFromCode } from "./copy";
 import { handleInbound, type InboundMedia } from "./inbound";
+import { MAX_VIDEO_BYTES } from "./media";
 import type { LangClassifier } from "./lang-classify";
 import type { Messenger } from "./messenger";
 import type { Transcriber } from "./voice";
@@ -19,7 +20,7 @@ export interface RunRequest {
   chatRef: string;
   member: Member;
   text: string;
-  source: "text" | "voice" | "photo";
+  source: "text" | "voice" | "photo" | "video";
   image?: ImageInput;
   mediaId?: string;
   /** The owner's inbound message id, for channels whose typing indicator needs it (WhatsApp). */
@@ -61,7 +62,7 @@ export interface BotDeps {
    */
   classifyLang?: LangClassifier | null;
   /** Downloads a Telegram file by file_path; the URL (with the bot token) stays inside. */
-  download: (filePath: string) => Promise<{ bytes: Uint8Array; contentType: string }>;
+  download: (filePath: string, maxBytes?: number) => Promise<{ bytes: Uint8Array; contentType: string }>;
   /** Tests pass this to skip getMe. */
   botInfo?: UserFromGetMe;
   /** Connects the venue to its WordPress site (src/destinations/connect.ts); undefined = the feature is off. */
@@ -94,11 +95,11 @@ export function createBot(d: BotDeps): Bot {
   // Translates Bot API updates into InboundMessage; every behaviour lives in handleInbound.
   const ref = (ctx: Context) => makeRef("tg", ctx.chat!.id);
   const hint = (ctx: Context) => telegramLang(ctx.from?.language_code);
-  const tgMedia = (ctx: Context, fileId: string): InboundMedia => ({
+  const tgMedia = (ctx: Context, fileId: string, maxBytes?: number): InboundMedia => ({
     download: async () => {
       const file = await ctx.api.getFile(fileId);
       if (!file.file_path) throw new Error("no file_path");
-      const dl = await d.download(file.file_path);
+      const dl = await d.download(file.file_path, maxBytes);
       return { ...dl, name: file.file_path };
     },
   });
@@ -113,8 +114,18 @@ export function createBot(d: BotDeps): Bot {
   bot.on("edited_message:text", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "text", text: ctx.editedMessage.text, langHint: hint(ctx), edited: true, messageRef: String(ctx.editedMessage.message_id) }));
   bot.on("message:text", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "text", text: ctx.message.text, langHint: hint(ctx), forwarded: forwarded(ctx), messageRef: String(ctx.message.message_id) }));
   bot.on("message:photo", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "photo", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgMedia(ctx, ctx.message.photo.at(-1)!.file_id) }));
+  // Videos (Reels and stories): Telegram lets a bot download at most 20 MB; a bigger one is refused before any download.
+  const tgVideo = (ctx: Context, fileId: string, size: number | undefined) => {
+    if (size !== undefined && size > MAX_VIDEO_BYTES) return { download: async () => Promise.reject(new Error(`file too large (${size} bytes)`)) } as InboundMedia;
+    return tgMedia(ctx, fileId, MAX_VIDEO_BYTES);
+  };
+  bot.on("message:video", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "video", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgVideo(ctx, ctx.message.video.file_id, ctx.message.video.file_size) }));
   bot.on("message:document", async (ctx) => {
     const doc = ctx.message.document;
+    if (doc.mime_type?.startsWith("video/")) {
+      await handleInbound(d, { chatRef: ref(ctx), kind: "video", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgVideo(ctx, doc.file_id, doc.file_size) });
+      return;
+    }
     if (!doc.mime_type?.startsWith("image/")) {
       await handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }); // a PDF, a spreadsheet: answered, never silence
       return;
@@ -124,7 +135,7 @@ export function createBot(d: BotDeps): Bot {
   bot.on("message:voice", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "voice", langHint: hint(ctx), media: tgMedia(ctx, ctx.message.voice.file_id) }));
   bot.on("message:audio", (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "voice", langHint: hint(ctx), media: tgMedia(ctx, ctx.message.audio.file_id) }));
   // What Claudia cannot open still gets an answer: silence reads as a broken bot.
-  bot.on(["message:video", "message:video_note", "message:animation", "message:sticker", "message:location", "message:contact"], (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }));
+  bot.on(["message:video_note", "message:animation", "message:sticker", "message:location", "message:contact"], (ctx) => handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }));
   bot.on("callback_query:data", async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => undefined); // stop the client's spinner first
     if (ctx.chat === undefined) return;

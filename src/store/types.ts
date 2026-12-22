@@ -48,6 +48,7 @@ export interface NewVenue {
   comment_limit?: number | null;
   /** Label restyled pictures as AI-made; default false. */
   ai_label?: boolean;
+  post_ideas?: boolean;
   tz?: string;
   default_lang?: Lang;
   theme?: Venue["theme"];
@@ -111,7 +112,7 @@ export type ChangeSetPatch = Partial<Pick<ChangeSet, "status" | "apply_at" | "re
 export type VenuePatch = Partial<Pick<Venue,
   "slug" | "name" | "tagline_bg" | "tagline_en" | "about_bg" | "about_en" | "address" | "phone" | "maps_url" | "instagram" |
   "hours" | "tz" | "default_lang" | "theme" | "template" | "business_type" | "status" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" |
-  "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" |
+  "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" |
   "plan" | "billing_status" | "trial_started_at" | "trial_ends_at" | "past_due_since" | "stripe_customer_id" | "stripe_subscription_id" | "trial_reminder_sent" | "website_fee_paid">>;
 
 export interface InviteSummary {
@@ -258,7 +259,7 @@ export function newInviteCode(): string {
 }
 
 export function extensionFor(contentType: string): string {
-  return { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" }[contentType] ?? "bin";
+  return { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "video/mp4": "mp4", "video/quicktime": "mov" }[contentType] ?? "bin";
 }
 
 // --- Destinations (integrations track, appended 2026-10-10) ---

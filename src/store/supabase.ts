@@ -44,6 +44,9 @@ export function toVenue(r: Row): Venue {
     last_comment_digest_at: isoOrNull(r.last_comment_digest_at),
     // Missing before the migration is applied (null in the DB): off.
     ai_label: r.ai_label === true,
+    // Missing before the migration is applied (null in the DB): on.
+    post_ideas: r.post_ideas !== false,
+    last_post_ideas_at: isoOrNull(r.last_post_ideas_at),
     tz: str(r.tz) || "Europe/Sofia",
     default_lang: (r.default_lang as Lang) ?? "bg",
     theme: (r.theme as Venue["theme"]) ?? { accent: "#2f6b4f" },
