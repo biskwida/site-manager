@@ -116,7 +116,7 @@ export function visualTools(d: ToolDeps, k: ToolKit) {
   if (!visual) return [];
   const make = betaZodTool({
     name: "make_visual",
-    description: "Make a finished Instagram picture from a photo the owner sent: the dish cut out of its background, on a coloured backdrop, with the venue's name or logo, the dish name, the price and an optional line. Sends the picture(s) to the chat. Publishes nothing.",
+    description: "Make a finished Instagram picture from a photo the owner sent: the dish cut out of its background, on a coloured backdrop, with the venue's name or logo, the dish name, the price and an optional line. Sends the picture(s) to the chat. Publishes nothing. Never when the owner wants the photo unchanged or its background kept: use their own photo's media_id instead.",
     inputSchema: MakeVisualSchema,
     run: (input) =>
       k.attempt(async () => {
@@ -150,7 +150,7 @@ export function visualTools(d: ToolDeps, k: ToolKit) {
   const menuPhoto = visual.menuPhoto?.bind(visual);
   const makeMenu = !menuPhoto ? null : betaZodTool({
     name: "make_menu_photo",
-    description: "Clean an owner's photo for the website or menu: the item cut out of its background, centred on a plain backdrop (white, or the one the other menu photos share), no text. Sends the photo to the chat. Changes nothing on the site: propose set_item_image with the media_id it returns. Use it, never make_visual, for any photo that goes on the website.",
+    description: "Clean an owner's photo for the website or menu: the item cut out of its background, centred on a plain backdrop (white, or the one the other menu photos share), no text. Sends the photo to the chat. Changes nothing on the site: propose set_item_image with the media_id it returns. Use it, never make_visual, when a website photo needs cleaning. Never when the owner wants the photo unchanged or its background kept: use their own photo's media_id instead.",
     inputSchema: MakeMenuPhotoSchema,
     run: (input) =>
       k.attempt(async () => {
@@ -168,7 +168,7 @@ export function visualTools(d: ToolDeps, k: ToolKit) {
   const restyle = visual.restyle?.bind(visual);
   const restylePhoto = !restyle ? null : betaZodTool({
     name: "restyle_photo",
-    description: "Restyle the owner's photo of a product into a more aesthetic photograph of the same product (new surface and light, the product itself unchanged). Only when the owner asks to make a photo look good; the plain \"make a post\" flow stays make_visual. Sends the restyled photo to the chat. Publishes and changes nothing: propose social_post or set_item_image with the media_id it returns. Never use make_menu_photo on a restyled picture.",
+    description: "Restyle the owner's photo of a product into a more aesthetic photograph of the same product (new surface and light, the product itself unchanged). Only when the owner asks to make a photo look good; the plain \"make a post\" flow stays make_visual. Sends the restyled photo to the chat. Publishes and changes nothing: propose social_post or set_item_image with the media_id it returns. Never use make_menu_photo on a restyled picture. Never when the owner wants the photo unchanged or its background kept: use their own photo's media_id instead.",
     inputSchema: RestylePhotoSchema,
     run: (input) =>
       k.attempt(async () => {
