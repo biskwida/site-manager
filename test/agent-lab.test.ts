@@ -39,4 +39,24 @@ describe("agent lab", () => {
   it("names every case once", () => {
     expect(new Set(CASES.map((c) => c.name)).size).toBe(CASES.length);
   });
+  it("a photo case passes with the owner's own photo and fails when the photo was edited", async () => {
+    const k = CASES.find((c) => c.name === "photo as it is: dish, Bulgarian")!;
+    // The model reads the held photo's id from its message, as the real one does.
+    const model = (edit: boolean) => ({
+      beta: { messages: { toolRunner(params: { tools: { name: string; run: (x: unknown) => Promise<string> }[]; messages: unknown }) {
+        const run = (async () => {
+          const tool = (name: string) => params.tools.find((t) => t.name === name)!;
+          const media_id = /media_id: ([\w-]+)/.exec(JSON.stringify(params.messages))![1];
+          const menu = await tool("get_menu").run({});
+          const item_id = /"id":"([\w-]+)"[^{}]*"name_en":"Cappuccino"/.exec(menu)![1];
+          if (edit) await tool("make_menu_photo").run({ media_id, item_id });
+          await tool("propose_changes").run({ summary_bg: "Снимка", summary_en: "Photo", changes: [{ op: "set_item_image", item_id, media_id }] });
+          return { stop_reason: "end_turn", content: [] };
+        })();
+        return { then: run.then.bind(run) };
+      } } },
+    }) as unknown as Anthropic;
+    expect(await runCase({ model: "m", effort: "low", client: model(false) }, k)).toMatchObject({ pass: true, why: null });
+    expect(await runCase({ model: "m", effort: "low", client: model(true) }, k)).toMatchObject({ pass: false, why: "edited the photo with make_menu_photo" });
+  });
 });

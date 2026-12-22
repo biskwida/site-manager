@@ -63,7 +63,7 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
 
   const post = betaZodTool({
     name: "social_post",
-    description: "Propose publishing a photo the owner sent to the venue's own Facebook Page and/or Instagram account, as a feed post and/or a story, with the given caption. Published only after the owner taps ✅; undo deletes Facebook posts, Instagram posts must be deleted by hand.",
+    description: "Propose publishing a photo the owner sent to the venue's own Facebook Page and/or Instagram account, as a feed post and/or a story, with the given caption. The photo of this media_id is published as it is, never edited (only plain margins when Instagram does not take its shape). Published only after the owner taps ✅; undo deletes Facebook posts, Instagram posts must be deleted by hand.",
     inputSchema: SocialPostSchema,
     run: (input) =>
       k.attempt(async () => {

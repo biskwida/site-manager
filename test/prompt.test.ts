@@ -228,3 +228,22 @@ describe("rule 15: Google listing", () => {
     expect(rule).toContain("if no proposal is pending (it expires after 2 hours), propose set_hours with the website's current hours");
   });
 });
+
+describe("SYSTEM_PROMPT: a photo left as it is", () => {
+  const rule = SYSTEM_PROMPT.split("\n").find((l) => /^\d+\. A photo left as it is: /.test(l)) ?? "";
+
+  it("knows the words in both languages and never edits the photo", () => {
+    for (const w of ["без да я променяш", "не махай фона", "както е", "don't change the background", "as it is"]) expect(rule).toContain(w);
+    expect(rule).toContain("never call make_visual, make_menu_photo or restyle_photo on it");
+    expect(rule).toContain("This wins over rules 13, 17 and 19");
+  });
+
+  it("covers the website, the gallery and social posts, and goes back to the original after an edit", () => {
+    for (const w of ["social_post", "set_item_image", "set_cover_image", "add_gallery_image", "go back to the original"]) expect(rule).toContain(w);
+  });
+
+  it("sits with the numbered rules, before the reply rules", () => {
+    expect(SYSTEM_PROMPT).toMatch(/^22\. A photo left as it is: /m);
+    expect(SYSTEM_PROMPT.indexOf("22. A photo")).toBeLessThan(SYSTEM_PROMPT.indexOf("\nReplying: "));
+  });
+});
