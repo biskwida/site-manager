@@ -34,7 +34,7 @@ describe("shopify tools availability", () => {
     const { tools } = await setup({ shopify: null });
     expect(tools.map((t) => t.name).filter((n) => n.startsWith("shopify_"))).toEqual([]);
     const { tools: withShop } = await setup();
-    expect(withShop.map((t) => t.name).filter((n) => n.startsWith("shopify_"))).toEqual(["shopify_list_store", "shopify_read_product", "shopify_read_page", "shopify_edit_products", "shopify_add_product", "shopify_edit_page"]);
+    expect(withShop.map((t) => t.name).filter((n) => n.startsWith("shopify_"))).toEqual(["shopify_list_store", "shopify_read_product", "shopify_read_page", "shopify_edit_products", "shopify_add_product", "shopify_edit_page", "shopify_list_orders", "shopify_ship_order", "shopify_low_stock", "shopify_set_stock", "shopify_list_collections", "shopify_promo", "shopify_settings", "shopify_season_ideas"]);
   });
   it("refreshes an expired access token before the first read and stores the new pair", async () => {
     const { tools, shop, store, venue } = await setup({}, { expired: true });

@@ -246,6 +246,9 @@ export function renderPreview(s: SiteState, changes: Change[], lang: Lang, tz: s
       case "shopify_edit_product":
       case "shopify_edit_page":
       case "shopify_add_product":
+      case "shopify_set_stock":
+      case "shopify_ship_order":
+      case "shopify_promo":
         lines.push(...shopifyPreviewLines(c, lang));
         break;
       case "social_post":

@@ -1,59 +1,76 @@
 # Shopify (Claudia)
 
-Plan and reasoning: the "Claudia for Shopify: plan" document (2026-11-20). This file describes what the code does today.
+Plan and reasoning: "Claudia for Shopify" plan v2 (approved 2026-12-22). This file describes what the code does today.
 
-## Status: phase 1 (offline core)
+## Status
 
-A venue's Shopify store is a destination of kind `shopify`. The agent can read the store and propose changes to products and pages; nothing is written before the owner approves, and every change can be undone.
+A venue's Shopify store is a destination of kind `shopify`. The owner connects it from the dashboard, then works in the chat: products from a photo, prices and texts, orders, stock, promotions with a banner. Claudia also writes first: a new order, the morning brief, a season's package. Every change to the store waits for ✅.
 
-Not built yet (phase 2 onward): the install and token exchange from Shopify, the screen inside the Shopify admin, uninstall and privacy webhooks, Shopify billing, photos, product options, stock, collections, menus, blog, translations, theme blocks. Until the install flow exists no real store can be connected, so nothing here reaches a real shop.
+**None of this has run against a real Shopify store yet.** It is tested against `test/fake-shopify.ts`, and every query is checked against Shopify's published schema (below).
+
+Not built: the screen inside the Shopify admin and the App Store install that starts there, Shopify billing, legal texts for the listing, bulk edits by collection/vendor/tag, a second confirmation above 20 products, product options (sizes, colours), a "store" mode for businesses without a menu.
 
 ## What the agent can do
 
 | Tool | What |
 |---|---|
-| `shopify_list_store` | store name, address, currency, up to 50 products (price range) and pages; `search` narrows products |
-| `shopify_read_product` | one product with every variant, its price and compare-at price |
-| `shopify_read_page` | one page: visible text and HTML body |
-| `shopify_edit_products` | name, description, status (active or draft) and variant prices of 1 to 50 products in one proposal |
-| `shopify_add_product` | a new product with one price, created as a hidden draft; undo deletes it only while it is still a draft |
-| `shopify_edit_page` | page title, exact text replacements or a full new body |
+| `shopify_list_store`, `shopify_read_product`, `shopify_read_page`, `shopify_list_collections` | read the store |
+| `shopify_edit_products`, `shopify_edit_page` | names, descriptions, status, variant prices; page title and text |
+| `shopify_clean_photo` | the product cut out on white; sends the original and the cleaned photo to choose from (needs the picture service) |
+| `shopify_add_product` | a new product with price, photos, category and tags; live after ✅ when it has a photo, else a hidden draft |
+| `shopify_list_orders`, `shopify_ship_order` | open or recent orders; mark one as shipped with tracking (Shopify emails the customer, **no undo**) |
+| `shopify_low_stock`, `shopify_set_stock` | what runs out; sold out, or a number (one location only) |
+| `shopify_promo` | an automatic percentage discount and a banner with the same start and end |
+| `shopify_season_ideas` | next seasons for the store's country and its best sellers |
+| `shopify_settings` | Claudia's own messages: brief on/off and hour, order messages, low-stock limit, season packages (saved at once, no ✅) |
 
-The tools exist only when the venue has a connected store. Only the owner can propose Shopify changes.
+The tools exist only when a store is connected. Only the owner can change the store or see its orders.
+
+## What Claudia sends by herself
+
+- **New order** (`src/shopify/webhooks.ts`): number, items, total, link. At most 10 an hour, then one "it is busy" line. The same order is never announced twice.
+- **Morning brief** (`src/shopify/daily.ts`, global tick): once a day from `brief_hour` (store's time zone, default 8) for four hours: yesterday's orders and revenue without cancelled and test orders, what is to ship, what runs low. "Sold out" is done by writing back; the brief has no buttons.
+- **Season package** (`src/shopify/seasons.ts`): 21 to 14 days before a season, once per season, a promotion on the four best sellers of the last 60 days. It waits three days for ✅ and blocks no other change.
+
+Telegram owners get these any time. Owners on Meta channels only within 23 hours of their last message.
+
+## Connecting a store
+
+Dashboard → Shopify card → store address → Shopify's permission screen → `/api/social/shopify/callback` (`src/server/shopify-connect.ts`). The callback checks Shopify's signature, our signed state, the nonce cookie, the store's address and the granted permissions. One store belongs to one business. The card is shown only when the Shopify keys are set.
+
+`app/uninstalled` wipes the tokens; `shop/redact` deletes the connection 48 hours later. Claudia asks Shopify for no customer data and stores none, so the two customer privacy requests are only acknowledged.
 
 ## Safety rules in the code
 
-- **Approval first.** The tools only create a change set (`shopify_product` and `shopify_page` rows with before and after). The push runs after ✅, through the same store hook and retry queue as WordPress.
-- **Conflict check.** Before each write the adapter reads the current values. A field that is neither what the proposal saw nor what it wants was changed in the Shopify admin meanwhile: the push stops with `sm_shopify_conflict` and overwrites nothing. All changes of a set are checked before the first write, so a conflict in one product leaves the others alone too. Descriptions and page bodies are compared by what a visitor sees (text, tags, links, images), because Shopify may store the HTML with other whitespace. An undo is checked the same way.
-- **No duplicate products.** A new product's Shopify id is saved on the sync row right after the create, so a retry continues with the same product.
-- **Connection state.** Only a revoked token or a missing permission marks the destination as `error`; a conflict, a refused value or an outage does not.
-- **Tokens.** Access tokens live about an hour and are refreshed with the refresh token (replaced on every use); both are stored encrypted with `DESTINATION_SECRET_KEY`. Requests go only to `<name>.myshopify.com`.
-- **GraphQL only**, pinned to the version in `SHOPIFY_API_VERSION` (`src/destinations/shopify-client.ts`).
+- **Approval first.** Tools only create a change set. The push runs after ✅, through the same store hook and retry queue as WordPress.
+- **Conflict check.** Before the first write every change of a set is compared with the store's current values; a value someone changed meanwhile stops the push (`sm_shopify_conflict`). HTML is compared by what a visitor sees. "Sold out" is the exception: it is written whatever the stock is by then.
+- **No duplicates.** The Shopify id of a new product or discount is saved right after the create, so a retry continues with it. An order's retry ships only what is left.
+- **Undo.** A live product goes back to a hidden draft, a draft is deleted, a promotion ends (or is deleted before its start), stock gets its old numbers. A shipped order cannot be undone.
+- **Tokens** live about an hour and are refreshed (the daily run does it for quiet stores, whose refresh token would end after 90 days). Both are encrypted with `DESTINATION_SECRET_KEY`.
+- **GraphQL only**, pinned to `SHOPIFY_API_VERSION`.
 
-## Environment keys
+## The banner
 
-| Key | What |
-|---|---|
-| `SHOPIFY_CLIENT_ID` | client id of the Claudia app in the Shopify Dev Dashboard |
-| `SHOPIFY_CLIENT_SECRET` | its secret |
-| `DESTINATION_SECRET_KEY` | encrypts each store's tokens (shared with WordPress, Google and social) |
+A theme app extension (`shopify/extensions/claudia-banner`). Shopify lets only the owner switch it on: Claudia sends a link that opens the theme editor with the block on, and they press Save, once. The block reads `app.metafields.claudia.banners`, written by `shopify_promo`, and shows a banner only between its start and end. The discount works without it.
 
-Neither Shopify key is needed until phase 2.
+## Going live, in order
 
-## Before deploying code that stores Shopify rows
+1. Create the app in the Partner account; `cd shopify && shopify app config link`, then `shopify app deploy` (permissions, notices and the banner block). `shopify/shopify.app.toml` holds the addresses; change them if the app's address changes.
+2. Protected customer data, level 1 (orders), requested in the Partner dashboard. Development stores work without the approval.
+3. `npm run db:apply -- supabase/migrations/2026-12-22-shopify-features.sql` (includes 2026-11-20-shopify.sql).
+4. `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` in Vercel (`DESTINATION_SECRET_KEY` is there already), then deploy.
 
-Apply the migration: `npm run db:apply -- supabase/migrations/2026-11-20-shopify.sql`. It allows destination kind `shopify` and the two new change entities. Phase 1 creates no such rows in production, because no store can be connected yet.
+## To see on a development store
 
-## What is checked against Shopify, and what is not
-
-Every GraphQL query and its variables were validated on 2026-12-22 against Shopify's published Admin API schema for the version in `SHOPIFY_API_VERSION` (the schema ships in the npm package `@shopify/dev-mcp`, `dist/data/admin_<version>.json.gz`). To repeat it after changing a query or the version, run the tests with `SHOPIFY_QUERY_LOG=<file>`: `test/fake-shopify.ts` writes each query and its variables there, one JSON per line, ready for `graphql`'s `validate`.
-
-Still to be seen on a real development store:
-
-- the refresh call (`POST /admin/oauth/access_token`, `grant_type=refresh_token`) and its reply fields;
-- how Shopify rewrites the HTML it stores, and that search by the start of a word finds what owners expect;
-- the scope names (`write_products`, `write_content`) as granted at install.
+- connect, reconnect and the token refresh after an hour;
+- a product from a photo: the picture arrives, the category fits, it shows on the Online Store;
+- a discount in the cart and the banner on and off at its times, on a phone and with a cached page;
+- an order: the message arrives, shipping it sends the customer's email. Pay with a manual method (cash on delivery): orders through Shopify's test gateway count as test orders and are left out of the brief;
+- stock with one and with two locations; the search words for orders and low stock;
+- how Shopify rewrites the HTML it stores.
 
 ## Tests
 
-`npx vitest run test/agent-shopify-tools.test.ts test/shopify-client.test.ts`
+`npx vitest run test/agent-shopify-tools.test.ts test/shopify-*.test.ts`
+
+To check the queries against Shopify's schema after changing one or the version, run them with `SHOPIFY_QUERY_LOG=<file>`: the fake store writes each query and its variables there, one JSON per line, ready for `graphql`'s `validate`. The schema ships in the npm package `@shopify/dev-mcp`, `dist/data/admin_<version>.json.gz`. Last done 2026-12-22 for 2026-10: 78 distinct calls, none invalid.

@@ -12,10 +12,11 @@ import { limitReachedLine, usageLine } from "./bot/limit";
 import { channelOf, isMetaChannel } from "./channels/ref";
 import { formatDateTime } from "./time";
 import { COMMENT_POST_WINDOW_MS, pollVenueComments, purgeOldComments } from "./social/comments-poll";
-import { COMMENT_PROPOSAL_TTL_MS, COMMENT_SET_MAX_ROWS, commentsOfSet, proposalTargets, proposalTtlHours, proposeForComments } from "./social/comments-propose";
+import { COMMENT_SET_MAX_ROWS, commentsOfSet, proposalTargets, proposalTtlHours, proposalTtlMs, proposeForComments } from "./social/comments-propose";
 import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
-import { planIncludes } from "./billing/entitlements";
+import { entitlement, planIncludes } from "./billing/entitlements";
+import { runShopifyDaily } from "./shopify/daily";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
 import { runPreviewDeletion, type PreviewDeleteDeps } from "./billing/preview-delete";
 import { sendPreviewReminders } from "./billing/preview-reminders";
@@ -78,6 +79,9 @@ export interface TickReport {
   /** Ended, unpaid previews whose owner was warned of the deletion in this tick (venue ids), and the ones deleted (slugs). */
   preview_delete_warned?: string[];
   previews_deleted?: string[];
+  /** Venue ids whose Shopify store got its morning brief / a season package this tick (global tick only). */
+  shopify_briefs?: string[];
+  shopify_seasons?: string[];
   /** Venue ids backed up this tick (global tick only). */
   backed_up?: string[];
   /** Venue ids whose backup failed this tick (retried at the next tick). */
@@ -101,11 +105,11 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   const now = d.now.toISOString();
   const report: TickReport = { applied: [], auto: [], reminded: [], expired: [], deployed: [], deployFailed: [], cleaned: [], limited: [] };
 
-  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets 24 h, and
+  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets 24 h, season packages 72 h, and
   //    every owner who got a comment set's buttons is told; its comments become expired.
   const cutoff = new Date(d.now.getTime() - PROPOSAL_TTL_MS).toISOString();
   for (const cs of await d.store.listProposedBefore(cutoff, d.venueId)) {
-    if (cs.source === "comment" && Date.parse(cs.created_at) > d.now.getTime() - COMMENT_PROPOSAL_TTL_MS) continue;
+    if (Date.parse(cs.created_at) > d.now.getTime() - proposalTtlMs(cs.source)) continue;
     // Conditional: a tap that confirmed the set between the list and this write wins.
     if ((await d.store.expireChangeSet(cs.id, now)) !== "expired") continue;
     report.expired.push(cs.id);
@@ -315,6 +319,17 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
       } catch (e) {
         console.error("[tick] comment purge failed:", e instanceof Error ? e.name : "error");
       }
+    }
+  }
+  // 10b. Shopify stores (src/shopify/daily.ts), global tick only: the morning brief at each store's hour, and season packages.
+  if (!d.venueId && d.sync && d.messenger) {
+    try {
+      const b = d.billing;
+      const r = await runShopifyDaily({ sync: d.sync, messenger: d.messenger, allowed: b?.config.billingEnabled ? (venue) => entitlement(venue, "site", d.now, b.config).ok : undefined }, d.now);
+      if (r.briefs.length > 0) report.shopify_briefs = r.briefs;
+      if (r.seasons.length > 0) report.shopify_seasons = r.seasons;
+    } catch (e) {
+      console.error("[tick] shopify daily run failed:", e instanceof Error ? e.name : "error");
     }
   }
   // 11. Daily site backups (2026-12-10, src/backup/run.ts): global tick only, from the backup hour in each venue's zone, a batch per tick.

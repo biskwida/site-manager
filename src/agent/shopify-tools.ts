@@ -5,20 +5,17 @@ import { randomUUID } from "node:crypto";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { sameMoney } from "../destinations/shopify";
-import { ShopifyApiError, toGid } from "../destinations/shopify-client";
 import { strip } from "../domain/shopify-preview";
 import type { Change, Row } from "../domain/types";
-import { proposalText, type AgentDeps, type ToolKit } from "./tools";
+import { Id, shopifyKit, Summary } from "./shopify-kit";
+import { shopifyPhotoTools, productPhotos } from "./shopify-photo-tools";
+import { shopifyStoreTools } from "./shopify-store-tools";
+import type { ToolDeps, ToolKit } from "./tools";
 
 const TEXT_LIMIT = 6000;
 const BODY_LIMIT = 12000;
 const PRICE = /^\d{1,7}(\.\d{1,2})?$/;
 
-const Summary = {
-  summary_bg: z.string().min(1).describe("One line in Bulgarian, e.g. „Нова цена на ленената риза“"),
-  summary_en: z.string().min(1).describe("The same line in English"),
-};
-const Id = z.union([z.string().min(1), z.number().int().positive()]);
 const Price = z.string().regex(PRICE).describe('Decimal as text in the store currency, e.g. "13.50"');
 
 export const ShopifyEditProductsSchema = z.object({
@@ -47,6 +44,10 @@ export const ShopifyAddProductSchema = z.object({
   description_html: z.string().optional().describe("Description as simple HTML (<p>, <ul>, <strong>)"),
   price: Price,
   compare_at_price: Price.optional().describe("Only for a product that starts on sale: the crossed-out old price"),
+  photo_media_ids: z.array(z.string().min(1)).max(10).optional().describe("The media_id of each photo to put on the product, the main one first: the one the owner picked, the original or shopify_clean_photo's"),
+  category: z.string().min(2).max(80).optional().describe('What the product is, in 1 to 4 English words ("scented candle"): matched to Shopify\'s own category list'),
+  tags: z.array(z.string().min(1).max(60)).max(10).optional().describe("Only tags the owner asked for or that the store's similar products have"),
+  live: z.boolean().optional().describe("true = visible in the shop right after ✅ (the default when there is a photo). false = a hidden draft: when the owner asks for one, or there is no photo."),
 });
 export const ShopifyEditPageSchema = z.object({
   ...Summary,
@@ -56,51 +57,10 @@ export const ShopifyEditPageSchema = z.object({
   replacements: z.array(z.object({ find: z.string().min(1).describe("Exact text copied from the page body (shopify_read_page), long enough to occur once"), replace: z.string() })).max(20).optional(),
 });
 
-/** Turns a Shopify error into an instruction the model can act on. */
-export function shopifyErrorMessage(e: ShopifyApiError): string {
-  switch (e.code) {
-    case "sm_shopify_revoked":
-      return "The Shopify connection is no longer valid. Tell the owner to open Claudia inside their Shopify admin to renew it; do not retry.";
-    case "sm_shopify_scope":
-      return "Claudia lacks the Shopify permission for this. Tell the owner to open Claudia inside their Shopify admin and approve the permissions; do not retry.";
-    case "sm_shopify_rate":
-    case "sm_shopify_unreachable":
-      return "Shopify did not answer right now. Tell the owner to try again in a minute.";
-    default:
-      return e.message;
-  }
-}
-
-export function shopifyTools(d: AgentDeps, k: ToolKit) {
+export function shopifyTools(d: ToolDeps, k: ToolKit) {
   const shop = d.shopify;
   if (!shop) return [];
-  const requireOwner = () => {
-    if (d.member.role !== "owner") throw new Error("Shopify changes are only the owner's decision; tell the owner to send this.");
-  };
-  const api = async <T>(fn: () => Promise<T>): Promise<T> => {
-    try {
-      return await fn();
-    } catch (e) {
-      throw e instanceof ShopifyApiError ? new Error(shopifyErrorMessage(e)) : e;
-    }
-  };
-  const gid = (type: "Product" | "ProductVariant" | "Page", id: string | number): string => {
-    const g = toGid(type, id);
-    if (!g) throw new Error(`"${String(id)}" is not a ${type} id; use an id from shopify_list_store or shopify_read_product.`);
-    return g;
-  };
-
-  const propose = async (summary_bg: string, summary_en: string, changes: Change[]) => {
-    await k.ensureEntitled("site");
-    await k.ensureWithinLimit();
-    await k.ensureNoPending();
-    const s = await k.site();
-    const p = k.previews(s, changes);
-    const cs = await d.store.createChangeSet({ venue_id: d.venueId, chat_ref: d.chatRef, summary_bg, summary_en, ...p, source: d.source ?? "text", status: "proposed", changes });
-    const messageRef = await d.messenger.sendProposal(d.chatRef, proposalText(k.mine(p), k.lang, null, s.venue.tz), cs.id, k.lang);
-    if (messageRef !== null) await d.store.updateChangeSet(cs.id, { message_ref: messageRef });
-    return { change_set_id: cs.id, status: "proposed", preview: k.mine(p), next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
-  };
+  const { requireOwner, api, gid, propose } = shopifyKit(d, k);
 
   const listStore = betaZodTool({
     name: "shopify_list_store",
@@ -195,7 +155,7 @@ export function shopifyTools(d: AgentDeps, k: ToolKit) {
 
   const addProduct = betaZodTool({
     name: "shopify_add_product",
-    description: "Propose a new Shopify product with one price. After ✅ it is created as a DRAFT (hidden from the shop); the owner activates it by asking you to set its status to ACTIVE, or in the Shopify admin. Photos, options (size, colour) and stock are added in the Shopify admin for now: say so in one sentence.",
+    description: "Propose a new Shopify product with one price, its photos and category. With a photo it goes live in the shop right after ✅; without one (or with live: false) it is created as a hidden draft. Options (size, colour) are added in the Shopify admin: say so in one sentence only when the owner mentions them. Stock is not counted until shopify_set_stock sets a number.",
     inputSchema: ShopifyAddProductSchema,
     run: (input) =>
       k.attempt(async () => {
@@ -205,7 +165,12 @@ export function shopifyTools(d: AgentDeps, k: ToolKit) {
         const [info, existing] = await api(() => Promise.all([shop.shop(), shop.listProducts(50, title)]));
         const twin = existing.products.find((p) => p.title.trim().toLowerCase() === title.toLowerCase());
         if (twin) throw new Error(`The store already has a product named "${twin.title}" (${twin.id}); change that one with shopify_edit_products, or ask the owner whether they want a second one under another name.`);
-        const after: Row = { title, price: input.price, currency: info.currency, status: "DRAFT" };
+        const photos = await productPhotos(d, input.photo_media_ids ?? []);
+        const category = input.category ? await api(() => shop.findCategory(input.category!)) : null;
+        const after: Row = { title, price: input.price, currency: info.currency, status: (input.live ?? photos.length > 0) ? "ACTIVE" : "DRAFT" };
+        if (photos.length > 0) after.photos = photos;
+        if (category) after.category = category;
+        if (input.tags?.length) after.tags = input.tags;
         if (input.description_html) after.description_html = input.description_html;
         if (input.compare_at_price !== undefined) after.compare_at_price = input.compare_at_price;
         return propose(input.summary_bg, input.summary_en, [{ position: 0, op: "shopify_add_product", entity: "shopify_product", entity_id: `new:${randomUUID()}`, before: null, after }]);
@@ -240,5 +205,5 @@ export function shopifyTools(d: AgentDeps, k: ToolKit) {
       }),
   });
 
-  return [listStore, readProduct, readPage, editProducts, addProduct, editPage];
+  return [listStore, readProduct, readPage, editProducts, addProduct, editPage, ...shopifyPhotoTools(d, k), ...shopifyStoreTools(d, k)];
 }

@@ -3,8 +3,10 @@
 // none appends). Before each write the current values are read back: a field that is neither what the proposal saw
 // (`before`) nor what it wants (`after`) was changed in the Shopify admin meanwhile, and the push stops instead of
 // overwriting it. The same check protects an undo, whose rows have before and after swapped.
+// Stock, shipping and promotions are in shopify-store-ops.ts.
 import { isShopifyEntity, type Change, type Row } from "../domain/types";
 import { refreshShopifyToken, ShopifyApiError, ShopifyClient, tokenIsStale, validateShopDomain, type ShopifyProductFields, type ShopifyVariantPrice } from "./shopify-client";
+import { endPromo, pushStock, shipOrder, startPromo } from "./shopify-store-ops";
 import type { DestinationAdapter, PushContext, PushResult } from "./types";
 
 export const SHOPIFY_LINES = {
@@ -53,7 +55,7 @@ function variantRows(row: Row | null): VariantRow[] {
 }
 
 /** A write that has passed its conflict check and is ready to run. */
-type Ready = () => Promise<Record<string, unknown>>;
+export type Ready = () => Promise<Record<string, unknown>>;
 
 async function readyProduct(client: ShopifyClient, c: Change): Promise<Ready> {
   const a = c.after ?? {};
@@ -89,32 +91,50 @@ async function readyProduct(client: ShopifyClient, c: Change): Promise<Ready> {
   };
 }
 
-type Pushed = { entity?: unknown; source_id?: unknown; id?: unknown; variant_id?: unknown; priced?: unknown; deleted?: unknown };
+export type Pushed = { entity?: unknown; source_id?: unknown; id?: unknown; variant_id?: unknown; priced?: unknown; deleted?: unknown };
 /** The entries earlier pushes stored for a locally-named new product (results are `{ pushed: [...] }`). */
-function createdIn(results: Record<string, unknown>[], sourceId: string): Pushed | null {
+export function createdIn(results: Record<string, unknown>[], sourceId: string): Pushed | null {
   for (const r of results) for (const p of (Array.isArray(r.pushed) ? r.pushed : []) as Pushed[]) if (p.source_id === sourceId && typeof p.id === "string") return p;
   return null;
 }
 
 /**
- * A new product, always as a draft. The Shopify id is stored on the sync row right after the create (checkpoint), so a
+ * A new product, created as a draft; one the owner approved to go live is put on the Online Store and activated last, once
+ * its price is right. The Shopify id is stored on the sync row right after the create (checkpoint), so a
  * retry after a lost answer or a failed price write continues with the same product and never makes a second one.
  */
 async function addProduct(client: ShopifyClient, c: Change, ctx: PushContext, pushed: Record<string, unknown>[]): Promise<Record<string, unknown>> {
   const a = c.after ?? {};
   let made = createdIn(ctx.prior ?? [], c.entity_id);
   if (!made) {
-    const r = await client.createProduct({ title: String(a.title ?? ""), description_html: typeof a.description_html === "string" ? a.description_html : undefined, status: "DRAFT" });
+    const photos = Array.isArray(a.photos) ? (a.photos as { url: string }[]) : [];
+    const r = await client.createProduct({
+      title: String(a.title ?? ""),
+      description_html: typeof a.description_html === "string" ? a.description_html : undefined,
+      status: "DRAFT",
+      category_id: (a.category as { id?: string } | undefined)?.id,
+      tags: Array.isArray(a.tags) ? (a.tags as string[]) : undefined,
+      vendor: typeof a.vendor === "string" ? a.vendor : undefined,
+      images: photos.map((p) => ({ url: p.url, alt: String(a.title ?? "") })),
+    });
     made = { entity: "shopify_product", source_id: c.entity_id, id: r.id, variant_id: r.variant_id, priced: false };
     await ctx.checkpoint?.({ pushed: [...pushed, made] });
   }
   if (made.priced !== true && typeof made.variant_id === "string" && typeof a.price === "string") {
     await client.updateVariantPrices(String(made.id), [{ id: made.variant_id, price: a.price, ...(typeof a.compare_at_price === "string" ? { compare_at_price: a.compare_at_price } : {}) }]);
   }
+  if (a.status === "ACTIVE") {
+    const store = await client.onlineStorePublication();
+    if (store) await client.publish(String(made.id), store);
+    await client.updateProduct(String(made.id), { status: "ACTIVE" });
+  }
   return { ...made, priced: true };
 }
 
-/** Undo of a new product: deletes it, but only while it is still the draft Claudia made. A product the owner has published since stays. */
+/**
+ * Undo of a new product. One that was made as a draft is deleted, but only while it is still a draft: a product the owner has
+ * published since stays. One that went live with the approval is hidden (back to draft), not deleted: it may have orders.
+ */
 async function removeAddedProduct(client: ShopifyClient, c: Change, ctx: PushContext): Promise<Record<string, unknown>> {
   const original = ctx.changeSet.undoes_id && ctx.resultsOf ? createdIn(await ctx.resultsOf(ctx.changeSet.undoes_id), c.entity_id) : null;
   if (!original) return { entity: "shopify_product", source_id: c.entity_id, deleted: false }; // it was never created
@@ -124,6 +144,10 @@ async function removeAddedProduct(client: ShopifyClient, c: Change, ctx: PushCon
   } catch (e) {
     if (e instanceof ShopifyApiError && e.code === "sm_shopify_missing") return { entity: "shopify_product", source_id: c.entity_id, deleted: false }; // already gone
     throw e;
+  }
+  if (c.before?.status === "ACTIVE") {
+    if (current.status === "ACTIVE") await client.updateProduct(current.id, { status: "DRAFT" });
+    return { entity: "shopify_product", source_id: c.entity_id, deleted: false, hidden: true };
   }
   if (current.status !== "DRAFT") throw new ShopifyApiError(409, "sm_shopify_published", `"${current.title}" is no longer a draft, so it was not deleted.`, { retry: false });
   await client.deleteProduct(current.id);
@@ -167,7 +191,10 @@ export const shopifyAdapter: DestinationAdapter = {
       const ready: Ready[] = [];
       for (const c of ctx.changes) {
         if (c.op === "shopify_add_product") ready.push(() => (c.after ? addProduct(client, c, ctx, pushed) : removeAddedProduct(client, c, ctx)));
+        else if (c.op === "shopify_promo") ready.push(() => (c.after ? startPromo(client, c, ctx, pushed) : endPromo(client, c, ctx)));
         else if (!c.after) continue;
+        else if (c.op === "shopify_set_stock") ready.push(await pushStock(client, c));
+        else if (c.op === "shopify_ship_order") ready.push(() => shipOrder(client, c));
         else if (c.entity === "shopify_product") ready.push(await readyProduct(client, c));
         else if (c.entity === "shopify_page") ready.push(await readyPage(client, c));
       }

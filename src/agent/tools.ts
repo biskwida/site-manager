@@ -15,7 +15,7 @@ import { baseLang, categoryName, tr, unkeep } from "../domain/format";
 import { closingToday, nextOpening, todayStatus } from "../domain/hours";
 import { renderPreview } from "../domain/preview";
 import { bulkPrices } from "../domain/pricing";
-import type { ChangeOp, ChangeSet, ChangeSource, Lang, Member, SiteState } from "../domain/types";
+import { cannotUndo, type ChangeOp, type ChangeSet, type ChangeSource, type Lang, type Member, type SiteState } from "../domain/types";
 import type { Store } from "../store/types";
 import { formatDateTime, nowText } from "../time";
 import { copy } from "../bot/copy";
@@ -56,6 +56,8 @@ export interface AgentDeps {
   websites?: WebsiteConnector | null;
   /** The venue's Shopify store, when connected (registers the shopify_* tools). */
   shopify?: ShopifyClient | null;
+  /** Claudia's Shopify app id, for the link that switches her banner on in the theme; null/absent = no link is offered. */
+  shopifyClientId?: string | null;
   /** Connected networks (socialConnections): Facebook or Instagram registers social_post; any of the three registers the comment tools. `google` absent = not connected. */
   social?: { facebook: boolean; instagram: boolean; google?: boolean } | null;
   /** Which accounts this deployment can connect by a link from the chat (socialAvailability); registers connect_social when either is true. */
@@ -222,8 +224,9 @@ export function makeTools(deps: AgentDeps) {
 
   /** Proposals from earlier messages block new ones: the one the owner pressed ✏️ on is replaced, any other refuses. This message's own proposals never block. */
   const ensureNoPending = async () => {
-    // Comment proposals (source "comment") never block a menu change and are never blocked by one.
-    const earlier = (await d.store.listChangeSets(d.venueId, { status: ["proposed"], limit: 50 })).filter((cs) => cs.chat_ref === d.chatRef && cs.source !== "comment" && !turnSets.has(cs.id));
+    // Comment proposals (source "comment") never block a menu change and are never blocked by one. A season package Claudia proposed
+    // by herself ("season") waits for days: it blocks nothing either, and only ✏️ on it replaces it.
+    const earlier = (await d.store.listChangeSets(d.venueId, { status: ["proposed"], limit: 50 })).filter((cs) => cs.chat_ref === d.chatRef && cs.source !== "comment" && (cs.source !== "season" || cs.id === d.correctionFor) && !turnSets.has(cs.id));
     const corrected = d.correctionFor ? earlier.find((cs) => cs.id === d.correctionFor) : undefined;
     const pending = earlier.find((cs) => cs !== corrected);
     if (!pending) {
@@ -418,7 +421,7 @@ export function makeTools(deps: AgentDeps) {
         return {
           change_sets: sets.map((cs) => ({
             id: cs.id, status: cs.status, source: cs.source, summary_bg: cs.summary_bg, summary_en: cs.summary_en,
-            created_at: cs.created_at, applied_at: cs.applied_at, apply_at: cs.apply_at, undoable: cs.status === "applied",
+            created_at: cs.created_at, applied_at: cs.applied_at, apply_at: cs.apply_at, undoable: cs.status === "applied" && !cannotUndo(cs.changes),
             next: NEXT_STEP[cs.status],
           })),
         };
@@ -522,6 +525,7 @@ function extraTools(d: AgentDeps, k: ToolKit) {
           target = await k.getSet(input.change_set_id);
           if (target.status !== "applied") throw new Error(`Change set is "${target.status}"; only applied sets can be undone. ${NEXT_STEP[target.status]}`);
         }
+        if (cannotUndo(target.changes)) throw new Error("This change marked an order as shipped and Shopify has already told the customer, so it cannot be undone. Say so in one sentence; the owner can cancel the fulfillment on the order's page in the Shopify admin.");
         await k.ensureNoPending();
         const s = await k.site();
         // Preview against the current state, so a reverted price reads "3,20 € → 2,90 €".
