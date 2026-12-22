@@ -57,7 +57,7 @@ async function setup(o: Opts = {}) {
   const messenger = new FakeMessenger();
   let now = T0;
   const clock = { now: () => now, advance: (ms: number) => void (now = new Date(now.getTime() + ms)) };
-  const bd: BuildDeps = { store, messenger, client: o.client ?? null, model: "claude-haiku-5-5", baseUrl: BASE, now: clock.now, instagramConnect: o.instagramConnect };
+  const bd: BuildDeps = { store, messenger, client: o.client ?? null, model: "claude-haiku-5-5", baseUrl: BASE, now: clock.now, instagramConnect: o.instagramConnect ? (id) => `${BASE}/connect/${id}` : undefined };
   const builds: Promise<void>[] = [];
   /** `hold`: builds are queued and only run by settle(), to look at the chat while a build is "running". */
   const d: BotDeps = {
@@ -805,8 +805,7 @@ describe("a website, social media or both", () => {
     await social.say("2");
     await social.say("Студио Мария");
     await social.settle();
-    const key = await social.store.getAdminToken((await social.venueOf()).id);
-    expect(social.last()).toBe(`Първа стъпка: свържете вашия Instagram с едно докосване:\n${BASE}/api/admin/studio-mariya/social/instagram/start?key=${key}\n\nFacebook се свързва от таблото. След това ми пращате снимка или ми пишете какво да публикуваме.`);
+    expect(social.last()).toBe(`Първа стъпка: свържете вашия Instagram с едно докосване:\n${BASE}/connect/${(await social.venueOf()).id}\n\nFacebook се свързва от таблото. След това ми пращате снимка или ми пишете какво да публикуваме.`);
 
     const both = await setup({ askPart: true, instagramConnect: true });
     await both.say("/new");
@@ -815,7 +814,7 @@ describe("a website, social media or both", () => {
     for (let i = 0; i < 7; i++) await both.say("пропусни");
     await both.settle();
     const venue = await both.venueOf();
-    expect(both.last().endsWith(`За публикации в Instagram го свържете с едно докосване:\n${BASE}/api/admin/${venue.slug}/social/instagram/start?key=${await both.store.getAdminToken(venue.id)}\nFacebook се свързва от таблото.`)).toBe(true);
+    expect(both.last().endsWith(`За публикации в Instagram го свържете с едно докосване:\n${BASE}/connect/${venue.id}\nFacebook се свързва от таблото.`)).toBe(true);
 
     const site = await setup({ askPart: true, instagramConnect: true }); // a website alone: no word about Instagram
     await site.say("/new");

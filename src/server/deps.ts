@@ -50,6 +50,7 @@ import { buildSite } from "../builder/build";
 import { BUILD_TEMPLATE } from "../builder/flow";
 import { makeSorter } from "../builder/sort";
 import { afterVenueCreated } from "./after-venue-created";
+import { makeConnectLink, WELCOME_LINK_MS } from "../connect-link";
 import { shopifyAvailability } from "./shopify-connect";
 import { socialAvailability } from "./social-connect";
 import { sendEmail } from "./email";
@@ -160,6 +161,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const destinationSecretKey = resolveSecretKey(config.destinationSecretKey, isMemory, log);
   const google = config.googleClientId && config.googleClientSecret ? { clientId: config.googleClientId, clientSecret: config.googleClientSecret } : null;
   const shopify = config.shopifyClientId && config.shopifyClientSecret ? { clientId: config.shopifyClientId, clientSecret: config.shopifyClientSecret } : null;
+  const connectLink = destinationSecretKey ? makeConnectLink(config.publicBaseUrl, destinationSecretKey, () => new Date()) : null;
   const sync: SyncDeps | null = destinationSecretKey ? { store: s, secretKey: destinationSecretKey, log, google, shopify } : null;
   // Every apply (bot button, dashboard, tick, agent) goes through store2 so wp_* rows reach the site right after the apply.
   const store2: Store = sync ? withDestinationSync(s, sync) : s;
@@ -241,7 +243,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
                   now: () => new Date(),
                   preview: config.chatBuilderPreview,
                   startDeploy,
-                  instagramConnect: socialAvailability(config, destinationSecretKey).instagram,
+                  instagramConnect: connectLink && socialAvailability(config, destinationSecretKey).instagram ? (venueId) => connectLink({ venueId, kind: "instagram", ttlMs: WELCOME_LINK_MS }) : undefined,
                   // While social media is free (CHAT_SOCIAL_FREE) no trial is started for it; otherwise it follows billing from the start.
                   afterCreated: config.chatSocialFree ? undefined : (venue) => afterVenueCreated(venue, { store: store2, config }),
                 },
@@ -293,7 +295,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     const social = sync ? await socialConnections(s, r.venueId).catch(() => null) : null;
     try {
       await runTurn(
-        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, shopifyClientId: shopify?.clientId ?? null, shopifyConnect: shopifyAvailability(config, destinationSecretKey), social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
+        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, shopifyClientId: shopify?.clientId ?? null, shopifyConnect: shopifyAvailability(config, destinationSecretKey), connectLink, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
         { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, replyTo: r.replyTo },
         { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey || undefined },
         o.client,
