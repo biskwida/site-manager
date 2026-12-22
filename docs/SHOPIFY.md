@@ -38,7 +38,7 @@ Telegram owners get these any time. Owners on Meta channels only within 23 hours
 
 Dashboard → Shopify card → store address → Shopify's permission screen → `/api/social/shopify/callback` (`src/server/shopify-connect.ts`). The callback checks Shopify's signature, our signed state, the nonce cookie, the store's address and the granted permissions. One store belongs to one business. The card is shown only when the Shopify keys are set.
 
-From the chat (Messenger, Telegram, Instagram, any channel): the owner asks, gives the store's `.myshopify.com` address, and `connect_shopify` (`src/agent/connect-tools.ts`) sends a link to the same start address, with the venue's dashboard key. A venue with an owner account gets the dashboard link instead, as with Instagram. The whole sign-in must happen in one browser (the nonce cookie), so a link opened in the chat app and approved in another browser is refused and must be opened again.
+From the chat (Messenger, Telegram, Instagram, any channel): the owner asks, gives the store's `.myshopify.com` address, and `connect_shopify` (`src/agent/connect-tools.ts`) sends a connect link (`src/connect-link.ts`, the same for Instagram and Facebook): signed, good for one hour and for that one store, spent once the store is connected, and without the dashboard key, so forwarding it does not give the dashboard away. It ends on a plain page that sends the owner back to the chat. A venue with an owner account gets the dashboard link instead, as with Instagram. The whole sign-in must happen in one browser (the nonce cookie), so a link opened in the chat app and approved in another browser is refused and must be opened again.
 
 `app/uninstalled` wipes the tokens; `shop/redact` deletes the connection 48 hours later. Claudia asks Shopify for no customer data and stores none, so the two customer privacy requests are only acknowledged.
 
@@ -58,8 +58,8 @@ A theme app extension (`shopify/extensions/claudia-banner`). Shopify lets only t
 
 ## Going live, in order
 
-1. Create the app in the Partner account; `cd shopify && shopify app config link`, then `shopify app deploy` (permissions, notices and the banner block). `shopify/shopify.app.toml` holds the addresses; change them if the app's address changes.
-2. Protected customer data, level 1 (orders), requested in the Partner dashboard. Development stores work without the approval.
+1. The app exists in the Partner account (created 2026-12-22). `cd shopify && shopify app deploy` sends the permissions, notices and the banner block. `use_legacy_install_flow` must stay false: Shopify refuses the notices with it on, and takes the permissions from the file. `shopify/shopify.app.toml` holds the addresses; change them if the app's address changes.
+2. Protected customer data, level 1 (orders): the form with the reasons must be saved before `shopify app deploy` accepts the order notices (done 2026-12-22). The nine data protection questions are still to be answered before the App Store review.
 3. `npm run db:apply -- supabase/migrations/2026-12-22-shopify-features.sql` (includes 2026-11-20-shopify.sql).
 4. `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` in Vercel (`DESTINATION_SECRET_KEY` is there already), then deploy.
 

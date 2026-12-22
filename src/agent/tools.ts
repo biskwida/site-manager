@@ -32,6 +32,7 @@ import type { CardProps } from "../visual/card";
 import { boostTools, type InstagramAccess } from "./boost-tools";
 import { commentTools, isCommentReplySet } from "./comment-tools";
 import { socialTools } from "./social-tools";
+import type { ConnectLink } from "../connect-link";
 import { connectTools, shopifyConnectTools } from "./connect-tools";
 import { visualTools } from "./visual-tools";
 import type { LiveComments } from "../social/comments-poll";
@@ -63,6 +64,8 @@ export interface AgentDeps {
   shopifyClientId?: string | null;
   /** This deployment can connect a Shopify store (shopifyAvailability): registers connect_shopify. */
   shopifyConnect?: boolean;
+  /** Makes the link that connects one account (src/connect-link.ts); absent = neither connect tool is registered. */
+  connectLink?: ConnectLink | null;
   /** Connected networks (socialConnections): Facebook or Instagram registers social_post; any of the three registers the comment tools. `google` absent = not connected. */
   social?: { facebook: boolean; instagram: boolean; google?: boolean } | null;
   /** Which accounts this deployment can connect by a link from the chat (socialAvailability); registers connect_social when either is true. */

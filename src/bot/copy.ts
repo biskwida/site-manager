@@ -88,11 +88,11 @@ const BG = {
   previewEndsTomorrow: (today: boolean, when: string, how: string) => `Прегледът на сайта ви свършва ${today ? "днес" : "утре"}, на ${when}. След това страницата се скрива, а всичко се пази още ${PREVIEW_DELETE_DAYS} дни. ${how}`,
   /** connect_social (src/agent/connect-tools.ts): the one-tap links, one block per network. */
   connectLinks: (links: { network: "instagram" | "facebook"; url: string }[]) =>
-    [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅."].join("\n\n"),
+    [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅. Линкът важи един час."].join("\n\n"),
   connectInDashboard: (url: string) => `Свързването става от таблото, карта „Facebook и Instagram“. Влезте с вашия имейл:\n${url}`,
   /** The one-tap Shopify link. Inside a chat app's own browser some sign-ins (Google's) refuse to open, hence the last line. */
   connectShopify: (shop: string, url: string) =>
-    `Свържете магазина ${shop} с едно докосване:\n${url}\n\nОтваря се вашият Shopify: влезте и одобрете. Нищо в магазина не се променя без вашето ✅ тук. Ако входът не се отвори, отворете линка в браузъра си (Chrome или Safari).`,
+    `Свържете магазина ${shop} с едно докосване:\n${url}\n\nОтваря се вашият Shopify: влезте и одобрете. Нищо в магазина не се променя без вашето ✅ тук. Линкът важи един час. Ако входът не се отвори, отворете линка в браузъра си (Chrome или Safari).`,
   connectShopifyInDashboard: (url: string, shop: string) => `Свързването на Shopify става от таблото, карта „Shopify“. Влезте с вашия имейл и въведете ${shop}:\n${url}`,
   /** Reminder "ended". */
   previewEnded: (how: string) => `Прегледът на сайта ви приключи и страницата е скрита засега. Всичко се пази ${PREVIEW_DELETE_DAYS} дни. ${how}`,
@@ -224,10 +224,10 @@ const EN: typeof BG = {
   previewEndsSoon: (days, when, how) => `Your site preview ends in ${days === 1 ? "1 day" : `${days} days`}, on ${when}. After that the page is hidden, and everything is kept for ${PREVIEW_DELETE_DAYS} more days. ${how}`,
   previewEndsTomorrow: (today, when, how) => `Your site preview ends ${today ? "today" : "tomorrow"}, on ${when}. After that the page is hidden, and everything is kept for ${PREVIEW_DELETE_DAYS} more days. ${how}`,
   connectLinks: (links) =>
-    [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅."].join("\n\n"),
+    [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅. The link works for one hour."].join("\n\n"),
   connectInDashboard: (url) => `Connecting is done in the dashboard, on the "Facebook and Instagram" card. Log in with your email:\n${url}`,
   connectShopify: (shop, url) =>
-    `Connect your store ${shop} in one tap:\n${url}\n\nIt opens your Shopify: sign in and approve. Nothing in the store changes without your ✅ here. If the sign-in does not open, open the link in your browser (Chrome or Safari).`,
+    `Connect your store ${shop} in one tap:\n${url}\n\nIt opens your Shopify: sign in and approve. Nothing in the store changes without your ✅ here. The link works for one hour. If the sign-in does not open, open the link in your browser (Chrome or Safari).`,
   connectShopifyInDashboard: (url, shop) => `Connecting Shopify is done in the dashboard, on the "Shopify" card. Log in with your email and enter ${shop}:\n${url}`,
   previewEnded: (how) => `Your site preview has ended and the page is hidden for now. Everything is kept for ${PREVIEW_DELETE_DAYS} days. ${how}`,
   previewDeleteSoon: (name, when, how) =>

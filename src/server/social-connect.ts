@@ -53,8 +53,8 @@ export interface SocialConnectDeps {
   sessionUser?: () => Promise<{ id: string } | null>;
 }
 
-/** How the dashboard was opened: with the legacy admin key (its value), or on a signed-in owner account. */
-export type SocialAuth = string | { via: "session" };
+/** How the connect was started: from the dashboard with the legacy admin key (its value) or on a signed-in owner account, or with a link from a chat (src/connect-link.ts). */
+export type SocialAuth = string | { via: "session" } | { via: "link"; issued: number };
 
 /** Which Connect buttons the dashboard shows: each login needs its app id + secret, and secrets need the destination key. */
 export function socialAvailability(c: Pick<Config, "metaAppId" | "metaAppSecret" | "instagramAppId" | "instagramAppSecret">, secretKey: Buffer | null): { facebook: boolean; instagram: boolean } {
@@ -64,8 +64,8 @@ export function socialAvailability(c: Pick<Config, "metaAppId" | "metaAppSecret"
 // ---------------------------------------------------------------------------------------------------------------------
 // State
 
-/** Where a session-started connect returns to. A key-started connect always returns to its key page. */
-export type ReturnTarget = "onboarding";
+/** Where a session-started connect returns to ("chat": a link-started one, which ends on a plain page). A key-started connect always returns to its key page. */
+export type ReturnTarget = "onboarding" | "chat";
 /** `?return=onboarding` on a start route; anything else is the dashboard (undefined). */
 export function returnTargetOf(url: string): ReturnTarget | undefined {
   return new URL(url).searchParams.get("return") === "onboarding" ? "onboarding" : undefined;
@@ -80,9 +80,11 @@ export interface SocialState {
   exp: number;
   /** Admin key, encrypted; "" in a session state. */
   r: string;
-  /** "session": started from the account dashboard (no admin key); absent: started with the admin key in `r`. */
-  a?: "session";
-  /** Session states only: where the callback returns. Absent = the dashboard; "onboarding" = the /onboarding/<slug> checklist. Inside the signed state, so it cannot be changed. */
+  /** "session": started from the account dashboard; "link": with a link from a chat (neither has an admin key); absent: started with the admin key in `r`. */
+  a?: "session" | "link";
+  /** Link states only: when the link was made (ms). It is spent once the account is connected after that. */
+  i?: number;
+  /** Session and link states only: where the callback returns. Absent = the dashboard; "onboarding" = the /onboarding/<slug> checklist. Inside the signed state, so it cannot be changed. */
   ret?: ReturnTarget;
   /** facebook_select: the long-lived user token, encrypted; google_select: the Google refresh token, encrypted; shopify: the store address, encrypted. */
   t?: string;
@@ -120,10 +122,24 @@ export function verifySocialState(state: string | null, key: Buffer, want: State
   }
   if (!p || p.k !== want || typeof p.v !== "string" || typeof p.n !== "string" || typeof p.exp !== "number" || typeof p.r !== "string") return null;
   if (p.t !== undefined && typeof p.t !== "string") return null;
-  if (p.a !== undefined && p.a !== "session") return null;
-  if (p.ret !== undefined && p.ret !== "onboarding") return null;
+  if (p.a !== undefined && p.a !== "session" && p.a !== "link") return null;
+  if (p.a === "link" && typeof p.i !== "number") return null;
+  if (p.ret !== undefined && p.ret !== "onboarding" && p.ret !== "chat") return null;
   if (p.exp <= now.getTime()) return null;
-  return { k: p.k, v: p.v, n: p.n, exp: p.exp, r: p.r, ...(p.a ? { a: p.a } : {}), ...(p.ret ? { ret: p.ret } : {}), ...(p.t ? { t: p.t } : {}) };
+  return { k: p.k, v: p.v, n: p.n, exp: p.exp, r: p.r, ...(p.a ? { a: p.a } : {}), ...(p.i !== undefined ? { i: p.i } : {}), ...(p.ret ? { ret: p.ret } : {}), ...(p.t ? { t: p.t } : {}) };
+}
+
+/** The part of a state that says who started the connect. */
+export function stateAuth(auth: SocialAuth, secretKey: Buffer, ret?: ReturnTarget): Pick<SocialState, "r" | "a" | "i" | "ret"> {
+  if (typeof auth === "string") return { r: encryptSecrets({ key: auth }, secretKey) };
+  if (auth.via === "link") return { r: "", a: "link", i: auth.issued, ret: "chat" };
+  return { r: "", a: "session", ...(ret ? { ret } : {}) };
+}
+
+/** Was this account connected after `since`? Then the chat link made at that time has done its work. */
+export async function connectedSince(store: Store, venueId: string, kind: SocialKind | "shopify", since: number): Promise<boolean> {
+  const row = await store.getDestination(venueId, kind);
+  return row?.status === "connected" && Date.parse(String(row.config.connected_at ?? "")) >= since;
 }
 
 function sameSecret(a: string, b: string): boolean {
@@ -154,9 +170,31 @@ export function htmlPage(title: string, inner: string, status = 200): Response {
 export function genericPage(): Response {
   return htmlPage(
     "Свързването не завърши · Connecting did not finish",
-    `<h1>Свързването не завърши</h1><p>Връзката е изтекла, отказана или е отворена в друг браузър. Отворете таблото отново и натиснете „Свържи“.</p><p class="en">Connecting did not finish: the link expired, was declined or was opened in another browser. Open the dashboard again and press Connect.</p>`,
+    `<h1>Свързването не завърши</h1><p>Връзката е изтекла, отказана или е отворена в друг браузър. Отворете таблото отново и натиснете „Свържи“, или поискайте нов линк от Claudia в чата.</p><p class="en">Connecting did not finish: the link expired, was declined or was opened in another browser. Open the dashboard again and press Connect, or ask Claudia in the chat for a new link.</p>`,
     400,
   );
+}
+
+/** A chat link that is too old, already used or not ours. */
+export function expiredLinkPage(): Response {
+  return htmlPage(
+    "Линкът вече не важи · This link no longer works",
+    `<h1>Линкът вече не важи</h1><p>Изтекъл е или вече е използван. Пишете на Claudia в чата и поискайте нов.</p><p class="en">This link has expired or was already used. Write to Claudia in the chat and ask for a new one.</p>`,
+    410,
+  );
+}
+
+/** The end of a connect that started from a chat: the result in words, and back to the chat. No link to the dashboard. */
+function chatResultPage(result: SocialResult): Response {
+  const why: Partial<Record<SocialResult, [string, string]>> = {
+    facebook_no_pages: ["Във Facebook профила няма страница, която да управлявате.", "This Facebook account manages no Page."],
+    instagram_personal: ["Този Instagram е личен. Превключете го на бизнес или творчески профил в настройките на Instagram.", "This Instagram account is personal. Switch it to a business or creator account in Instagram's settings."],
+    shopify_scope: ["Не всички разрешения в Shopify бяха одобрени.", "Not all permissions were approved in Shopify."],
+    shopify_taken: ["Този магазин вече е свързан с друг бизнес в Claudia.", "This store is already connected to another business in Claudia."],
+  };
+  if (result.endsWith("_connected")) return htmlPage("Свързано · Connected", `<h1>Свързано ✅</h1><p>Готово. Върнете се в чата с Claudia.</p><p class="en">Connected. You can go back to your chat with Claudia.</p>`);
+  const [bg, en] = why[result] ?? ["Нещо се обърка по пътя.", "Something went wrong on the way."];
+  return htmlPage("Свързването не завърши · Connecting did not finish", `<h1>Свързването не завърши</h1><p>${bg} Отворете линка от чата и опитайте пак, или поискайте нов от Claudia.</p><p class="en">${en} Open the link from the chat and try again, or ask Claudia for a new one.</p>`);
 }
 
 export type SocialResult =
@@ -173,6 +211,11 @@ export function backToDashboard(d: SocialConnectDeps, slug: string, adminKey: st
   const base = o.base ?? d.config.publicBaseUrl;
   const anchor = o.anchor ?? "social";
   const secure = base.startsWith("https://");
+  if (adminKey === null && ret === "chat") {
+    const page = chatResultPage(result);
+    page.headers.set("set-cookie", nonceCookie("", 0, secure));
+    return page;
+  }
   const location = adminKey === null
     ? ret === "onboarding"
       ? `${base}/onboarding/${encodeURIComponent(slug)}?social_result=${result}`
@@ -194,8 +237,7 @@ const UNAVAILABLE = (kind: SocialKind) =>
 export async function handleSocialStart(d: SocialConnectDeps, venue: Venue, auth: SocialAuth, kind: SocialKind, opts: { ret?: ReturnTarget } = {}): Promise<Response> {
   if (!socialAvailability(d.config, d.secretKey)[kind] || !d.secretKey) return UNAVAILABLE(kind);
   const nonce = randomBytes(16).toString("hex");
-  const who = typeof auth === "string" ? { r: encryptSecrets({ key: auth }, d.secretKey) } : { r: "", a: "session" as const, ...(opts.ret ? { ret: opts.ret } : {}) };
-  const state = signSocialState({ k: kind, v: venue.id, n: nonce, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, ...who }, stateKey(appSecretFor(d, kind)!));
+  const state = signSocialState({ k: kind, v: venue.id, n: nonce, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, ...stateAuth(auth, d.secretKey, opts.ret) }, stateKey(appSecretFor(d, kind)!));
   const base = d.config.publicBaseUrl;
   const url = new URL(kind === "facebook" ? FB_DIALOG_URL : IG_AUTHORIZE_URL);
   url.searchParams.set("client_id", kind === "facebook" ? d.config.metaAppId! : d.config.instagramAppId!);
@@ -214,7 +256,7 @@ export async function handleSocialStart(d: SocialConnectDeps, venue: Venue, auth
 export interface Checked {
   state: SocialState;
   venue: Venue;
-  /** The admin key the connect was started with; null when it was started from the account dashboard. */
+  /** The admin key the connect was started with; null when it was started from the account dashboard or a chat link. */
   adminKey: string | null;
   /** False when the nonce cookie is missing or belongs to another start. */
   sameBrowser: boolean;
@@ -222,7 +264,8 @@ export interface Checked {
 
 /**
  * Verifies the state (signature, step, expiry), loads the venue and compares the nonce cookie. A key state decrypts the admin key and
- * looks the venue up by it; a session state needs the signed-in account of this request to still own the venue.
+ * looks the venue up by it; a session state needs the signed-in account of this request to still own the venue; a link state
+ * is good only until its account is connected.
  */
 export async function checkState(d: SocialConnectDeps, raw: string | null, step: StateStep, cookies: string | null): Promise<Checked | null> {
   const secret = appSecretFor(d, step);
@@ -239,6 +282,11 @@ export async function checkState(d: SocialConnectDeps, raw: string | null, step:
     } catch {
       return null;
     }
+  } else if (state.a === "link") {
+    const kind = step === "facebook_select" ? "facebook" : step;
+    if (kind !== "facebook" && kind !== "instagram" && kind !== "shopify") return null;
+    venue = await d.store.getVenue(state.v).catch(() => null);
+    if (!venue || (await connectedSince(d.store, venue.id, kind, state.i!))) return null;
   } else {
     try {
       adminKey = decryptSecrets(state.r, d.secretKey).key ?? "";
@@ -327,7 +375,7 @@ export async function handleFacebookCallback(req: Request, d: SocialConnectDeps)
       return back("facebook_connected");
     }
     const selectState = signSocialState(
-      { k: "facebook_select", v: venue.id, n: checked.state.n, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, r: checked.state.r, ...(checked.state.a ? { a: checked.state.a } : {}), ...(checked.state.ret ? { ret: checked.state.ret } : {}), t: encryptSecrets({ user_token: userToken }, d.secretKey!) },
+      { k: "facebook_select", v: venue.id, n: checked.state.n, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, r: checked.state.r, ...(checked.state.a ? { a: checked.state.a } : {}), ...(checked.state.i !== undefined ? { i: checked.state.i } : {}), ...(checked.state.ret ? { ret: checked.state.ret } : {}), t: encryptSecrets({ user_token: userToken }, d.secretKey!) },
       stateKey(d.config.metaAppSecret!),
     );
     return chooserPage(pages, selectState);

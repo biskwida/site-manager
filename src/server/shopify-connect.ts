@@ -1,6 +1,6 @@
 // src/server/shopify-connect.ts
 // Server-only. Connects a venue's Shopify store (docs/SHOPIFY.md). Started from the dashboard with the store's address (admin
-// key or owner session), finished by Shopify's OAuth redirect: the callback checks Shopify's hmac, our signed state, the nonce
+// key or owner session) or with a link from the chat, finished by Shopify's OAuth redirect: the callback checks Shopify's hmac, our signed state, the nonce
 // cookie and that the answer is for the store the owner typed; it trades the code for an expiring token pair, checks the granted
 // permissions and stores the connection. One store belongs to one venue. Shares the state, nonce cookie and way back of
 // src/server/social-connect.ts. Tokens are stored encrypted and are never logged, rendered or put in a URL.
@@ -13,7 +13,7 @@ import { DAILY_KEY, DAILY_ON, SHOPIFY_DEFAULTS } from "../shopify/settings";
 import { connectOrigin } from "./google-connect";
 import {
   backToDashboard, checkState, genericPage, NO_STORE, nonceCookie, type SocialAuth, type SocialConnectDeps, type SocialResult,
-  SOCIAL_STATE_TTL_MS, signSocialState, stateKey,
+  SOCIAL_STATE_TTL_MS, signSocialState, stateAuth, stateKey,
 } from "./social-connect";
 
 export const SHOPIFY_CALLBACK_PATH = "/api/social/shopify/callback";
@@ -54,10 +54,9 @@ export async function handleShopifyStart(req: Request, d: ShopifyConnectServerDe
   }
   const origin = connectOrigin(req, d.config);
   const shop = shopFromInput(new URL(req.url).searchParams.get("shop") ?? "");
-  if (!shop) return backToDashboard(d, venue.slug, typeof auth === "string" ? auth : null, "shopify_address", undefined, { base: origin, anchor: "shopify" });
+  if (!shop) return backToDashboard(d, venue.slug, typeof auth === "string" ? auth : null, "shopify_address", typeof auth !== "string" && auth.via === "link" ? "chat" : undefined, { base: origin, anchor: "shopify" });
   const nonce = randomBytes(16).toString("hex");
-  const who = typeof auth === "string" ? { r: encryptSecrets({ key: auth }, d.secretKey) } : { r: "", a: "session" as const };
-  const state = signSocialState({ k: "shopify", v: venue.id, n: nonce, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, ...who, t: encryptSecrets({ shop }, d.secretKey) }, stateKey(d.config.shopifyClientSecret!));
+  const state = signSocialState({ k: "shopify", v: venue.id, n: nonce, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, ...stateAuth(auth, d.secretKey), t: encryptSecrets({ shop }, d.secretKey) }, stateKey(d.config.shopifyClientSecret!));
   const url = new URL(`https://${shop}/admin/oauth/authorize`);
   url.searchParams.set("client_id", d.config.shopifyClientId!);
   url.searchParams.set("scope", SHOPIFY_SCOPES.join(","));

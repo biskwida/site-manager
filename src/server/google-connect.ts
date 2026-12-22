@@ -18,7 +18,7 @@ import { decryptSecrets, encryptSecrets } from "../destinations/secrets";
 import type { Destination } from "../store/types";
 import { parseLegacyHosts } from "./host";
 import {
-  backToDashboard, checkState, esc, genericPage, htmlPage, NO_STORE, nonceCookie, type ReturnTarget, type SocialAuth, type SocialConnectDeps, type SocialResult,
+  backToDashboard, checkState, esc, genericPage, htmlPage, NO_STORE, nonceCookie, stateAuth, type ReturnTarget, type SocialAuth, type SocialConnectDeps, type SocialResult,
   SOCIAL_STATE_TTL_MS, signSocialState, stateKey,
 } from "./social-connect";
 
@@ -93,8 +93,7 @@ const UNAVAILABLE = () =>
 export async function handleGoogleStart(req: Request, d: GoogleConnectDeps, venue: Venue, auth: SocialAuth, opts: { ret?: ReturnTarget } = {}): Promise<Response> {
   if (!googleAvailability(d.config, d.secretKey) || !d.secretKey) return UNAVAILABLE();
   const nonce = randomBytes(16).toString("hex");
-  const who = typeof auth === "string" ? { r: encryptSecrets({ key: auth }, d.secretKey) } : { r: "", a: "session" as const, ...(opts.ret ? { ret: opts.ret } : {}) };
-  const state = signSocialState({ k: "google", v: venue.id, n: nonce, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, ...who }, stateKey(d.config.googleClientSecret!));
+  const state = signSocialState({ k: "google", v: venue.id, n: nonce, exp: d.now().getTime() + SOCIAL_STATE_TTL_MS, ...stateAuth(auth, d.secretKey, opts.ret) }, stateKey(d.config.googleClientSecret!));
   const origin = connectOrigin(req, d.config);
   const url = new URL(GOOGLE_AUTH_URL);
   url.searchParams.set("client_id", d.config.googleClientId!);

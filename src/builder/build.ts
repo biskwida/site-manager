@@ -59,7 +59,7 @@ export interface BuildDeps {
    * Instagram's login is set up on this server (socialAvailability): the owner who wants social media gets a link that opens it
    * straight from the chat, instead of having to find the button in the dashboard.
    */
-  instagramConnect?: boolean;
+  instagramConnect?: (venueId: string) => string;
   /**
    * The check a new site passes before anything is built (src/server/moderation.ts): blocked words, then the small model. A refused
    * build is not published; the owner is told and asked for another name. Absent = no check (tests).
@@ -67,11 +67,6 @@ export interface BuildDeps {
   moderate?: Moderator;
   /** A note to the operator (src/ops/notify.ts): every new site, and the first refused build of a chat each day. Must not throw. */
   notifyOps?: NotifyOps;
-}
-
-/** Opens Instagram's login for this venue in one tap; the dashboard key is in it, like in the dashboard link (src/server/admin-auth.ts). */
-export function instagramConnectUrl(baseUrl: string, slug: string, token: string): string {
-  return `${baseUrl}/api/admin/${slug}/social/instagram/start?key=${token}`;
 }
 
 const DAY_MS = 24 * 3_600_000;
@@ -310,7 +305,7 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
     const { venue: live, todos, pictured } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
     const token = await d.store.getAdminToken(live.id);
     const admin = adminUrl(d.baseUrl, live.slug, token);
-    const connect = d.instagramConnect ? instagramConnectUrl(d.baseUrl, live.slug, token) : null;
+    const connect = d.instagramConnect?.(live.id) ?? null;
     console.log(`[builder] ${social ? "venue" : "site"} created for ${maskRef(chatRef)}: ${live.slug}`);
     if (d.notifyOps)
       await d

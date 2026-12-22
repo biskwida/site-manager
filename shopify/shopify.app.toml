@@ -1,6 +1,6 @@
 # Claudia's app as Shopify knows it. Deployed with Shopify CLI from this folder: `shopify app deploy` (docs/SHOPIFY.md).
-# client_id is filled in once the app exists in the Partner account (`shopify app config link`); the secret never goes here.
-client_id = ""
+# client_id is public; the secret never goes here.
+client_id = "b75097208e168ed144a6aa79494c8255"
 name = "Claudia"
 application_url = "https://getclaudia.app/dashboard"
 embedded = false
@@ -8,7 +8,8 @@ embedded = false
 [access_scopes]
 # The same list as SHOPIFY_SCOPES in src/server/shopify-connect.ts (a test compares them).
 scopes = "read_products,write_products,read_content,write_content,read_orders,read_inventory,write_inventory,read_locations,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_publications,write_publications,read_discounts,write_discounts"
-use_legacy_install_flow = true
+# Must be false: Shopify refuses the notices below together with the legacy flow.
+use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [
