@@ -3,6 +3,7 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Messenger } from "../bot/messenger";
 import { publicUrl } from "../bot/links";
+import type { ShopifyClient } from "../destinations/shopify-client";
 import type { WpApi } from "../destinations/wp-core-client";
 import { isHoursChange } from "../destinations/google";
 import type { GoogleConfig } from "../destinations/google-api";
@@ -32,6 +33,7 @@ import { connectTools } from "./connect-tools";
 import { visualTools } from "./visual-tools";
 import type { LiveComments } from "../social/comments-poll";
 import type { VisualClient } from "../visual/client";
+import { shopifyTools } from "./shopify-tools";
 import { wpTools } from "./wp-tools";
 import { siteConnectTools, type WebsiteConnector } from "./site-connect-tools";
 
@@ -52,6 +54,8 @@ export interface AgentDeps {
   wordpress?: WpApi | null;
   /** "Send me your link": inspects the owner's existing site and makes the WordPress approve link; registers connect_website. */
   websites?: WebsiteConnector | null;
+  /** The venue's Shopify store, when connected (registers the shopify_* tools). */
+  shopify?: ShopifyClient | null;
   /** Connected networks (socialConnections): Facebook or Instagram registers social_post; any of the three registers the comment tools. `google` absent = not connected. */
   social?: { facebook: boolean; instagram: boolean; google?: boolean } | null;
   /** Which accounts this deployment can connect by a link from the chat (socialAvailability); registers connect_social when either is true. */
@@ -423,7 +427,7 @@ export function makeTools(deps: AgentDeps) {
 
   // Task 11 appends schedule_changes, propose_bulk_price_change, check_allergens, undo here.
   const kit: ToolKit = { attempt, site, ctx, previews, mine, propose, getSet, ensureNoPending, ensureWithinLimit, ensureEntitled, cancelledThisTurn, lang };
-  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
+  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit)];
 }
 
 /** What the shared helpers of makeTools expose to the second group of tools. */
