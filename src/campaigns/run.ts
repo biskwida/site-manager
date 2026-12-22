@@ -80,6 +80,8 @@ async function proposeFor(d: CampaignRunDeps, venue: Venue): Promise<boolean | n
   if (!occurrence) return null;
   // The owner's own campaign already covers those days.
   if (all.some((c) => (c.status === "approved" || c.status === "proposed") && c.starts_on <= occurrence.ends_on && c.ends_on >= occurrence.starts_on)) return null;
+  // An online shop sells no dishes: it gets its own kind of campaign (discount, shop banner), not this one.
+  if ((await d.store.getDestination(venue.id, "shopify"))?.status === "connected") return null;
   const parts = await campaignParts(d.store, venue, d.now, d.billing);
   if (!parts.site && !canPost(parts)) return null;
   const owner = (await reachableOwners(d.store, venue.id, d.now)).reachable[0];

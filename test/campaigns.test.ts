@@ -146,6 +146,10 @@ describe("runCampaigns", () => {
     expect((await runCampaigns(v.deps(NOON))).proposed).toEqual([]);
     await v.store.updateVenue(v.venue.id, { preview_since: null, site_mode: "none" });
     expect((await runCampaigns(v.deps(NOON))).proposed).toEqual([]);
+    // An online shop is not offered a set of dishes.
+    await v.store.updateVenue(v.venue.id, { site_mode: "claudia" });
+    await v.store.upsertDestination({ venue_id: v.venue.id, kind: "shopify", config: {}, secrets: "" });
+    expect((await runCampaigns(v.deps(NOON))).proposed).toEqual([]);
     expect(await v.campaign()).toBeUndefined();
   });
   it("tries again the next day when the model gives nothing or the chat cannot be reached", async () => {

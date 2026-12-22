@@ -329,7 +329,7 @@ export const OP_NAMES: readonly OpName[] = [
   "set_text", "set_theme", "set_comment_mode",
 ];
 
-export type Entity = "venue" | "category" | "item" | "holiday" | "announcement" | "media" | "site_text" | WpEntity | SocialEntity | BoostEntity;
+export type Entity = "venue" | "category" | "item" | "holiday" | "announcement" | "media" | "site_text" | WpEntity | ShopifyEntity | SocialEntity | BoostEntity;
 export type Row = Record<string, unknown>;
 
 /**
@@ -340,7 +340,7 @@ export type Row = Record<string, unknown>;
 export interface Change {
   position: number;
   /** "restore": a row of a backup restore (src/backup/snapshot.ts) that no chat op writes (a category, a photo row, the venue name). */
-  op: OpName | WpOpName | SocialOpName | BoostOpName | "restore";
+  op: OpName | WpOpName | ShopifyOpName | SocialOpName | BoostOpName | "restore";
   entity: Entity;
   entity_id: string;
   before: Row | null;
@@ -418,6 +418,17 @@ export function isWpEntity(e: string): e is WpEntity {
   return (WP_ENTITIES as readonly string[]).includes(e);
 }
 
+// --- Shopify write channel (appended 2026-11-20) ---
+/** Ops produced by the Shopify tools (src/agent/shopify-tools.ts) from live store data; never by planChange. */
+export type ShopifyOpName = "shopify_edit_product" | "shopify_edit_page" | "shopify_add_product";
+export const SHOPIFY_OP_NAMES: readonly ShopifyOpName[] = ["shopify_edit_product", "shopify_edit_page", "shopify_add_product"];
+/** Entities that live in the owner's Shopify store: the store applies them as no-ops and the destination push writes them. entity_id is Shopify's global id (gid://shopify/Product/1); a product that does not exist yet (shopify_add_product) has a local id "new:<uuid>" and its Shopify id is in the push result. */
+export type ShopifyEntity = "shopify_product" | "shopify_page";
+export const SHOPIFY_ENTITIES: readonly ShopifyEntity[] = ["shopify_product", "shopify_page"];
+export function isShopifyEntity(e: string): e is ShopifyEntity {
+  return (SHOPIFY_ENTITIES as readonly string[]).includes(e);
+}
+
 // --- Social posting (social track, appended 2026-10-11) and comment replies (2026-10-15) ---
 /** Ops produced by the social tools (src/agent/social-tools.ts, src/agent/comment-tools.ts) and the comment poller; never by planChange. */
 export type SocialOpName = "social_post" | "social_reply" | "social_moderate";
@@ -445,9 +456,9 @@ export interface SocialPostRow {
   /** A video the owner sent (2026-12-17): `image_url` is the video's address; Instagram gets a Reel (post) or a video story, Facebook a video post. Absent for photos. */
   video?: boolean;
 }
-/** Entities that live outside our database (the owner's WordPress site, Facebook, Instagram): applied as no-ops, written by destination pushes. */
-export function isExternalEntity(e: string): e is WpEntity | SocialEntity {
-  return isWpEntity(e) || isSocialEntity(e);
+/** Entities that live outside our database (the owner's WordPress site, Shopify store, Facebook, Instagram): applied as no-ops, written by destination pushes. */
+export function isExternalEntity(e: string): e is WpEntity | ShopifyEntity | SocialEntity {
+  return isWpEntity(e) || isShopifyEntity(e) || isSocialEntity(e);
 }
 
 // --- Comment replies (2026-10-15) ---

@@ -122,7 +122,7 @@ export function socialTools(d: ToolDeps, k: ToolKit) {
 
   const post = betaZodTool({
     name: "social_post",
-    description: "Propose publishing a photo or video the owner sent to the venue's own Facebook Page and/or Instagram account, as a feed post and/or a story, with the given caption. A video becomes a Reel on Instagram (instagram_post), a video post on Facebook (facebook_post) or an Instagram video story (instagram_story); Facebook video stories are not supported. Published only after the owner taps ✅; undo deletes Facebook posts, Instagram posts must be deleted by hand.",
+    description: "Propose publishing a photo or video the owner sent to the venue's own Facebook Page and/or Instagram account, as a feed post and/or a story, with the given caption. A video becomes a Reel on Instagram (instagram_post), a video post on Facebook (facebook_post) or an Instagram video story (instagram_story); Facebook video stories are not supported. The photo of this media_id is published as it is, never edited (only plain margins when Instagram does not take its shape). Published only after the owner taps ✅; undo deletes Facebook posts, Instagram posts must be deleted by hand.",
     inputSchema: SocialPostSchema,
     run: (input) =>
       k.attempt(async () => {
