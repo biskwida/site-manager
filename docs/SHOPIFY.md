@@ -29,7 +29,7 @@ The tools exist only when a store is connected. Only the owner can change the st
 ## What Claudia sends by herself
 
 - **New order** (`src/shopify/webhooks.ts`): number, items, total, link. At most 10 an hour, then one "it is busy" line. The same order is never announced twice.
-- **Morning brief** (`src/shopify/daily.ts`, global tick): once a day from `brief_hour` (store's time zone, default 8) for four hours: yesterday's orders and revenue without cancelled and test orders, what is to ship, what runs low. "Sold out" is done by writing back; the brief has no buttons.
+- **Morning brief** (`src/shopify/daily.ts`, global tick): once a day from `brief_hour` (store's time zone, default 8) for four hours: yesterday's orders and revenue without cancelled and test orders, what is to ship, what runs low (not what is already at zero). "Sold out" is done by writing back; the brief has no buttons.
 - **Season package** (`src/shopify/seasons.ts`): 21 to 14 days before a season, once per season, a promotion on the four best sellers of the last 60 days. It waits three days for ✅ and blocks no other change.
 
 Telegram owners get these any time. Owners on Meta channels only within 23 hours of their last message.
@@ -44,8 +44,9 @@ Dashboard → Shopify card → store address → Shopify's permission screen →
 
 - **Approval first.** Tools only create a change set. The push runs after ✅, through the same store hook and retry queue as WordPress.
 - **Conflict check.** Before the first write every change of a set is compared with the store's current values; a value someone changed meanwhile stops the push (`sm_shopify_conflict`). HTML is compared by what a visitor sees. "Sold out" is the exception: it is written whatever the stock is by then.
-- **No duplicates.** The Shopify id of a new product or discount is saved right after the create, so a retry continues with it. An order's retry ships only what is left.
+- **No duplicates.** The Shopify id of a new product or discount is saved right after the create, so a retry continues with it. An order's retry ships only what is left. A promotion whose name the store already used gets its start date added.
 - **Undo.** A live product goes back to a hidden draft, a draft is deleted, a promotion ends (or is deleted before its start), stock gets its old numbers. A shipped order cannot be undone.
+- **Failures are told.** ✅ in the chat or the dashboard shows the store's answer; a push that fails for good on a later retry sends a message with the reason (`src/shopify/notices.ts`). A store disconnected meanwhile gets nothing.
 - **Tokens** live about an hour and are refreshed (the daily run does it for quiet stores, whose refresh token would end after 90 days). Both are encrypted with `DESTINATION_SECRET_KEY`.
 - **GraphQL only**, pinned to `SHOPIFY_API_VERSION`.
 
@@ -64,6 +65,8 @@ A theme app extension (`shopify/extensions/claudia-banner`). Shopify lets only t
 
 - connect, reconnect and the token refresh after an hour;
 - a product from a photo: the picture arrives, the category fits, it shows on the Online Store;
+- two automatic discounts with the same name (Claudia avoids it; whether Shopify refuses it is undocumented);
+- the cost of each query (one may not exceed 1,000 points; the page sizes in the client are chosen well below);
 - a discount in the cart and the banner on and off at its times, on a phone and with a cached page;
 - an order: the message arrives, shipping it sends the customer's email. Pay with a manual method (cash on delivery): orders through Shopify's test gateway count as test orders and are left out of the brief;
 - stock with one and with two locations; the search words for orders and low stock;

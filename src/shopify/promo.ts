@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { ShopifyClient } from "../destinations/shopify-client";
 import type { PromoBanner } from "../destinations/shopify-store-ops";
 import type { Change, Lang } from "../domain/types";
-import { zonedToIso } from "../time";
+import { localDate, zonedToIso } from "../time";
 import { addDays, type Season } from "./seasons";
 
 export interface PromoTarget { id: string; title: string; handle: string }
@@ -18,12 +18,20 @@ export function promoPath(products: PromoTarget[], collections: PromoTarget[]): 
   return products.length === 1 ? `/products/${products[0].handle}` : `/collections/${collections[0].handle}`;
 }
 
+/** Shopify keeps whole seconds; the same times go to the discount, the banner and the search for a lost answer. */
+const seconds = (iso: string) => new Date(Math.floor(Date.parse(iso) / 1000) * 1000).toISOString();
+
+/** The title, with the start date added when the store already had an automatic discount with this name (Shopify may refuse a second one). */
+export async function freeTitle(client: ShopifyClient, title: string, startsAt: string, tz: string): Promise<string> {
+  return (await client.discountTitleTaken(title)) ? `${title} (${localDate(new Date(startsAt), tz)})` : title;
+}
+
 export function promoChange(o: { title: string; percent: number; products: PromoTarget[]; collections: PromoTarget[]; starts_at: string; ends_at: string; banner: string | null; tz: string }): Change {
   const banner: PromoBanner | null = o.banner ? { text: o.banner, path: promoPath(o.products, o.collections) } : null;
   const slim = (l: PromoTarget[]) => l.map(({ id, title }) => ({ id, title }));
   return {
     position: 0, op: "shopify_promo", entity: "shopify_discount", entity_id: `new:${randomUUID()}`, before: null,
-    after: { title: o.title, percent: o.percent, products: slim(o.products), collections: slim(o.collections), starts_at: o.starts_at, ends_at: o.ends_at, banner, tz: o.tz },
+    after: { title: o.title, percent: o.percent, products: slim(o.products), collections: slim(o.collections), starts_at: seconds(o.starts_at), ends_at: seconds(o.ends_at), banner, tz: o.tz },
   };
 }
 
@@ -47,8 +55,9 @@ export async function seasonPackage(client: ShopifyClient, season: Season, o: { 
   let products = await bestSellers(client, o.now, PACKAGE_SIZE);
   if (products.length === 0) products = (await client.listProducts(50)).products.filter((p) => p.status === "ACTIVE").slice(0, PACKAGE_SIZE).map(({ id, title, handle }) => ({ id, title, handle }));
   if (products.length === 0) return null;
+  const starts_at = zonedToIso(season.from, "00:00", o.tz);
   return promoChange({
-    title: `${season.name[o.lang]} ${season.date.slice(0, 4)}`, percent: season.percent, products, collections: [], banner: season.banner[o.lang], tz: o.tz,
-    starts_at: zonedToIso(season.from, "00:00", o.tz), ends_at: zonedToIso(addDays(season.to, 1), "00:00", o.tz),
+    title: await freeTitle(client, `${season.name[o.lang]} ${season.date.slice(0, 4)}`, starts_at, o.tz), percent: season.percent, products, collections: [], banner: season.banner[o.lang], tz: o.tz,
+    starts_at, ends_at: zonedToIso(addDays(season.to, 1), "00:00", o.tz),
   });
 }

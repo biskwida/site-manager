@@ -7,6 +7,7 @@ import { shopifyClientFor } from "@/src/destinations/shopify-connect";
 import { runPendingSyncs, type SyncDeps } from "@/src/destinations/sync";
 import { withDestinationSync } from "@/src/destinations/store-hook";
 import { adminAction } from "@/src/server/admin";
+import { runTick } from "@/src/tick";
 import { FakeShopify } from "./fake-shopify";
 import { FakeMessenger, makeDemo } from "./helpers";
 import { call } from "./tool-call";
@@ -35,7 +36,7 @@ async function setup(over: Partial<AgentDeps> = {}) {
     return u;
   };
   const retry = () => runPendingSyncs(sync, { now: new Date(T0.getTime() + 3_600_000) });
-  return { ...demo, store, shop, messenger, deps, tools, apply, undoLast, retry, shirt: shop.products[0], mug: shop.products[1] };
+  return { ...demo, store, sync, shop, messenger, deps, tools, apply, undoLast, retry, shirt: shop.products[0], mug: shop.products[1] };
 }
 
 describe("a product from a photo", () => {
@@ -68,7 +69,11 @@ describe("a product from a photo", () => {
   it("stays a draft without a photo, and refuses a photo that is not the owner's", async () => {
     const s = await setup();
     expect((await call(s.tools, "shopify_add_product", { ...S, title: "X", price: "5", photo_media_ids: ["nope"] })).error).toMatch(/not a photo of this owner/);
-    expect((await call(s.tools, "shopify_add_product", { ...S, title: "X", price: "5" })).preview).toContain("(draft)");
+    const r = await call(s.tools, "shopify_add_product", { ...S, title: "X", price: "5" });
+    expect(r.preview).toContain("(draft)");
+    await s.apply(r.change_set_id);
+    // It has its place on the Online Store already, so making it active later is enough to show it.
+    expect(s.shop.products.find((p) => p.title === "X")).toMatchObject({ status: "DRAFT", publishedTo: ["gid://shopify/Publication/1"] });
   });
   it("offers the original and the cleaned photo", async () => {
     let asked: unknown;
@@ -160,6 +165,49 @@ describe("stock", () => {
   });
 });
 
+describe("stock in very many places", () => {
+  it("is left to the Shopify admin", async () => {
+    const s = await setup();
+    const p = s.shop.addProduct({ title: "Tee", variants: [{ title: "S", price: "9", tracked: true, stock: Array.from({ length: 51 }, (_, i) => ({ location: `L${i}`, quantity: 1 })) }] });
+    expect((await call(s.tools, "shopify_set_stock", { ...S, items: [{ product_id: p.id, sold_out: true }] })).error).toMatch(/more than 50 places/);
+  });
+});
+
+describe("an approval that does not get through", () => {
+  const rename = async (s: Awaited<ReturnType<typeof setup>>) => (await call(s.tools, "shopify_edit_products", { ...S, products: [{ product_id: s.mug.id, title: "Red mug" }] })).change_set_id as string;
+  const later = (s: Awaited<ReturnType<typeof setup>>) => runTick({ store: s.deps.store, messenger: s.messenger, now: new Date(T0.getTime() + 3_600_000), sync: s.sync });
+  it("tells the owner why when a retry fails for good", async () => {
+    const s = await setup();
+    const id = await rename(s);
+    s.shop.failNext({ status: 503 });
+    await s.apply(id);
+    s.mug.title = "Green mug"; // changed in the Shopify admin meanwhile
+    s.messenger.sent = [];
+    await later(s);
+    expect(s.messenger.sent.map((m) => m.text)).toEqual([expect.stringMatching(/^⚠️ Промяна\nShopify не е обновен: някой е променил същото/)]);
+  });
+  it("shows the store's answer after a ✅ in the dashboard", async () => {
+    const s = await setup();
+    const id = await rename(s);
+    s.mug.title = "Green mug";
+    await adminAction({ store: s.store, messenger: s.messenger, now: () => T0, baseUrl: "https://site.example" }, s.venue, "apply", id);
+    expect(s.messenger.concluded[0].short).toContain("Shopify: грешка: някой е променил същото");
+  });
+  it("sends nothing to a store disconnected since, and leaves it disconnected", async () => {
+    const s = await setup();
+    const id = await rename(s);
+    s.shop.failNext({ status: 503 });
+    await s.apply(id);
+    const row = (await s.store.getDestination(s.venue.id, "shopify"))!;
+    await s.store.updateDestination(row.id, { status: "disconnected" });
+    const calls = s.shop.calls.length;
+    await s.retry();
+    expect(s.shop.calls).toHaveLength(calls);
+    expect((await s.store.getDestination(s.venue.id, "shopify"))?.status).toBe("disconnected");
+    expect((await s.store.listSyncs({ changeSetId: id }))[0].status).toBe("failed");
+  });
+});
+
 describe("promotions", () => {
   const input = { ...S, title: "Weekend sale", percent: 20, ends: "2026-11-22", banner: "20% off mugs until Sunday" };
   it("makes one discount and one banner with the same local times, offers the banner link, and undo ends both", async () => {
@@ -195,6 +243,26 @@ describe("promotions", () => {
     s.shop.discounts.push({ id: "gid://shopify/DiscountAutomaticNode/1", title: "Weekend sale", startsAt: T0.toISOString(), endsAt: "2026-11-22T22:00:00.000Z", input: {} });
     await s.apply(r.change_set_id);
     expect(s.shop.discounts).toHaveLength(1);
+  });
+  it("does that with a clock that has milliseconds, which Shopify drops", async () => {
+    const now = new Date(T0.getTime() + 123);
+    const s = await setup({ now: () => now });
+    const r = await call(s.tools, "shopify_promo", { ...input, whole_store: true });
+    expect((await s.store.getChangeSet(r.change_set_id as string)).changes[0].after).toMatchObject({ starts_at: T0.toISOString() });
+  });
+  it("undo ends a discount whose id was never stored", async () => {
+    const s = await setup();
+    const r = await call(s.tools, "shopify_promo", { ...input, whole_store: true });
+    await s.apply(r.change_set_id);
+    const sync = (await s.store.listSyncs({ changeSetId: r.change_set_id as string }))[0];
+    await s.store.updateSync(sync.id, { result: null });
+    await s.undoLast();
+    expect(s.shop.discounts[0].endsAt).toBe(T0.toISOString());
+  });
+  it("adds the date to a name the store has used before", async () => {
+    const s = await setup();
+    s.shop.discounts.push({ id: "gid://shopify/DiscountAutomaticNode/1", title: "weekend sale", startsAt: "2026-10-01T00:00:00.000Z", endsAt: "2026-10-02T00:00:00.000Z", input: {} });
+    expect((await call(s.tools, "shopify_promo", { ...input, whole_store: true })).preview).toContain("“Weekend sale (2026-11-20)”");
   });
   it("wants exactly one scope and an end after the start", async () => {
     const s = await setup();

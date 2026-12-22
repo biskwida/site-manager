@@ -60,6 +60,31 @@ describe("morning brief", () => {
     expect((await s.run(at("2026-12-22T07:00:00.000Z"))).briefs).toEqual([]);
     expect((await s.run(at("2026-12-23T06:05:00.000Z"))).briefs).toEqual([s.venue.id]);
   });
+  it("leaves out what is already sold out, however much there is of it", async () => {
+    const s = await setup();
+    const one = (title: string, quantity: number) => s.shop.addProduct({ title, variants: [{ title: "Default Title", price: "9", tracked: true, stock: [{ location: "Shop", quantity }] }] });
+    for (let i = 0; i < 120; i++) one(`Gone ${i}`, 0);
+    one("Last one", 1);
+    await s.run(MORNING);
+    expect(s.messenger.sent[0].text).toContain("Running low: Last one (1)");
+    expect(s.messenger.sent[0].text).not.toContain("Gone");
+  });
+  it("goes on with the token another run stored a moment before", async () => {
+    const s = await setup({}, "2026-12-01T00:00:00.000Z");
+    const real = s.sync.fetch!;
+    let raced = false;
+    s.sync.fetch = async (url, init) => {
+      if (!raced && String(url).endsWith("/oauth/access_token")) {
+        raced = true;
+        const row = (await s.store.getDestination(s.venue.id, "shopify"))!;
+        s.shop.refreshTokens.clear();
+        await s.store.upsertDestination({ venue_id: s.venue.id, kind: "shopify", config: row.config, secrets: encryptSecrets({ ...s.shop.issueTokens(), access_expires_at: "2027-12-01T00:00:00.000Z" }, KEY) });
+      }
+      return real(url, init);
+    };
+    expect((await s.run(MORNING)).briefs).toEqual([s.venue.id]);
+    expect((await s.store.getDestination(s.venue.id, "shopify"))?.status).toBe("connected");
+  });
   it("tries again after an outage, and skips the day once the morning is over", async () => {
     const s = await setup();
     s.shop.failNext({ status: 503 });

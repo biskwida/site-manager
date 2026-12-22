@@ -17,6 +17,7 @@ import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
 import { entitlement, planIncludes } from "./billing/entitlements";
 import { runShopifyDaily } from "./shopify/daily";
+import { notifyShopifyFailed } from "./shopify/notices";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
 import { runPreviewDeletion, type PreviewDeleteDeps } from "./billing/preview-delete";
 import { sendPreviewReminders } from "./billing/preview-reminders";
@@ -230,9 +231,9 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     try {
       const r = await runPendingSyncs(d.sync, { venueId: d.venueId, now: d.now });
       report.pushed = r.done;
-      // A Google push that failed for good: the owner edits the profile (or answers the review) by hand. A broken connection
+      // A Shopify push that failed for good: whoever approved it is told why. A Google push that failed for good: the owner edits the profile (or answers the review) by hand. A broken connection
       // is told once by the notice of step 9 instead.
-      if (d.messenger && r.failed.length > 0) await notifyGoogleFailures({ store: d.store, messenger: d.messenger, now: d.now, baseUrl: d.baseUrl ?? "", log: d.sync.log }, r.failed);
+      if (d.messenger && r.failed.length > 0) await notifyPushFailures({ store: d.store, messenger: d.messenger, now: d.now, baseUrl: d.baseUrl ?? "", log: d.sync.log }, r.failed);
     } catch (e) {
       console.error("[tick] destination syncs failed:", e instanceof Error ? e.message : e);
     }
@@ -345,16 +346,17 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   return report;
 }
 
-/** Step 7: each Google row that failed for good, unless its destination is now `error` (the broken-connection notice covers it). */
-async function notifyGoogleFailures(n: Parameters<typeof notifyGoogleHoursFailed>[0], failed: string[]): Promise<void> {
+/** Step 7: each Shopify row that failed for good, and each Google row that did, unless its destination is now `error` (the broken-connection notice covers it). */
+async function notifyPushFailures(n: Parameters<typeof notifyGoogleHoursFailed>[0], failed: string[]): Promise<void> {
   for (const id of failed) {
     try {
       const sync = await n.store.getSync(id);
+      if (sync.payload.kind === "shopify") await notifyShopifyFailed(n, sync);
       if (sync.payload.kind !== "google") continue;
       if ((await n.store.getDestination(sync.venue_id, "google"))?.status === "error") continue;
       await notifyGoogleHoursFailed(n, sync);
     } catch (e) {
-      console.error(`[tick] google failure notice for sync ${id} failed:`, e instanceof Error ? e.name : "error");
+      console.error(`[tick] push failure notice for sync ${id} failed:`, e instanceof Error ? e.name : "error");
     }
   }
 }

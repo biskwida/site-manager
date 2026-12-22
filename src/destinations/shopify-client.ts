@@ -70,7 +70,7 @@ export interface ShopifyOrder {
 export interface ShopifyFulfillmentOrder { id: string; status: string; location: string; items: { title: string; quantity: number }[] }
 export interface ShopifyTracking { number?: string; company?: string; url?: string }
 export interface ShopifyStockLevel { location_id: string; location: string; quantity: number }
-export interface ShopifyStock { variant_id: string; title: string; product_id: string; product_title: string; item_id: string; tracked: boolean; policy: string; levels: ShopifyStockLevel[] }
+export interface ShopifyStock { variant_id: string; title: string; product_id: string; product_title: string; item_id: string; tracked: boolean; policy: string; levels: ShopifyStockLevel[]; /** Kept in more places than one read returns (50). */ more_levels: boolean }
 export interface ShopifyLowStock { variant_id: string; title: string; product_id: string; product_title: string; quantity: number }
 export interface ShopifyCollection { id: string; title: string; handle: string; products_count: number }
 export interface ShopifyDiscountInput { title: string; percent: number; starts_at: string; ends_at: string; product_ids: string[]; collection_ids: string[] }
@@ -141,6 +141,21 @@ function readTokens(json: unknown, now: Date): ShopifyTokens {
     access_expires_at: new Date(now.getTime() + seconds * 1000).toISOString(),
     refresh_token: typeof r.refresh_token === "string" ? r.refresh_token : "",
   };
+}
+
+/**
+ * Refreshes a store's tokens. Two runs can do it at the same moment and Shopify accepts only one: the refused one reads the
+ * row again and goes on with the pair the other stored. `stored` = the pair came from there, so there is nothing to save.
+ */
+export async function renewShopifyTokens(f: typeof fetch, creds: ShopifyCreds, shop: string, secrets: Record<string, string>, now: Date, reread: () => Promise<Record<string, string> | null>): Promise<{ secrets: Record<string, string>; stored: boolean }> {
+  try {
+    return { secrets: { ...secrets, ...(await refreshShopifyToken(f, creds, shop, secrets.refresh_token, now)) }, stored: false };
+  } catch (e) {
+    if (!(e instanceof ShopifyApiError) || e.code !== "sm_shopify_revoked") throw e;
+    const current = await reread();
+    if (!current || current.refresh_token === secrets.refresh_token || tokenIsStale(current, now)) throw e;
+    return { secrets: current, stored: true };
+  }
 }
 
 /** The install's authorization code for the store's first token pair, with the permissions the owner granted. */
@@ -322,7 +337,7 @@ export class ShopifyClient {
 
   // --- Orders (level 1 protected data: no customer fields in any query) ---
 
-  /** Orders matching a Shopify search, newest first (oldest first with `oldest`), up to `limit` in pages of 50. `more` = there were others. */
+  /** Orders matching a Shopify search, newest first (oldest first with `oldest`), up to `limit` in pages of 25 (Shopify refuses a query above 1,000 cost points). `more` = there were others. */
   async orders(query: string, limit: number, o: { oldest?: boolean } = {}): Promise<{ orders: ShopifyOrder[]; more: boolean }> {
     interface Node {
       id: string; name: string; createdAt: string; cancelledAt: string | null; test: boolean; displayFinancialStatus: string | null; displayFulfillmentStatus: string;
@@ -334,7 +349,7 @@ export class ShopifyClient {
     for (;;) {
       const d: { orders: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await this.gql(
         "query($first: Int!, $after: String, $query: String, $reverse: Boolean) { orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: $reverse) { nodes { id name createdAt cancelledAt test displayFinancialStatus displayFulfillmentStatus currentSubtotalLineItemsQuantity currentTotalPriceSet { shopMoney { amount currencyCode } } lineItems(first: 10) { nodes { title variantTitle currentQuantity product { id } } } } pageInfo { hasNextPage endCursor } } }",
-        { first: Math.min(50, limit - out.length), after, query, reverse: !o.oldest },
+        { first: Math.min(25, limit - out.length), after, query, reverse: !o.oldest },
       );
       for (const n of d.orders.nodes) {
         out.push({
@@ -352,7 +367,7 @@ export class ShopifyClient {
   async fulfillmentOrders(orderId: string): Promise<{ status: string; cancelled: boolean; open: ShopifyFulfillmentOrder[]; held: number }> {
     interface Node { id: string; status: string; assignedLocation: { name: string; location: { id: string } | null }; lineItems: { nodes: { remainingQuantity: number; lineItem: { title: string } }[] } }
     const d = await this.gql<{ order: { displayFulfillmentStatus: string; cancelledAt: string | null; fulfillmentOrders: { nodes: Node[] } } | null }>(
-      "query($id: ID!) { order(id: $id) { displayFulfillmentStatus cancelledAt fulfillmentOrders(first: 10) { nodes { id status assignedLocation { name location { id } } lineItems(first: 50) { nodes { remainingQuantity lineItem { title } } } } } } }",
+      "query($id: ID!) { order(id: $id) { displayFulfillmentStatus cancelledAt fulfillmentOrders(first: 10) { nodes { id status assignedLocation { name location { id } } lineItems(first: 30) { nodes { remainingQuantity lineItem { title } } } } } } }",
       { id: orderId },
     );
     if (!d.order) throw new ShopifyApiError(404, "sm_shopify_missing", "No such order.", { retry: false });
@@ -376,31 +391,31 @@ export class ShopifyClient {
 
   // --- Stock ---
 
-  /** Tracked variants of active products with at most `max` left, lowest first. */
-  async lowStock(max: number, first = 20): Promise<ShopifyLowStock[]> {
+  /** Tracked variants of active products with at most `max` left, lowest first; `inStock` leaves out the ones already at zero. */
+  async lowStock(max: number, first = 20, o: { inStock?: boolean } = {}): Promise<ShopifyLowStock[]> {
     interface Node { id: string; title: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean }; product: { id: string; title: string } }
     const d = await this.gql<{ productVariants: { nodes: Node[] } }>(
       "query($first: Int!, $query: String) { productVariants(first: $first, sortKey: INVENTORY_QUANTITY, query: $query) { nodes { id title inventoryQuantity inventoryItem { tracked } product { id title } } } }",
-      { first: 100, query: `inventory_quantity:<=${Math.floor(max)} managed:true product_status:ACTIVE` },
+      { first: 100, query: `${o.inStock ? "inventory_quantity:>0 " : ""}inventory_quantity:<=${Math.floor(max)} managed:true product_status:ACTIVE` },
     );
     return d.productVariants.nodes
-      .filter((n) => n.inventoryItem.tracked && n.inventoryQuantity !== null && n.inventoryQuantity <= max)
+      .filter((n) => n.inventoryItem.tracked && n.inventoryQuantity !== null && n.inventoryQuantity <= max && (!o.inStock || n.inventoryQuantity > 0))
       .slice(0, first)
       .map((n) => ({ variant_id: n.id, title: n.title, product_id: n.product.id, product_title: n.product.title, quantity: n.inventoryQuantity! }));
   }
 
-  /** Stock per location of these variants (asked ten at a time, which keeps each query cheap). A variant that is gone is left out. */
+  /** Stock per location of these variants (asked five at a time, which keeps each query cheap). A variant that is gone is left out. */
   async stock(variantIds: string[]): Promise<ShopifyStock[]> {
-    interface Node { id: string; title: string; inventoryPolicy: string; product: { id: string; title: string }; inventoryItem: { id: string; tracked: boolean; inventoryLevels: { nodes: { location: { id: string; name: string }; quantities: { name: string; quantity: number }[] }[] } } }
+    interface Node { id: string; title: string; inventoryPolicy: string; product: { id: string; title: string }; inventoryItem: { id: string; tracked: boolean; inventoryLevels: { nodes: { location: { id: string; name: string }; quantities: { name: string; quantity: number }[] }[]; pageInfo: { hasNextPage: boolean } } } }
     const out: ShopifyStock[] = [];
-    for (let i = 0; i < variantIds.length; i += 10) {
+    for (let i = 0; i < variantIds.length; i += 5) {
       const d = await this.gql<{ nodes: (Node | null)[] }>(
-        'query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id title inventoryPolicy product { id title } inventoryItem { id tracked inventoryLevels(first: 10) { nodes { location { id name } quantities(names: ["available"]) { name quantity } } } } } } }',
-        { ids: variantIds.slice(i, i + 10) },
+        'query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id title inventoryPolicy product { id title } inventoryItem { id tracked inventoryLevels(first: 50) { nodes { location { id name } quantities(names: ["available"]) { name quantity } } pageInfo { hasNextPage } } } } } }',
+        { ids: variantIds.slice(i, i + 5) },
       );
       for (const n of d.nodes) {
         if (!n?.inventoryItem) continue;
-        out.push({ variant_id: n.id, title: n.title, product_id: n.product.id, product_title: n.product.title, item_id: n.inventoryItem.id, tracked: n.inventoryItem.tracked, policy: n.inventoryPolicy, levels: n.inventoryItem.inventoryLevels.nodes.map((l) => ({ location_id: l.location.id, location: l.location.name, quantity: l.quantities[0]?.quantity ?? 0 })) });
+        out.push({ variant_id: n.id, title: n.title, product_id: n.product.id, product_title: n.product.title, item_id: n.inventoryItem.id, tracked: n.inventoryItem.tracked, policy: n.inventoryPolicy, levels: n.inventoryItem.inventoryLevels.nodes.map((l) => ({ location_id: l.location.id, location: l.location.name, quantity: l.quantities[0]?.quantity ?? 0 })), more_levels: n.inventoryItem.inventoryLevels.pageInfo.hasNextPage });
       }
     }
     return out;
@@ -487,13 +502,22 @@ export class ShopifyClient {
     return id;
   }
 
-  /** An automatic discount with exactly this title and start, if one exists (a create whose answer was lost). */
+  /** An automatic discount with exactly this title and start, if one exists (a create whose answer was lost). Shopify keeps whole seconds. */
   async findDiscount(title: string, startsAt: string): Promise<string | null> {
     const d = await this.gql<{ discountNodes: { nodes: { id: string; discount: { title?: string; startsAt?: string } }[] } }>(
       "query($query: String) { discountNodes(first: 20, query: $query) { nodes { id discount { ... on DiscountAutomaticBasic { title startsAt } } } } }",
       { query: productQuery(title) },
     );
-    return d.discountNodes.nodes.find((n) => n.discount.title === title && Date.parse(n.discount.startsAt ?? "") === Date.parse(startsAt))?.id ?? null;
+    return d.discountNodes.nodes.find((n) => n.discount.title === title && Math.floor(Date.parse(n.discount.startsAt ?? "") / 1000) === Math.floor(Date.parse(startsAt) / 1000))?.id ?? null;
+  }
+
+  /** Is there an automatic discount of any kind, running or over, with this title? */
+  async discountTitleTaken(title: string): Promise<boolean> {
+    const d = await this.gql<{ discountNodes: { nodes: { discount: { title?: string } }[] } }>(
+      "query($query: String) { discountNodes(first: 50, query: $query) { nodes { discount { ... on DiscountAutomaticBasic { title } ... on DiscountAutomaticBxgy { title } ... on DiscountAutomaticFreeShipping { title } ... on DiscountAutomaticApp { title } } } } }",
+      { query: productQuery(title) },
+    );
+    return d.discountNodes.nodes.some((n) => n.discount.title?.toLowerCase() === title.toLowerCase());
   }
 
   /** ACTIVE, SCHEDULED or EXPIRED; null when the discount no longer exists. */

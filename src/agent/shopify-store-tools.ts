@@ -7,7 +7,7 @@ import { z } from "zod";
 import { ORDERS_TO_SHIP, type ShopifyOrder, type ShopifyStock } from "../destinations/shopify-client";
 import type { StockRow } from "../destinations/shopify-store-ops";
 import type { Change } from "../domain/types";
-import { BANNER_MAX, bestSellers, promoChange, type PromoTarget } from "../shopify/promo";
+import { BANNER_MAX, bestSellers, freeTitle, promoChange, type PromoTarget } from "../shopify/promo";
 import { addDays, upcomingSeasons } from "../shopify/seasons";
 import { bannerLink, orderLink, shopifySettings, shopTz } from "../shopify/settings";
 import { formatDateTime, localDate, zonedToIso } from "../time";
@@ -156,6 +156,7 @@ export function shopifyStoreTools(d: ToolDeps, k: ToolKit) {
         const levels = (v: ShopifyStock, to?: number) => v.levels.map((l) => ({ location_id: l.location_id, quantity: to ?? l.quantity }));
         for (const v of current) {
           const to = wanted.get(v.variant_id)!;
+          if (v.more_levels) throw new Error(`"${v.product_title}" is kept in more than 50 places, so its stock must be changed in the Shopify admin → Products → Inventory.`);
           if (to !== null && v.levels.length !== 1) throw new Error(`"${v.product_title}" is kept in ${v.levels.length} places, so Claudia can only mark it sold out; the number is set in the Shopify admin → Products → Inventory.`);
           const was: StockRow = { id: v.variant_id, title: v.title, tracked: v.tracked, policy: v.policy, levels: levels(v) };
           const next: StockRow = { id: v.variant_id, title: v.title, tracked: true, policy: to === null ? "DENY" : v.policy, levels: levels(v, to ?? 0) };
@@ -200,7 +201,8 @@ export function shopifyStoreTools(d: ToolDeps, k: ToolKit) {
         }
         const collections: PromoTarget[] = [];
         for (const id of new Set((input.collection_ids ?? []).map((x) => gid("Collection", x)))) collections.push(await api(() => shop.collection(id)));
-        const r = await propose(input.summary_bg, input.summary_en, [promoChange({ title: input.title.trim(), percent: input.percent, products, collections, starts_at, ends_at, banner: input.banner?.trim() || null, tz })]);
+        const title = await api(() => freeTitle(shop, input.title.trim(), starts_at, tz));
+        const r = await propose(input.summary_bg, input.summary_en, [promoChange({ title, percent: input.percent, products, collections, starts_at, ends_at, banner: input.banner?.trim() || null, tz })]);
         const link = input.banner && !set.banner_on ? bannerLink(String(dest.config.shop), d.shopifyClientId) : null;
         return link ? { ...r, next: `Reply with one short sentence: for the banner to show, they open this link once and press Save, the discount works without it: ${link} When they say it is done, call shopify_settings with banner_switched_on: true.` } : r;
       }),

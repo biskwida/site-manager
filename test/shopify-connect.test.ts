@@ -49,7 +49,7 @@ async function setup() {
     const raw = JSON.stringify(body);
     const jobs: (() => Promise<void>)[] = [];
     const headers = { "x-shopify-topic": topic, "x-shopify-shop-domain": shop.shop, "x-shopify-hmac-sha256": createHmac("sha256", o.sign ?? shop.clientSecret).update(raw).digest("base64"), "x-shopify-triggered-at": o.triggered ?? "2026-12-22T10:00:00Z" };
-    const res = await handleShopifyWebhook(new Request(`${BASE}/api/shopify/webhooks`, { method: "POST", body: raw, headers }), { store: demo.store, messenger, clientSecret: shop.clientSecret, secretKey: KEY, now: () => T0, defer: (fn) => void jobs.push(fn) });
+    const res = await handleShopifyWebhook(new Request(`${BASE}/api/shopify/webhooks`, { method: "POST", body: raw, headers }), { store: demo.store, messenger, clientSecret: shop.clientSecret, secretKey: KEY, now: () => T0, defer: (fn) => void jobs.push(fn), sleep: async () => undefined });
     for (const j of jobs) await j();
     return res.status;
   };
@@ -121,6 +121,16 @@ describe("Shopify's notices", () => {
     expect(await s.hook("orders/create", order(1042))).toBe(200);
     expect(s.messenger.sent.map((m) => m.text)).toEqual(["🛍️ Нова поръчка #1042: 2 артикула, 58.00 EUR\nhttps://smoke-shop.myshopify.com/admin/orders/1042"]);
   });
+  it("tries a message that did not go out again", async () => {
+    const s = await setup();
+    await s.connect();
+    const send = s.messenger.send.bind(s.messenger);
+    let tries = 0;
+    s.messenger.send = async (...a: Parameters<typeof send>) => (++tries < 3 ? (null as never) : send(...a));
+    s.messenger.sent = [];
+    await s.hook("orders/create", order(7));
+    expect([tries, s.messenger.sent.length]).toEqual([3, 1]);
+  });
   it("sends one line instead of a flood, and nothing when switched off", async () => {
     const s = await setup();
     await s.connect();
@@ -146,6 +156,13 @@ describe("Shopify's notices", () => {
     expect(await s.hook("customers/redact", {})).toBe(200);
     expect(await s.hook("customers/data_request", {})).toBe(200);
     await s.hook("shop/redact", {});
+    expect(await s.row()).toBeNull();
+    // Without the notice the tokens just stop working: that row goes too, but not one from a new install.
+    await s.connect();
+    await s.store.updateDestination((await s.row())!.id, { status: "error" });
+    await s.hook("shop/redact", {});
+    expect(await s.row()).not.toBeNull();
+    await s.hook("shop/redact", {}, { triggered: "2026-12-25T10:00:00Z" });
     expect(await s.row()).toBeNull();
   });
 });

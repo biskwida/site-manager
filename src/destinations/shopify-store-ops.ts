@@ -112,8 +112,9 @@ export async function startPromo(client: ShopifyClient, c: Change, ctx: PushCont
 export async function endPromo(client: ShopifyClient, c: Change, ctx: PushContext): Promise<Record<string, unknown>> {
   await writeBanner(client, c.entity_id, null, ctx.now);
   const original = ctx.changeSet.undoes_id && ctx.resultsOf ? createdIn(await ctx.resultsOf(ctx.changeSet.undoes_id), c.entity_id) : null;
-  if (original) {
-    const id = String(original.id);
+  // No id on record (the answer was lost, or the store was connected anew): the running discount is found by its name and start.
+  const id = original ? String(original.id) : c.before ? await client.findDiscount(String(c.before.title), String(c.before.starts_at)) : null;
+  if (id) {
     const status = await client.discountStatus(id);
     if (status === "SCHEDULED") await client.deleteDiscount(id);
     else if (status === "ACTIVE") await client.endDiscount(id);

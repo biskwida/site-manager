@@ -6,7 +6,8 @@ import { invertChanges } from "../domain/changes";
 import { isSoldOut } from "../domain/effective";
 import { baseLang, unkeep, unkeepTexts } from "../domain/format";
 import { renderPreview } from "../domain/preview";
-import { cannotUndo, isBoostPlanSet, isBoostPlanUndoSet, TEMPLATE_IDS, type BillingStatus, type ChangeSet, type DeployInfo, type Plan, type SiteMode, type TemplateId, type Venue, type VenueStatus } from "../domain/types";
+import { cannotUndo, isBoostPlanSet, isBoostPlanUndoSet, isShopifyEntity, TEMPLATE_IDS, type BillingStatus, type ChangeSet, type DeployInfo, type Plan, type SiteMode, type TemplateId, type Venue, type VenueStatus } from "../domain/types";
+import { syncLines } from "../destinations/sync";
 import { lockedFeatures } from "../billing/entitlements";
 import type { Feature } from "../billing/plans";
 import { canBuyWebsiteLater, hasStoredSubscription, socialWebsiteNote, trialDaysLeft, websiteAllowed } from "../billing/plans";
@@ -259,7 +260,10 @@ export async function adminAction(d: AdminDeps, venue: Venue, action: AdminActio
   }
   const usage = { bg: await usageLine(d.store, venue.id, now, "bg"), en: await usageLine(d.store, venue.id, now, "en") };
   const withUsage = (mark: string, line: string | null) => (line ? `${mark}\n${line}` : mark);
-  await concludeOnChannel(d, cs, { bg: withUsage("✅ Приложено от таблото.", usage.bg), en: withUsage("✅ Applied from the dashboard.", usage.en) });
+  // What happened in the Shopify store (updated, will retry, or why not): the same lines the chat's ✅ shows.
+  const shopify = async (lang: "bg" | "en") => (cs.changes.some((c) => isShopifyEntity(c.entity)) ? await syncLines(d.store, cs.id, lang) : []);
+  const mark = async (head: string, lang: "bg" | "en") => withUsage([head, ...(await shopify(lang))].join("\n"), usage[lang]);
+  await concludeOnChannel(d, cs, { bg: await mark("✅ Приложено от таблото.", "bg"), en: await mark("✅ Applied from the dashboard.", "en") });
   return { ok: true, status: "applied", change_set_id: cs.id };
 }
 

@@ -15,6 +15,8 @@ import { orderLink, shopifySettings } from "./settings";
 const HOUR = 3_600_000;
 /** More new orders than this in an hour: one "it is busy" line instead of a message each. */
 export const PINGS_PER_HOUR = 10;
+/** Waits before the second and the third try of a message that did not go out. */
+const SEND_AGAIN_MS = [2_000, 8_000];
 const MAX_BODY = 2_000_000;
 
 export interface ShopifyWebhookDeps {
@@ -26,6 +28,8 @@ export interface ShopifyWebhookDeps {
   /** Runs after the answer: Shopify waits only a few seconds for it. */
   defer: (fn: () => Promise<void>) => void;
   allowed?: (venue: Venue) => boolean;
+  /** Waits before a message is tried again; tests pass a fake. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 function signed(raw: Buffer, given: string | null, secret: string): boolean {
@@ -60,8 +64,11 @@ export async function handleShopifyWebhook(req: Request, d: ShopifyWebhookDeps):
       else await d.store.updateDestination(dest.id, { status: "disconnected" });
     }
   } else if (topic === "shop/redact") {
-    // Sent 48 hours after the app was removed; a store connected again since is left alone.
-    for (const dest of stores) if (dest.status === "disconnected") await d.store.deleteDestination(dest.id);
+    // Sent 48 hours after the app was removed; a store connected again since is left alone. A row in "error" is a store whose
+    // tokens stopped working before (or without) the notice that the app was removed.
+    const at = Date.parse(req.headers.get("x-shopify-triggered-at") ?? "");
+    const old = (dest: Destination) => Date.parse(String(dest.config.connected_at ?? "")) < at - 47 * HOUR;
+    for (const dest of stores) if (dest.status === "disconnected" || (dest.status === "error" && old(dest))) await d.store.deleteDestination(dest.id);
   }
   // customers/data_request and customers/redact: Claudia keeps nothing about a store's customers, so there is nothing to send or erase.
   return ok();
@@ -92,7 +99,17 @@ async function pingOrder(d: ShopifyWebhookDeps, dest: Destination, shop: string,
     if (!(await d.store.bumpRateLimit(`shopify-busy:${dest.id}`, HOUR, 1, at))) return;
     text = (lang) => tr(lang, `🛍️ Поръчките идват бързо! Спирам съобщенията за всяка за около час. Всички са тук: https://${shop}/admin/orders`, `🛍️ Orders are coming in fast! I'll pause the message for each one for about an hour. They are all here: https://${shop}/admin/orders`);
   }
-  for (const m of (await reachableOwners(d.store, dest.venue_id, now)).reachable) await d.messenger.send(m.chat_ref, text(baseLang(m.lang)), { proactive: true });
+  // The order counts as told from here on, so a message that did not go out is tried again now, not by Shopify's next delivery.
+  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let left = (await reachableOwners(d.store, dest.venue_id, now)).reachable;
+  for (const wait of [...SEND_AGAIN_MS, null]) {
+    const failed: typeof left = [];
+    for (const m of left) if ((await d.messenger.send(m.chat_ref, text(baseLang(m.lang)), { proactive: true }).catch(() => null)) === null) failed.push(m);
+    left = failed;
+    if (left.length === 0 || wait === null) break;
+    await sleep(wait);
+  }
+  if (left.length > 0) console.error(`[shopify] order message for venue ${dest.venue_id} did not reach ${left.length} owner(s)`);
 }
 
 /** The first message after a store is connected: what Claudia can do there and what she will send by herself. */

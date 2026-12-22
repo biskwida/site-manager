@@ -4,7 +4,7 @@
 // The install and token exchange that create the destination row arrive with the embedded admin screen (phase 2).
 import type { Store } from "../store/types";
 import { decryptSecrets, encryptSecrets } from "./secrets";
-import { refreshShopifyToken, ShopifyApiError, ShopifyClient, tokenIsStale, validateShopDomain, type ShopifyCreds } from "./shopify-client";
+import { renewShopifyTokens, ShopifyApiError, ShopifyClient, tokenIsStale, validateShopDomain, type ShopifyCreds } from "./shopify-client";
 
 export interface ShopifyConnectDeps {
   store: Store;
@@ -26,16 +26,20 @@ export async function shopifyClientFor(d: ShopifyConnectDeps, venueId: string): 
   const now = (d.now ?? (() => new Date()))();
   if (tokenIsStale(secrets, now)) {
     if (!secrets.refresh_token || !d.creds) return null;
+    const key = d.secretKey;
     let fresh;
     try {
-      fresh = await refreshShopifyToken(d.fetch ?? fetch, d.creds, shop, secrets.refresh_token, now);
+      fresh = await renewShopifyTokens(d.fetch ?? fetch, d.creds, shop, secrets, now, async () => {
+        const again = await d.store.getDestination(venueId, "shopify");
+        return again && again.id === row.id && again.status !== "disconnected" ? decryptSecrets(again.secrets, key) : null;
+      });
     } catch (e) {
       // The owner removed the app (or it slept past the refresh token's 90 days): the connection shows as broken.
       if (e instanceof ShopifyApiError && e.code === "sm_shopify_revoked") await d.store.updateDestination(row.id, { status: "error", last_error: `${e.code}: ${e.message}` });
       throw e;
     }
-    secrets = { ...secrets, ...fresh };
-    await d.store.upsertDestination({ venue_id: row.venue_id, kind: "shopify", config: row.config, secrets: encryptSecrets(secrets, d.secretKey), status: row.status });
+    secrets = fresh.secrets;
+    if (!fresh.stored) await d.store.upsertDestination({ venue_id: row.venue_id, kind: "shopify", config: row.config, secrets: encryptSecrets(secrets, d.secretKey), status: row.status });
   }
   return new ShopifyClient({ shop, accessToken: secrets.access_token, fetch: d.fetch });
 }

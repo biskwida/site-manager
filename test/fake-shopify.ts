@@ -22,6 +22,8 @@ export type FakeShopifyFailure = ({ status: number } | { graphql: string } | { u
 
 type Json = Record<string, unknown>;
 const tok = (p: string) => `${p}${randomBytes(12).toString("hex")}`;
+/** Shopify keeps a discount's times in whole seconds. */
+const whole = (v: unknown) => new Date(Math.floor(Date.parse(String(v)) / 1000) * 1000).toISOString();
 const PUBLICATION = "gid://shopify/Publication/1";
 
 export class FakeShopify {
@@ -251,7 +253,8 @@ export class FakeShopify {
       }
       case "productVariants": {
         const max = Number(/inventory_quantity:<=(\d+)/.exec(String(v.query))?.[1] ?? 0);
-        const rows = this.products.filter((p) => p.status === "ACTIVE").flatMap((p) => p.variants.filter((x) => x.tracked && this.left(x) <= max).map((x) => ({ id: x.id, title: x.title, inventoryQuantity: this.left(x), inventoryItem: { tracked: x.tracked }, product: { id: p.id, title: p.title } })));
+        const min = String(v.query).includes("inventory_quantity:>0") ? 1 : -Infinity;
+        const rows = this.products.filter((p) => p.status === "ACTIVE").flatMap((p) => p.variants.filter((x) => x.tracked && this.left(x) <= max && this.left(x) >= min).map((x) => ({ id: x.id, title: x.title, inventoryQuantity: this.left(x), inventoryItem: { tracked: x.tracked }, product: { id: p.id, title: p.title } })));
         return { productVariants: { nodes: rows.sort((a, b) => a.inventoryQuantity - b.inventoryQuantity).slice(0, Number(v.first)) } };
       }
       case "nodes":
@@ -260,7 +263,7 @@ export class FakeShopify {
             const p = this.products.find((x) => x.variants.some((y) => y.id === id));
             const x = p?.variants.find((y) => y.id === id);
             if (!p || !x) return null;
-            return { id, title: x.title, inventoryPolicy: x.policy, product: { id: p.id, title: p.title }, inventoryItem: { id: id.replace("ProductVariant", "InventoryItem"), tracked: x.tracked, inventoryLevels: { nodes: x.stock.map((l) => ({ location: { id: `gid://shopify/Location/${l.location}`, name: l.location }, quantities: [{ name: "available", quantity: l.quantity }] })) } } };
+            return { id, title: x.title, inventoryPolicy: x.policy, product: { id: p.id, title: p.title }, inventoryItem: { id: id.replace("ProductVariant", "InventoryItem"), tracked: x.tracked, inventoryLevels: { pageInfo: { hasNextPage: x.stock.length > 50 }, nodes: x.stock.slice(0, 50).map((l) => ({ location: { id: `gid://shopify/Location/${l.location}`, name: l.location }, quantities: [{ name: "available", quantity: l.quantity }] })) } } };
           }),
         };
       case "inventorySetQuantities": {
@@ -286,7 +289,7 @@ export class FakeShopify {
       case "discountAutomaticBasicCreate": {
         const input = v.input as Json;
         if (failed) return { discountAutomaticBasicCreate: { automaticDiscountNode: null, userErrors } };
-        const row: FakeDiscount = { id: `gid://shopify/DiscountAutomaticNode/${this.nextId++}`, title: String(input.title), startsAt: String(input.startsAt), endsAt: String(input.endsAt), input };
+        const row: FakeDiscount = { id: `gid://shopify/DiscountAutomaticNode/${this.nextId++}`, title: String(input.title), startsAt: whole(input.startsAt), endsAt: whole(input.endsAt), input };
         this.discounts.push(row);
         return { discountAutomaticBasicCreate: { automaticDiscountNode: { id: row.id }, userErrors } };
       }

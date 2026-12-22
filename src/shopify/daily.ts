@@ -45,7 +45,8 @@ export async function readBrief(client: ShopifyClient, now: Date, tz: string, lo
   const [day, open, low] = await Promise.all([
     client.orders(`created_at:>='${zonedToIso(date, "00:00", tz)}' created_at:<'${zonedToIso(today, "00:00", tz)}'`, ORDERS_MAX),
     client.orders(ORDERS_TO_SHIP, 50, { oldest: true }),
-    client.lowStock(lowStock, LOW_SHOWN + 1),
+    // What is already sold out is no news every morning, and would push out what the owner can still reorder in time.
+    lowStock > 0 ? client.lowStock(lowStock, LOW_SHOWN + 1, { inStock: true }) : [],
   ]);
   const real = (o: ShopifyOrder) => !o.cancelled && !o.test;
   return { date, orders: day.orders.filter(real), more: day.more, unshipped: open.orders.filter(real), unshipped_more: open.more, low };
@@ -70,7 +71,7 @@ export function briefText(b: BriefData, shopName: string, tz: string, lang: Lang
     lines.push(`📦 ${tr(lang, "За изпращане", "To ship")}: ${b.unshipped.length}${plus(b.unshipped_more)} (${tr(lang, "най-старата е", "the oldest is")} ${keep(b.unshipped[0].name)}, ${oldest})`);
   } else lines.push(tr(lang, "📦 Всичко е изпратено.", "📦 Everything is shipped."));
   if (b.low.length > 0) {
-    const shown = b.low.slice(0, LOW_SHOWN).map((v) => `${keep(variantName(v))} (${Math.max(0, v.quantity)})`).join(", ");
+    const shown = b.low.slice(0, LOW_SHOWN).map((v) => `${keep(variantName(v))} (${v.quantity})`).join(", ");
     lines.push(`⚠️ ${tr(lang, "На привършване", "Running low")}: ${shown}${b.low.length > LOW_SHOWN ? "…" : ""}`);
     lines.push(`\n${tr(lang, "Напишете например", "Write for example")} ${bg ? "„" : "“"}${tr(lang, "изчерпано", "sold out")}: ${keep(variantName(b.low[0]))}${bg ? "“" : "”"}.`);
   }
@@ -141,9 +142,12 @@ export async function runShopifyDaily(d: ShopifyDailyDeps, now: Date): Promise<{
         await patch({ daily_last: today });
         const done = Array.isArray(dest.config.seasons_sent) ? (dest.config.seasons_sent as string[]) : [];
         const season = set.seasons ? seasonToPropose(today, String(dest.config.country ?? ""), done) : null;
-        if (season && (await proposeSeason(d, venue, dest, client, owners[0], season, now, tz))) {
-          await patch({ seasons_sent: [...done, seasonId(season)].slice(-12) });
+        // One owner gets it to approve: the first it can be delivered to.
+        for (const o of season ? owners : []) {
+          if (!(await proposeSeason(d, venue, dest, client, o, season!, now, tz))) continue;
+          await patch({ seasons_sent: [...done, seasonId(season!)].slice(-12) });
           out.seasons.push(venue.id);
+          break;
         }
       } else await patch({ daily_last: today });
     } catch (e) {

@@ -5,7 +5,7 @@
 // overwriting it. The same check protects an undo, whose rows have before and after swapped.
 // Stock, shipping and promotions are in shopify-store-ops.ts.
 import { isShopifyEntity, type Change, type Row } from "../domain/types";
-import { refreshShopifyToken, ShopifyApiError, ShopifyClient, tokenIsStale, validateShopDomain, type ShopifyProductFields, type ShopifyVariantPrice } from "./shopify-client";
+import { renewShopifyTokens, ShopifyApiError, ShopifyClient, tokenIsStale, validateShopDomain, type ShopifyProductFields, type ShopifyVariantPrice } from "./shopify-client";
 import { endPromo, pushStock, shipOrder, startPromo } from "./shopify-store-ops";
 import type { DestinationAdapter, PushContext, PushResult } from "./types";
 
@@ -99,7 +99,7 @@ export function createdIn(results: Record<string, unknown>[], sourceId: string):
 }
 
 /**
- * A new product, created as a draft; one the owner approved to go live is put on the Online Store and activated last, once
+ * A new product, created as a draft and put on the Online Store; one the owner approved to go live is activated last, once
  * its price is right. The Shopify id is stored on the sync row right after the create (checkpoint), so a
  * retry after a lost answer or a failed price write continues with the same product and never makes a second one.
  */
@@ -123,11 +123,11 @@ async function addProduct(client: ShopifyClient, c: Change, ctx: PushContext, pu
   if (made.priced !== true && typeof made.variant_id === "string" && typeof a.price === "string") {
     await client.updateVariantPrices(String(made.id), [{ id: made.variant_id, price: a.price, ...(typeof a.compare_at_price === "string" ? { compare_at_price: a.compare_at_price } : {}) }]);
   }
-  if (a.status === "ACTIVE") {
-    const store = await client.onlineStorePublication();
-    if (store) await client.publish(String(made.id), store);
-    await client.updateProduct(String(made.id), { status: "ACTIVE" });
-  }
+  // A draft gets its place on the Online Store too (nobody sees it there while it is a draft), so that it shows in the shop
+  // whenever the owner makes it active, here or in the Shopify admin.
+  const store = await client.onlineStorePublication();
+  if (store) await client.publish(String(made.id), store);
+  if (a.status === "ACTIVE") await client.updateProduct(String(made.id), { status: "ACTIVE" });
   return { ...made, priced: true };
 }
 
@@ -181,10 +181,10 @@ export const shopifyAdapter: DestinationAdapter = {
       let secrets = ctx.secrets;
       if (tokenIsStale(secrets, ctx.now)) {
         if (!secrets.refresh_token || !ctx.shopify) throw new ShopifyApiError(401, "sm_shopify_revoked", "Shopify no longer accepts the connection.", { retry: false });
-        const t = await refreshShopifyToken(ctx.fetch ?? fetch, ctx.shopify, shop, secrets.refresh_token, ctx.now);
-        secrets = { ...secrets, ...t };
+        const fresh = await renewShopifyTokens(ctx.fetch ?? fetch, ctx.shopify, shop, secrets, ctx.now, async () => (await ctx.currentSecrets?.()) ?? null);
+        secrets = fresh.secrets;
         // The old refresh token is spent the moment Shopify answers: store the new pair before anything else can fail.
-        await ctx.saveConnection?.(ctx.destination.config, secrets);
+        if (!fresh.stored) await ctx.saveConnection?.(ctx.destination.config, secrets);
       }
       const client = new ShopifyClient({ shop, accessToken: secrets.access_token, fetch: ctx.fetch });
       // Check every change first, then write: one conflict in a 50-product set stops it before anything has changed.
