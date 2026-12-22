@@ -35,6 +35,14 @@ export function validateShopDomain(raw: string): string | null {
   return /^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$/.test(shop) ? shop : null;
 }
 
+/** What an owner types or pastes → `<name>.myshopify.com`: the name alone, that address, or the admin's address. null = none of these. */
+export function shopFromInput(raw: string): string | null {
+  const s = raw.trim().toLowerCase().replace(/^https?:\/\//, "");
+  const admin = /^admin\.shopify\.com\/store\/([a-z0-9-]+)/.exec(s);
+  const host = admin ? admin[1] : s.replace(/[/?#].*$/, "");
+  return validateShopDomain(host.includes(".") ? host : `${host}.myshopify.com`);
+}
+
 /** "gid://shopify/Product/12" from "12" or from a gid of that type; null when it is neither. */
 export type GidType = "Product" | "ProductVariant" | "Page" | "Collection" | "Order";
 export function toGid(type: GidType, id: string | number): string | null {
