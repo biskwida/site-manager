@@ -1,5 +1,5 @@
 "use client";
-import type { ChangeSet, ChangeSetStatus } from "@/src/domain/types";
+import { cannotUndo, type ChangeSet, type ChangeSetStatus } from "@/src/domain/types";
 import { useLang } from "@/src/i18n";
 import type { MessageKey } from "@/src/i18n/dicts";
 import { formatDateTime } from "@/src/time";
@@ -37,7 +37,7 @@ export function LogList({ sets, tz, decide, usage }: { sets: ChangeSet[]; tz: st
                   <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ink underline underline-offset-4">{t("admin.details")}</summary>
                   <pre className="mt-1 whitespace-pre-wrap break-words rounded-2xl bg-paper px-3 py-2 font-sans text-sm leading-relaxed text-ink">{previewOf(cs, lang)}</pre>
                 </details>
-                {cs.status === "applied" && <Actions setId={cs.id} decide={decide} actions={[{ action: "undo", label: t("admin.undo") }]} />}
+                {cs.status === "applied" && !cannotUndo(cs.changes) && <Actions setId={cs.id} decide={decide} actions={[{ action: "undo", label: t("admin.undo") }]} />}
               </li>
             );
           })}

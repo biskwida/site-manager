@@ -78,6 +78,12 @@ export async function runSync(d: SyncDeps, listed: DestinationSync, now: Date): 
     return null;
   }
   const attempts = sync.attempts + 1;
+  if (dest.status === "disconnected") {
+    // Disconnected since the approval: nothing is sent, and the connection stays "disconnected" (not "error").
+    const last_error = dest.kind === "shopify" ? formatSyncError("sm_shopify_revoked", "The store was disconnected.") : "destination disconnected";
+    await d.store.updateSync(sync.id, { status: "failed", attempts, last_error, updated_at: now.toISOString(), leased_until: null });
+    return { ok: false, retry: false, error: last_error, line: { bg: "не е свързан", en: "not connected" } };
+  }
   const connectionError = (e: unknown, retry: boolean): PushResult => ({ ok: false, retry, error: e instanceof Error ? e.message : String(e), line: { bg: "WordPress: грешка при свързването", en: "WordPress: connection error" } });
   // A missing key or undecryptable secrets will not fix themselves: fail at once. Anything else (a store hiccup
   // while loading the set, an unexpected throw) is worth another attempt with the normal backoff.
@@ -94,7 +100,12 @@ export async function runSync(d: SyncDeps, listed: DestinationSync, now: Date): 
     const resultsOf = async (changeSetId: string) =>
       (await d.store.listSyncs({ changeSetId })).filter((s) => s.destination_id === dest.id && s.result).map((s) => s.result as Record<string, unknown>);
     const saveConnection = async (config: Record<string, unknown>, fresh: Record<string, string>) => {
+      if ((await d.store.getDestination(dest.venue_id, dest.kind))?.status === "disconnected") return; // disconnected during the push
       await d.store.upsertDestination({ venue_id: dest.venue_id, kind: dest.kind, config, secrets: encryptSecrets(fresh, key), status: dest.status });
+    };
+    const currentSecrets = async () => {
+      const current = await d.store.getDestination(dest.venue_id, dest.kind);
+      return current && current.id === dest.id && current.status !== "disconnected" ? decryptSecrets(current.secrets, key) : null;
     };
     const patchConfig = async (set: Record<string, unknown>, remove: readonly string[] = []) => {
       const current = await d.store.getDestination(dest.venue_id, dest.kind);
@@ -110,7 +121,7 @@ export async function runSync(d: SyncDeps, listed: DestinationSync, now: Date): 
     try {
       const cs = await d.store.getChangeSet(sync.change_set_id);
       const prior = await resultsOf(sync.change_set_id);
-      return await adapter.push({ venue, destination: dest, secrets, changeSet: cs, changes: adapter.relevant(cs.changes), fetch: d.fetch, now, prior, resultsOf, saveConnection, patchConfig, sleep: d.sleep, checkpoint, loadSite: () => d.store.getSite(venue.id), google: d.google, shopify: d.shopify });
+      return await adapter.push({ venue, destination: dest, secrets, changeSet: cs, changes: adapter.relevant(cs.changes), fetch: d.fetch, now, prior, resultsOf, saveConnection, currentSecrets, patchConfig, sleep: d.sleep, checkpoint, loadSite: () => d.store.getSite(venue.id), google: d.google, shopify: d.shopify });
     } catch (e) {
       return connectionError(e, true);
     }
@@ -135,7 +146,11 @@ export async function runSync(d: SyncDeps, listed: DestinationSync, now: Date): 
   // permission does; a refused photo, refused hours, an edit that conflicts with the Shopify admin or an outage says nothing
   // about the connection.
   const byCode = social || dest.kind === "shopify";
-  if (giveUp && (!byCode || CONNECTION_CODES.has(result.code ?? "") || SHOPIFY_CONNECTION_CODES.has(result.code ?? ""))) await d.store.updateDestination(dest.id, { status: "error", last_error: stored });
+  if (giveUp && (!byCode || CONNECTION_CODES.has(result.code ?? "") || SHOPIFY_CONNECTION_CODES.has(result.code ?? ""))) {
+    // Disconnected during the push: it stays so.
+    const current = await d.store.getDestination(dest.venue_id, dest.kind);
+    if (current?.id === dest.id && current.status !== "disconnected") await d.store.updateDestination(dest.id, { status: "error", last_error: stored });
+  }
   log(`[destinations] ${dest.kind} push for set ${sync.change_set_id} failed (attempt ${attempts}${giveUp ? ", giving up" : `, next at ${nextAt}`}): ${result.error}`);
   return result;
 }

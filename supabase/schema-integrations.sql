@@ -38,7 +38,7 @@ create index if not exists destination_syncs_venue_idx on public.destination_syn
 -- One constraint for all: a second add with a narrower list would fail on a database that already has those rows.
 alter table public.changes drop constraint if exists changes_entity_check;
 alter table public.changes add constraint changes_entity_check
-  check (entity in ('venue', 'category', 'item', 'holiday', 'announcement', 'media', 'site_text', 'wp_page', 'wp_media', 'wp_option', 'wp_menu', 'wp_product', 'shopify_product', 'shopify_page', 'social_post', 'social_reply', 'social_moderate', 'boost_plan'));
+  check (entity in ('venue', 'category', 'item', 'holiday', 'announcement', 'media', 'site_text', 'wp_page', 'wp_media', 'wp_option', 'wp_menu', 'wp_product', 'shopify_product', 'shopify_page', 'shopify_order', 'shopify_discount', 'social_post', 'social_reply', 'social_moderate', 'boost_plan'));
 
 -- Social posting (2026-10-11): the venue's Facebook Page and Instagram account as destinations (the social_post entity is in
 -- changes_entity_check above). Apply only this file live: npm run db:apply -- schema-integrations.sql

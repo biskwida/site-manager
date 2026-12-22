@@ -6,7 +6,8 @@ import { invertChanges } from "../domain/changes";
 import { isSoldOut } from "../domain/effective";
 import { baseLang, unkeep, unkeepTexts } from "../domain/format";
 import { renderPreview } from "../domain/preview";
-import { isBoostPlanSet, isBoostPlanUndoSet, TEMPLATE_IDS, type BillingStatus, type ChangeSet, type DeployInfo, type Plan, type SiteMode, type TemplateId, type Venue, type VenueStatus } from "../domain/types";
+import { cannotUndo, isBoostPlanSet, isBoostPlanUndoSet, isShopifyEntity, TEMPLATE_IDS, type BillingStatus, type ChangeSet, type DeployInfo, type Plan, type SiteMode, type TemplateId, type Venue, type VenueStatus } from "../domain/types";
+import { syncLines } from "../destinations/sync";
 import { lockedFeatures } from "../billing/entitlements";
 import type { Feature } from "../billing/plans";
 import { canBuyWebsiteLater, hasStoredSubscription, socialWebsiteNote, trialDaysLeft, websiteAllowed } from "../billing/plans";
@@ -51,6 +52,8 @@ export interface AdminOverview {
   social?: SocialOverview;
   /** "Google listing" card (Google Business Profile, 2026-11-13). */
   google?: GoogleOverview;
+  /** "Shopify store" card. */
+  shopify?: ShopifyOverview;
   /**
    * Change limit (src/domain/limits.ts): changes applied this calendar month in the venue's zone; limit null = unlimited. In a free
    * trial (billing on, no subscription) it counts the whole trial instead and `trial` is true ("Changes in your trial: 6 / 20").
@@ -120,7 +123,7 @@ function billingOverview(venue: Venue, now: Date, usage: ChangeUsage): BillingOv
 /** How many proposed sets the generic pending list shows. */
 const PENDING_MAX = 20;
 
-export async function adminOverview(store: Store, venue: Venue, now: Date, baseUrl = "", opts: { hosted?: boolean; social?: { facebook: boolean; instagram: boolean }; google?: boolean; billing?: boolean; backups?: boolean | { keep: number } } = {}): Promise<AdminOverview> {
+export async function adminOverview(store: Store, venue: Venue, now: Date, baseUrl = "", opts: { hosted?: boolean; social?: { facebook: boolean; instagram: boolean }; google?: boolean; shopify?: boolean; billing?: boolean; backups?: boolean | { keep: number } } = {}): Promise<AdminOverview> {
   const [pending, scheduled, log, site, members] = await Promise.all([
     // Comment sets are decided in the Comments card or the chat only: fetched wider, then left out of the generic list.
     store.listChangeSets(venue.id, { status: ["proposed"], limit: 200 }),
@@ -158,6 +161,7 @@ export async function adminOverview(store: Store, venue: Venue, now: Date, baseU
     connected_apps: connectedApps(members),
     social: await socialOverview(store, venue.id, opts.social ?? { facebook: false, instagram: false }),
     google: await googleOverview(store, venue.id, opts.google ?? false),
+    shopify: await shopifyOverview(store, venue.id, opts.shopify ?? false),
     changes_this_month: changesThisMonth(usage),
     preview: isPreview(venue) ? { days_left: previewDaysLeft(venue, now) ?? 0, ends_at: previewEndsAt(venue) as string, over: previewOver(venue, now) } : null,
     comments: await commentsOverview(store, venue, now),
@@ -205,6 +209,7 @@ export async function adminAction(d: AdminDeps, venue: Venue, action: AdminActio
   const nowIso = now.toISOString();
   if (action === "undo") {
     if (cs.status !== "applied") return { ok: false, error: `Change set is "${cs.status}".` };
+    if (cannotUndo(cs.changes)) return { ok: false, error: "An order marked as shipped cannot be undone." };
     const site = await d.store.getSite(venue.id);
     const changes = invertChanges(cs.changes);
     const undo = await d.store.createChangeSet({
@@ -255,7 +260,10 @@ export async function adminAction(d: AdminDeps, venue: Venue, action: AdminActio
   }
   const usage = { bg: await usageLine(d.store, venue.id, now, "bg"), en: await usageLine(d.store, venue.id, now, "en") };
   const withUsage = (mark: string, line: string | null) => (line ? `${mark}\n${line}` : mark);
-  await concludeOnChannel(d, cs, { bg: withUsage("✅ Приложено от таблото.", usage.bg), en: withUsage("✅ Applied from the dashboard.", usage.en) });
+  // What happened in the Shopify store (updated, will retry, or why not): the same lines the chat's ✅ shows.
+  const shopify = async (lang: "bg" | "en") => (cs.changes.some((c) => isShopifyEntity(c.entity)) ? await syncLines(d.store, cs.id, lang) : []);
+  const mark = async (head: string, lang: "bg" | "en") => withUsage([head, ...(await shopify(lang))].join("\n"), usage[lang]);
+  await concludeOnChannel(d, cs, { bg: await mark("✅ Приложено от таблото.", "bg"), en: await mark("✅ Applied from the dashboard.", "en") });
   return { ok: true, status: "applied", change_set_id: cs.id };
 }
 
@@ -513,4 +521,19 @@ export async function googleOverview(store: Store, venueId: string, available: b
       hours_conflict: d.config.hours_conflict === true,
     },
   };
+}
+
+// --- Shopify store card ---
+export interface ShopifyOverview {
+  /** This server can start the Connect (Shopify client id + secret + destination key). */
+  available: boolean;
+  account: { status: DestinationStatus; shop: string; name: string; connected_at: string | null; last_error: string | null } | null;
+}
+
+/** Never includes secrets: the display fields of the `shopify` destination row. */
+export async function shopifyOverview(store: Store, venueId: string, available: boolean): Promise<ShopifyOverview> {
+  const d = await store.getDestination(venueId, "shopify");
+  if (!d) return { available, account: null };
+  const str = (k: string): string | null => (typeof d.config[k] === "string" ? (d.config[k] as string) : null);
+  return { available, account: { status: d.status, shop: str("shop") ?? "", name: str("shop_name") ?? "", connected_at: str("connected_at"), last_error: d.last_error } };
 }

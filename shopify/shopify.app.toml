@@ -1,0 +1,28 @@
+# Claudia's app as Shopify knows it. Deployed with Shopify CLI from this folder: `shopify app deploy` (docs/SHOPIFY.md).
+# client_id is filled in once the app exists in the Partner account (`shopify app config link`); the secret never goes here.
+client_id = ""
+name = "Claudia"
+application_url = "https://getclaudia.app/dashboard"
+embedded = false
+
+[access_scopes]
+# The same list as SHOPIFY_SCOPES in src/server/shopify-connect.ts (a test compares them).
+scopes = "read_products,write_products,read_content,write_content,read_orders,read_inventory,write_inventory,read_locations,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_publications,write_publications,read_discounts,write_discounts"
+use_legacy_install_flow = true
+
+[auth]
+redirect_urls = [
+  "https://getclaudia.app/api/social/shopify/callback",
+  "https://site-manager-lovat.vercel.app/api/social/shopify/callback",
+]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/create", "app/uninstalled" ]
+  uri = "https://getclaudia.app/api/shopify/webhooks"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "https://getclaudia.app/api/shopify/webhooks"

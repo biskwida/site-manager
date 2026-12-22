@@ -350,7 +350,7 @@ export interface Change {
 /** "comment": made by the comment poller or reply_to_comments; sent to every owner, 24 h TTL, outside the monthly change limit. */
 /** "campaign": the site part of a campaign and each of its scheduled posts (src/campaigns). */
 /** "video": a turn started by a video the owner sent. "idea": a weekly post idea Claudia proposed on her own (src/social/post-ideas). */
-export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "idea" | "video" | "campaign";
+export type ChangeSource = "text" | "voice" | "photo" | "dashboard" | "auto" | "undo" | "comment" | "restore" | "season" | "idea" | "video" | "campaign";
 export type ChangeSetStatus = "proposed" | "scheduled" | "applied" | "rejected" | "expired" | "cancelled" | "reverted";
 
 export interface ChangeSet {
@@ -420,13 +420,17 @@ export function isWpEntity(e: string): e is WpEntity {
 
 // --- Shopify write channel (appended 2026-11-20) ---
 /** Ops produced by the Shopify tools (src/agent/shopify-tools.ts) from live store data; never by planChange. */
-export type ShopifyOpName = "shopify_edit_product" | "shopify_edit_page" | "shopify_add_product";
-export const SHOPIFY_OP_NAMES: readonly ShopifyOpName[] = ["shopify_edit_product", "shopify_edit_page", "shopify_add_product"];
-/** Entities that live in the owner's Shopify store: the store applies them as no-ops and the destination push writes them. entity_id is Shopify's global id (gid://shopify/Product/1); a product that does not exist yet (shopify_add_product) has a local id "new:<uuid>" and its Shopify id is in the push result. */
-export type ShopifyEntity = "shopify_product" | "shopify_page";
-export const SHOPIFY_ENTITIES: readonly ShopifyEntity[] = ["shopify_product", "shopify_page"];
+export type ShopifyOpName = "shopify_edit_product" | "shopify_edit_page" | "shopify_add_product" | "shopify_set_stock" | "shopify_ship_order" | "shopify_promo";
+export const SHOPIFY_OP_NAMES: readonly ShopifyOpName[] = ["shopify_edit_product", "shopify_edit_page", "shopify_add_product", "shopify_set_stock", "shopify_ship_order", "shopify_promo"];
+/** Entities that live in the owner's Shopify store: the store applies them as no-ops and the destination push writes them. entity_id is Shopify's global id (gid://shopify/Product/1); a product or discount that does not exist yet (shopify_add_product, shopify_promo) has a local id "new:<uuid>" and its Shopify id is in the push result. */
+export type ShopifyEntity = "shopify_product" | "shopify_page" | "shopify_order" | "shopify_discount";
+export const SHOPIFY_ENTITIES: readonly ShopifyEntity[] = ["shopify_product", "shopify_page", "shopify_order", "shopify_discount"];
 export function isShopifyEntity(e: string): e is ShopifyEntity {
   return (SHOPIFY_ENTITIES as readonly string[]).includes(e);
+}
+/** An order marked as shipped: Shopify has emailed the customer, so there is nothing to put back. Such a set is never undone. */
+export function cannotUndo(changes: readonly Pick<Change, "op">[]): boolean {
+  return changes.some((c) => c.op === "shopify_ship_order");
 }
 
 // --- Social posting (social track, appended 2026-10-11) and comment replies (2026-10-15) ---

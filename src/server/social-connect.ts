@@ -44,7 +44,7 @@ export const NO_STORE = { "cache-control": "no-store" };
 
 export interface SocialConnectDeps {
   store: Store;
-  config: Pick<Config, "publicBaseUrl" | "metaAppId" | "metaAppSecret" | "metaLoginConfigId" | "instagramAppId" | "instagramAppSecret" | "googleClientId" | "googleClientSecret" | "appHost">;
+  config: Pick<Config, "publicBaseUrl" | "metaAppId" | "metaAppSecret" | "metaLoginConfigId" | "instagramAppId" | "instagramAppSecret" | "googleClientId" | "googleClientSecret" | "appHost"> & Partial<Pick<Config, "shopifyClientId" | "shopifyClientSecret">>;
   /** DESTINATION_SECRET_KEY; null = nothing can be stored, both buttons hidden. */
   secretKey: Buffer | null;
   fetch: typeof fetch;
@@ -71,7 +71,7 @@ export function returnTargetOf(url: string): ReturnTarget | undefined {
   return new URL(url).searchParams.get("return") === "onboarding" ? "onboarding" : undefined;
 }
 
-export type StateStep = "facebook" | "instagram" | "facebook_select" | "google" | "google_select";
+export type StateStep = "facebook" | "instagram" | "facebook_select" | "google" | "google_select" | "shopify";
 export interface SocialState {
   /** Step this state is good for. */
   k: StateStep;
@@ -84,12 +84,13 @@ export interface SocialState {
   a?: "session";
   /** Session states only: where the callback returns. Absent = the dashboard; "onboarding" = the /onboarding/<slug> checklist. Inside the signed state, so it cannot be changed. */
   ret?: ReturnTarget;
-  /** facebook_select: the long-lived user token, encrypted; google_select: the Google refresh token, encrypted. */
+  /** facebook_select: the long-lived user token, encrypted; google_select: the Google refresh token, encrypted; shopify: the store address, encrypted. */
   t?: string;
 }
 
 function appSecretFor(d: SocialConnectDeps, step: StateStep): string | null {
   if (step === "google" || step === "google_select") return d.config.googleClientSecret;
+  if (step === "shopify") return d.config.shopifyClientSecret ?? null;
   return step === "instagram" ? d.config.instagramAppSecret : d.config.metaAppSecret;
 }
 export function stateKey(appSecret: string): Buffer {
@@ -161,7 +162,8 @@ export function genericPage(): Response {
 export type SocialResult =
   | "facebook_connected" | "facebook_no_pages" | "facebook_error"
   | "instagram_connected" | "instagram_personal" | "instagram_error"
-  | "google_connected" | "google_no_locations" | "google_error";
+  | "google_connected" | "google_no_locations" | "google_error"
+  | "shopify_connected" | "shopify_address" | "shopify_scope" | "shopify_taken" | "shopify_error";
 
 /**
  * `adminKey` null = the dashboard was opened on an account: back to /dashboard/<slug>, with no key anywhere. `o.base` replaces
@@ -402,8 +404,8 @@ function firstRow(j: unknown): Record<string, unknown> | null {
   return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
 }
 
-/** Removes the stored connection of one network or of Google (the sync rows go with it). */
-export async function disconnectSocial(store: Store, venueId: string, kind: SocialKind | "google"): Promise<boolean> {
+/** Removes the stored connection of one network, of Google or of Shopify (the sync rows go with it). */
+export async function disconnectSocial(store: Store, venueId: string, kind: SocialKind | "google" | "shopify"): Promise<boolean> {
   const row = await store.getDestination(venueId, kind);
   if (!row) return false;
   await store.deleteDestination(row.id);

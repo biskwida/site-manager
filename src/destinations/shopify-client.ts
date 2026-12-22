@@ -36,7 +36,8 @@ export function validateShopDomain(raw: string): string | null {
 }
 
 /** "gid://shopify/Product/12" from "12" or from a gid of that type; null when it is neither. */
-export function toGid(type: "Product" | "ProductVariant" | "Page", id: string | number): string | null {
+export type GidType = "Product" | "ProductVariant" | "Page" | "Collection" | "Order";
+export function toGid(type: GidType, id: string | number): string | null {
   const s = String(id).trim();
   if (/^\d+$/.test(s)) return `gid://shopify/${type}/${s}`;
   return new RegExp(`^gid://shopify/${type}/\\d+$`).test(s) ? s : null;
@@ -51,7 +52,7 @@ export function productQuery(raw: string | undefined): string | null {
   return words.length > 0 ? words.map((w) => `title:${w.toLowerCase()}*`).join(" ") : null;
 }
 
-export interface ShopInfo { name: string; domain: string; url: string; currency: string }
+export interface ShopInfo { name: string; domain: string; url: string; currency: string; /** IANA zone of the store ("Europe/Sofia"). */ tz: string; /** Two-letter country of the business. */ country: string }
 export interface ShopifyVariant { id: string; title: string; price: string; compare_at_price: string | null }
 export interface ShopifyProductSummary { id: string; title: string; handle: string; status: string; price_min: string; price_max: string; variants_count: number }
 export interface ShopifyProduct { id: string; title: string; handle: string; status: string; description_html: string; url: string | null; updated_at: string; variants: ShopifyVariant[]; /** The product has more variants than one read returns (100); a price change must not claim to cover them all. */ more_variants: boolean }
@@ -60,6 +61,23 @@ export interface ShopifyPage extends ShopifyPageSummary { body: string; updated_
 export interface ShopifyProductFields { title?: string; description_html?: string; status?: string }
 export interface ShopifyVariantPrice { id: string; price?: string; compare_at_price?: string | null }
 export interface ShopifyPageFields { title?: string; body?: string }
+/** An order without anything about the customer: Claudia never asks Shopify for names, addresses, emails or phones. */
+export interface ShopifyOrder {
+  id: string; name: string; created_at: string; total: string; currency: string; items_count: number;
+  payment: string; fulfillment: string; cancelled: boolean; test: boolean;
+  items: { title: string; quantity: number; product_id: string | null }[];
+}
+export interface ShopifyFulfillmentOrder { id: string; status: string; location: string; items: { title: string; quantity: number }[] }
+export interface ShopifyTracking { number?: string; company?: string; url?: string }
+export interface ShopifyStockLevel { location_id: string; location: string; quantity: number }
+export interface ShopifyStock { variant_id: string; title: string; product_id: string; product_title: string; item_id: string; tracked: boolean; policy: string; levels: ShopifyStockLevel[]; /** Kept in more places than one read returns (50). */ more_levels: boolean }
+export interface ShopifyLowStock { variant_id: string; title: string; product_id: string; product_title: string; quantity: number }
+export interface ShopifyCollection { id: string; title: string; handle: string; products_count: number }
+export interface ShopifyDiscountInput { title: string; percent: number; starts_at: string; ends_at: string; product_ids: string[]; collection_ids: string[] }
+export interface ShopifyMetafield { value: string; digest: string | null }
+
+/** Open orders with something still to ship, as a Shopify order search. */
+export const ORDERS_TO_SHIP = "status:open AND (fulfillment_status:unfulfilled OR fulfillment_status:partial)";
 
 async function send(f: typeof fetch, url: string, init: RequestInit): Promise<{ res: Response; json: unknown }> {
   let res: Response;
@@ -109,14 +127,49 @@ export async function refreshShopifyToken(f: typeof fetch, creds: ShopifyCreds, 
     if (res.status === 400 || res.status === 401) throw new ShopifyApiError(res.status, "sm_shopify_revoked", "Shopify no longer accepts the connection.", { retry: false });
     throw httpError(res.status);
   }
+  const t = readTokens(json, now);
+  return { ...t, refresh_token: t.refresh_token || refreshToken };
+}
+
+/** A token endpoint's reply; `refresh_token` is "" when Shopify sent none. */
+function readTokens(json: unknown, now: Date): ShopifyTokens {
   const r = (json ?? {}) as { access_token?: unknown; expires_in?: unknown; refresh_token?: unknown };
-  if (typeof r.access_token !== "string" || !r.access_token) throw new ShopifyApiError(res.status, "sm_shopify_invalid", "Shopify returned no token.");
+  if (typeof r.access_token !== "string" || !r.access_token) throw new ShopifyApiError(200, "sm_shopify_invalid", "Shopify returned no token.");
   const seconds = typeof r.expires_in === "number" && r.expires_in > 0 ? r.expires_in : 3600;
   return {
     access_token: r.access_token,
     access_expires_at: new Date(now.getTime() + seconds * 1000).toISOString(),
-    refresh_token: typeof r.refresh_token === "string" && r.refresh_token ? r.refresh_token : refreshToken,
+    refresh_token: typeof r.refresh_token === "string" ? r.refresh_token : "",
   };
+}
+
+/**
+ * Refreshes a store's tokens. Two runs can do it at the same moment and Shopify accepts only one: the refused one reads the
+ * row again and goes on with the pair the other stored. `stored` = the pair came from there, so there is nothing to save.
+ */
+export async function renewShopifyTokens(f: typeof fetch, creds: ShopifyCreds, shop: string, secrets: Record<string, string>, now: Date, reread: () => Promise<Record<string, string> | null>): Promise<{ secrets: Record<string, string>; stored: boolean }> {
+  try {
+    return { secrets: { ...secrets, ...(await refreshShopifyToken(f, creds, shop, secrets.refresh_token, now)) }, stored: false };
+  } catch (e) {
+    if (!(e instanceof ShopifyApiError) || e.code !== "sm_shopify_revoked") throw e;
+    const current = await reread();
+    if (!current || current.refresh_token === secrets.refresh_token || tokenIsStale(current, now)) throw e;
+    return { secrets: current, stored: true };
+  }
+}
+
+/** The install's authorization code for the store's first token pair, with the permissions the owner granted. */
+export async function exchangeShopifyCode(f: typeof fetch, creds: ShopifyCreds, shop: string, code: string, now: Date): Promise<ShopifyTokens & { scopes: string[] }> {
+  const { res, json } = await send(f, `https://${shop}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ client_id: creds.clientId, client_secret: creds.clientSecret, code, expiring: 1 }),
+  });
+  if (!res.ok) throw httpError(res.status);
+  const t = readTokens(json, now);
+  if (!t.refresh_token) throw new ShopifyApiError(res.status, "sm_shopify_invalid", "Shopify returned no refresh token.");
+  const scope = (json as { scope?: unknown }).scope;
+  return { ...t, scopes: typeof scope === "string" ? scope.split(",").map((s) => s.trim()).filter(Boolean) : [] };
 }
 
 /** True when the stored access token is missing, has no end time on record, or ends within the margin. */
@@ -175,10 +228,10 @@ export class ShopifyClient {
   }
 
   async shop(): Promise<ShopInfo> {
-    const d = await this.gql<{ shop: { name: string; myshopifyDomain: string; currencyCode: string; primaryDomain: { url: string } | null } }>(
-      "query { shop { name myshopifyDomain currencyCode primaryDomain { url } } }",
+    const d = await this.gql<{ shop: { name: string; myshopifyDomain: string; currencyCode: string; ianaTimezone: string; primaryDomain: { url: string } | null; billingAddress: { countryCodeV2: string | null } | null } }>(
+      "query { shop { name myshopifyDomain currencyCode ianaTimezone primaryDomain { url } billingAddress { countryCodeV2 } } }",
     );
-    return { name: d.shop.name, domain: d.shop.myshopifyDomain, url: d.shop.primaryDomain?.url ?? `https://${d.shop.myshopifyDomain}`, currency: d.shop.currencyCode };
+    return { name: d.shop.name, domain: d.shop.myshopifyDomain, url: d.shop.primaryDomain?.url ?? `https://${d.shop.myshopifyDomain}`, currency: d.shop.currencyCode, tz: d.shop.ianaTimezone || "UTC", country: d.shop.billingAddress?.countryCodeV2 ?? "" };
   }
 
   /** Up to `first` products by title, with the price range instead of every variant (keeps the query cheap). */
@@ -215,12 +268,16 @@ export class ShopifyClient {
   }
 
   /** Creates a product (use status DRAFT so nothing shows in the shop yet). Returns its id and the id of its single default variant. */
-  async createProduct(fields: { title: string; description_html?: string; status: string }): Promise<{ id: string; variant_id: string | null }> {
+  async createProduct(fields: { title: string; description_html?: string; status: string; category_id?: string; tags?: string[]; vendor?: string; images?: { url: string; alt: string }[] }): Promise<{ id: string; variant_id: string | null }> {
     const product: Record<string, unknown> = { title: fields.title, status: fields.status };
     if (fields.description_html !== undefined) product.descriptionHtml = fields.description_html;
+    if (fields.category_id) product.category = fields.category_id;
+    if (fields.tags?.length) product.tags = fields.tags;
+    if (fields.vendor) product.vendor = fields.vendor;
+    const media = (fields.images ?? []).map((i) => ({ originalSource: i.url, alt: i.alt, mediaContentType: "IMAGE" }));
     const d = await this.gql<{ productCreate: { product: { id: string; variants: { nodes: { id: string }[] } } | null; userErrors: unknown } | null }>(
-      "mutation($product: ProductCreateInput!) { productCreate(product: $product) { product { id variants(first: 1) { nodes { id } } } userErrors { field message } } }",
-      { product },
+      "mutation($product: ProductCreateInput!, $media: [CreateMediaInput!]) { productCreate(product: $product, media: $media) { product { id variants(first: 1) { nodes { id } } } userErrors { field message } } }",
+      { product, media },
     );
     ShopifyClient.check(d.productCreate?.userErrors);
     const made = d.productCreate?.product;
@@ -276,5 +333,228 @@ export class ShopifyClient {
       { id, page },
     );
     ShopifyClient.check(d.pageUpdate?.userErrors);
+  }
+
+  // --- Orders (level 1 protected data: no customer fields in any query) ---
+
+  /** Orders matching a Shopify search, newest first (oldest first with `oldest`), up to `limit` in pages of 25 (Shopify refuses a query above 1,000 cost points). `more` = there were others. */
+  async orders(query: string, limit: number, o: { oldest?: boolean } = {}): Promise<{ orders: ShopifyOrder[]; more: boolean }> {
+    interface Node {
+      id: string; name: string; createdAt: string; cancelledAt: string | null; test: boolean; displayFinancialStatus: string | null; displayFulfillmentStatus: string;
+      currentSubtotalLineItemsQuantity: number; currentTotalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
+      lineItems: { nodes: { title: string; variantTitle: string | null; currentQuantity: number; product: { id: string } | null }[] };
+    }
+    const out: ShopifyOrder[] = [];
+    let after: string | null = null;
+    for (;;) {
+      const d: { orders: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await this.gql(
+        "query($first: Int!, $after: String, $query: String, $reverse: Boolean) { orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: $reverse) { nodes { id name createdAt cancelledAt test displayFinancialStatus displayFulfillmentStatus currentSubtotalLineItemsQuantity currentTotalPriceSet { shopMoney { amount currencyCode } } lineItems(first: 10) { nodes { title variantTitle currentQuantity product { id } } } } pageInfo { hasNextPage endCursor } } }",
+        { first: Math.min(25, limit - out.length), after, query, reverse: !o.oldest },
+      );
+      for (const n of d.orders.nodes) {
+        out.push({
+          id: n.id, name: n.name, created_at: n.createdAt, total: n.currentTotalPriceSet.shopMoney.amount, currency: n.currentTotalPriceSet.shopMoney.currencyCode, items_count: n.currentSubtotalLineItemsQuantity,
+          payment: n.displayFinancialStatus ?? "", fulfillment: n.displayFulfillmentStatus, cancelled: n.cancelledAt !== null, test: n.test,
+          items: n.lineItems.nodes.map((i) => ({ title: i.variantTitle ? `${i.title} (${i.variantTitle})` : i.title, quantity: i.currentQuantity, product_id: i.product?.id ?? null })),
+        });
+      }
+      after = d.orders.pageInfo.endCursor;
+      if (!d.orders.pageInfo.hasNextPage || !after || out.length >= limit) return { orders: out, more: d.orders.pageInfo.hasNextPage };
+    }
+  }
+
+  /** What is still to be shipped of an order, per location. Orders on hold or already shipped have none in status OPEN or IN_PROGRESS. */
+  async fulfillmentOrders(orderId: string): Promise<{ status: string; cancelled: boolean; open: ShopifyFulfillmentOrder[]; held: number }> {
+    interface Node { id: string; status: string; assignedLocation: { name: string; location: { id: string } | null }; lineItems: { nodes: { remainingQuantity: number; lineItem: { title: string } }[] } }
+    const d = await this.gql<{ order: { displayFulfillmentStatus: string; cancelledAt: string | null; fulfillmentOrders: { nodes: Node[] } } | null }>(
+      "query($id: ID!) { order(id: $id) { displayFulfillmentStatus cancelledAt fulfillmentOrders(first: 10) { nodes { id status assignedLocation { name location { id } } lineItems(first: 30) { nodes { remainingQuantity lineItem { title } } } } } } }",
+      { id: orderId },
+    );
+    if (!d.order) throw new ShopifyApiError(404, "sm_shopify_missing", "No such order.", { retry: false });
+    const rows = d.order.fulfillmentOrders.nodes;
+    const open = rows
+      .filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")
+      .map((f) => ({ id: f.id, status: f.status, location: f.assignedLocation.location?.id ?? f.assignedLocation.name, items: f.lineItems.nodes.filter((i) => i.remainingQuantity > 0).map((i) => ({ title: i.lineItem.title, quantity: i.remainingQuantity })) }))
+      .filter((f) => f.items.length > 0);
+    return { status: d.order.displayFulfillmentStatus, cancelled: d.order.cancelledAt !== null, open, held: rows.filter((f) => f.status === "ON_HOLD" || f.status === "SCHEDULED").length };
+  }
+
+  /** Marks everything left of these fulfilment orders (one location) as shipped. Shopify emails the customer when `notify`. Cannot be undone from here. */
+  async createFulfillment(fulfillmentOrderIds: string[], tracking: ShopifyTracking, notify: boolean): Promise<void> {
+    const fulfillment = { lineItemsByFulfillmentOrder: fulfillmentOrderIds.map((id) => ({ fulfillmentOrderId: id })), notifyCustomer: notify, ...(Object.keys(tracking).length > 0 ? { trackingInfo: tracking } : {}) };
+    const d = await this.gql<{ fulfillmentCreate: { userErrors: unknown } | null }>(
+      "mutation($fulfillment: FulfillmentInput!) { fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id } userErrors { field message } } }",
+      { fulfillment },
+    );
+    ShopifyClient.check(d.fulfillmentCreate?.userErrors);
+  }
+
+  // --- Stock ---
+
+  /** Tracked variants of active products with at most `max` left, lowest first; `inStock` leaves out the ones already at zero. */
+  async lowStock(max: number, first = 20, o: { inStock?: boolean } = {}): Promise<ShopifyLowStock[]> {
+    interface Node { id: string; title: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean }; product: { id: string; title: string } }
+    const d = await this.gql<{ productVariants: { nodes: Node[] } }>(
+      "query($first: Int!, $query: String) { productVariants(first: $first, sortKey: INVENTORY_QUANTITY, query: $query) { nodes { id title inventoryQuantity inventoryItem { tracked } product { id title } } } }",
+      { first: 100, query: `${o.inStock ? "inventory_quantity:>0 " : ""}inventory_quantity:<=${Math.floor(max)} managed:true product_status:ACTIVE` },
+    );
+    return d.productVariants.nodes
+      .filter((n) => n.inventoryItem.tracked && n.inventoryQuantity !== null && n.inventoryQuantity <= max && (!o.inStock || n.inventoryQuantity > 0))
+      .slice(0, first)
+      .map((n) => ({ variant_id: n.id, title: n.title, product_id: n.product.id, product_title: n.product.title, quantity: n.inventoryQuantity! }));
+  }
+
+  /** Stock per location of these variants (asked five at a time, which keeps each query cheap). A variant that is gone is left out. */
+  async stock(variantIds: string[]): Promise<ShopifyStock[]> {
+    interface Node { id: string; title: string; inventoryPolicy: string; product: { id: string; title: string }; inventoryItem: { id: string; tracked: boolean; inventoryLevels: { nodes: { location: { id: string; name: string }; quantities: { name: string; quantity: number }[] }[]; pageInfo: { hasNextPage: boolean } } } }
+    const out: ShopifyStock[] = [];
+    for (let i = 0; i < variantIds.length; i += 5) {
+      const d = await this.gql<{ nodes: (Node | null)[] }>(
+        'query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id title inventoryPolicy product { id title } inventoryItem { id tracked inventoryLevels(first: 50) { nodes { location { id name } quantities(names: ["available"]) { name quantity } } pageInfo { hasNextPage } } } } } }',
+        { ids: variantIds.slice(i, i + 5) },
+      );
+      for (const n of d.nodes) {
+        if (!n?.inventoryItem) continue;
+        out.push({ variant_id: n.id, title: n.title, product_id: n.product.id, product_title: n.product.title, item_id: n.inventoryItem.id, tracked: n.inventoryItem.tracked, policy: n.inventoryPolicy, levels: n.inventoryItem.inventoryLevels.nodes.map((l) => ({ location_id: l.location.id, location: l.location.name, quantity: l.quantities[0]?.quantity ?? 0 })), more_levels: n.inventoryItem.inventoryLevels.pageInfo.hasNextPage });
+      }
+    }
+    return out;
+  }
+
+  /** Whether stock is counted, and whether the variant still sells at zero (CONTINUE) or stops (DENY). */
+  async updateVariantStockRules(productId: string, variants: { id: string; tracked?: boolean; policy?: string }[]): Promise<void> {
+    const d = await this.gql<{ productVariantsBulkUpdate: { userErrors: unknown } | null }>(
+      "mutation($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $productId, variants: $variants) { productVariants { id } userErrors { field message } } }",
+      { productId, variants: variants.map((v) => ({ id: v.id, ...(v.policy !== undefined ? { inventoryPolicy: v.policy } : {}), ...(v.tracked !== undefined ? { inventoryItem: { tracked: v.tracked } } : {}) })) },
+    );
+    ShopifyClient.check(d.productVariantsBulkUpdate?.userErrors);
+  }
+
+  /** Sets available quantities; each is written only if it is still `from` (a sale in between makes Shopify refuse, and the push reads again). */
+  async setQuantities(rows: { item_id: string; location_id: string; from: number; to: number }[], key: string): Promise<void> {
+    const input = { name: "available", reason: "correction", quantities: rows.map((r) => ({ inventoryItemId: r.item_id, locationId: r.location_id, quantity: r.to, changeFromQuantity: r.from })) };
+    const d = await this.gql<{ inventorySetQuantities: { userErrors: { code?: string | null; message?: string }[] } | null }>(
+      "mutation($input: InventorySetQuantitiesInput!, $key: String!) { inventorySetQuantities(input: $input) @idempotent(key: $key) { userErrors { code field message } } }",
+      { input, key },
+    );
+    const errs = d.inventorySetQuantities?.userErrors ?? [];
+    if (errs.some((e) => e.code === "CHANGE_FROM_QUANTITY_STALE")) throw new ShopifyApiError(409, "sm_shopify_busy", "The stock changed at the same moment.", { retry: true });
+    ShopifyClient.check(errs);
+  }
+
+  // --- Collections, categories, sales channels ---
+
+  async listCollections(first = 50, search?: string): Promise<{ collections: ShopifyCollection[]; more: boolean }> {
+    const d = await this.gql<{ collections: { nodes: { id: string; title: string; handle: string; productsCount: { count: number } | null }[]; pageInfo: { hasNextPage: boolean } } }>(
+      "query($first: Int!, $query: String) { collections(first: $first, sortKey: TITLE, query: $query) { nodes { id title handle productsCount { count } } pageInfo { hasNextPage } } }",
+      { first, query: productQuery(search) },
+    );
+    return { collections: d.collections.nodes.map((n) => ({ id: n.id, title: n.title, handle: n.handle, products_count: n.productsCount?.count ?? 0 })), more: d.collections.pageInfo.hasNextPage };
+  }
+
+  async collection(id: string): Promise<{ id: string; title: string; handle: string }> {
+    const d = await this.gql<{ collection: { id: string; title: string; handle: string } | null }>("query($id: ID!) { collection(id: $id) { id title handle } }", { id });
+    if (!d.collection) throw new ShopifyApiError(404, "sm_shopify_missing", "No such collection.", { retry: false });
+    return d.collection;
+  }
+
+  /** The best match in Shopify's own product categories for a few English words ("scented candles"); null when nothing matches. */
+  async findCategory(words: string): Promise<{ id: string; name: string } | null> {
+    const d = await this.gql<{ taxonomy: { categories: { nodes: { id: string; fullName: string; isArchived: boolean }[] } } | null }>(
+      "query($search: String) { taxonomy { categories(first: 5, search: $search) { nodes { id fullName isArchived } } } }",
+      { search: words },
+    );
+    const hit = d.taxonomy?.categories.nodes.find((c) => !c.isArchived);
+    return hit ? { id: hit.id, name: hit.fullName } : null;
+  }
+
+  /** The Online Store's publication id; null when the store has none. `title` is what Shopify calls the channel's catalog. */
+  async onlineStorePublication(): Promise<string | null> {
+    const d = await this.gql<{ publications: { nodes: { id: string; catalog: { title: string } | null; channels: { nodes: { handle: string; name: string }[] } | null }[] } }>(
+      "query { publications(first: 25, catalogType: APP) { nodes { id catalog { title } channels(first: 3) { nodes { handle name } } } } }",
+    );
+    const online = (p: { catalog: { title: string } | null; channels: { nodes: { handle: string; name: string }[] } | null }) =>
+      /online store/i.test(p.catalog?.title ?? "") || (p.channels?.nodes ?? []).some((c) => /^online[-_ ]store$/i.test(c.handle) || /^online store$/i.test(c.name));
+    return d.publications.nodes.find(online)?.id ?? null;
+  }
+
+  async publish(id: string, publicationId: string): Promise<void> {
+    const d = await this.gql<{ publishablePublish: { userErrors: unknown } | null }>(
+      "mutation($id: ID!, $input: [PublicationInput!]!) { publishablePublish(id: $id, input: $input) { userErrors { field message } } }",
+      { id, input: [{ publicationId }] },
+    );
+    ShopifyClient.check(d.publishablePublish?.userErrors);
+  }
+
+  // --- Promotions ---
+
+  /** An automatic percentage discount with a start and an end: Shopify itself switches it on and off. Returns its id. */
+  async createDiscount(i: ShopifyDiscountInput): Promise<string> {
+    const items = i.collection_ids.length > 0 ? { collections: { add: i.collection_ids } } : i.product_ids.length > 0 ? { products: { productsToAdd: i.product_ids } } : { all: true };
+    const input = { title: i.title, startsAt: i.starts_at, endsAt: i.ends_at, context: { all: "ALL" }, customerGets: { value: { percentage: i.percent / 100 }, items }, combinesWith: { shippingDiscounts: true } };
+    const d = await this.gql<{ discountAutomaticBasicCreate: { automaticDiscountNode: { id: string } | null; userErrors: unknown } | null }>(
+      "mutation($input: DiscountAutomaticBasicInput!) { discountAutomaticBasicCreate(automaticBasicDiscount: $input) { automaticDiscountNode { id } userErrors { field message } } }",
+      { input },
+    );
+    ShopifyClient.check(d.discountAutomaticBasicCreate?.userErrors);
+    const id = d.discountAutomaticBasicCreate?.automaticDiscountNode?.id;
+    if (!id) throw new ShopifyApiError(422, "sm_shopify_invalid", "Shopify did not create the discount.");
+    return id;
+  }
+
+  /** An automatic discount with exactly this title and start, if one exists (a create whose answer was lost). Shopify keeps whole seconds. */
+  async findDiscount(title: string, startsAt: string): Promise<string | null> {
+    const d = await this.gql<{ discountNodes: { nodes: { id: string; discount: { title?: string; startsAt?: string } }[] } }>(
+      "query($query: String) { discountNodes(first: 20, query: $query) { nodes { id discount { ... on DiscountAutomaticBasic { title startsAt } } } } }",
+      { query: productQuery(title) },
+    );
+    return d.discountNodes.nodes.find((n) => n.discount.title === title && Math.floor(Date.parse(n.discount.startsAt ?? "") / 1000) === Math.floor(Date.parse(startsAt) / 1000))?.id ?? null;
+  }
+
+  /** Is there an automatic discount of any kind, running or over, with this title? */
+  async discountTitleTaken(title: string): Promise<boolean> {
+    const d = await this.gql<{ discountNodes: { nodes: { discount: { title?: string } }[] } }>(
+      "query($query: String) { discountNodes(first: 50, query: $query) { nodes { discount { ... on DiscountAutomaticBasic { title } ... on DiscountAutomaticBxgy { title } ... on DiscountAutomaticFreeShipping { title } ... on DiscountAutomaticApp { title } } } } }",
+      { query: productQuery(title) },
+    );
+    return d.discountNodes.nodes.some((n) => n.discount.title?.toLowerCase() === title.toLowerCase());
+  }
+
+  /** ACTIVE, SCHEDULED or EXPIRED; null when the discount no longer exists. */
+  async discountStatus(id: string): Promise<string | null> {
+    const d = await this.gql<{ discountNode: { discount: { status?: string } } | null }>("query($id: ID!) { discountNode(id: $id) { discount { ... on DiscountAutomaticBasic { status } } } }", { id });
+    return d.discountNode?.discount.status ?? null;
+  }
+
+  /** Ends a running automatic discount now. */
+  async endDiscount(id: string): Promise<void> {
+    const d = await this.gql<{ discountAutomaticDeactivate: { userErrors: unknown } | null }>("mutation($id: ID!) { discountAutomaticDeactivate(id: $id) { userErrors { field message } } }", { id });
+    ShopifyClient.check(d.discountAutomaticDeactivate?.userErrors);
+  }
+
+  async deleteDiscount(id: string): Promise<void> {
+    const d = await this.gql<{ discountAutomaticDelete: { userErrors: unknown } | null }>("mutation($id: ID!) { discountAutomaticDelete(id: $id) { deletedAutomaticDiscountId userErrors { field message } } }", { id });
+    ShopifyClient.check(d.discountAutomaticDelete?.userErrors);
+  }
+
+  /** A value only Claudia's app can write and Claudia's theme block can read (`app.metafields.<namespace>.<key>`). */
+  async appMetafield(namespace: string, key: string): Promise<{ owner_id: string; field: ShopifyMetafield | null }> {
+    const d = await this.gql<{ currentAppInstallation: { id: string; metafield: { value: string; compareDigest: string } | null } }>(
+      "query($namespace: String!, $key: String!) { currentAppInstallation { id metafield(namespace: $namespace, key: $key) { value compareDigest } } }",
+      { namespace, key },
+    );
+    const m = d.currentAppInstallation.metafield;
+    return { owner_id: d.currentAppInstallation.id, field: m ? { value: m.value, digest: m.compareDigest } : null };
+  }
+
+  /** Writes the value only if it is still the one read (`digest`; null = there was none). */
+  async setAppMetafield(ownerId: string, namespace: string, key: string, value: unknown, digest: string | null): Promise<void> {
+    const d = await this.gql<{ metafieldsSet: { userErrors: { code?: string | null }[] } | null }>(
+      "mutation($metafields: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $metafields) { userErrors { code field message } } }",
+      { metafields: [{ ownerId, namespace, key, type: "json", value: JSON.stringify(value), compareDigest: digest }] },
+    );
+    const errs = d.metafieldsSet?.userErrors ?? [];
+    if (errs.some((e) => e.code === "STALE_OBJECT")) throw new ShopifyApiError(409, "sm_shopify_busy", "The banner changed at the same moment.", { retry: true });
+    ShopifyClient.check(errs);
   }
 }

@@ -18,7 +18,9 @@ import { runPostIdeas, type PostIdeasDeps } from "./social/post-ideas/run";
 import { COMMENT_SET_MAX_ROWS, commentsOfSet, proposalTargets, proposalTtlHours, proposalTtlMs, proposeForComments } from "./social/comments-propose";
 import type { DraftFn } from "./social/comments-draft";
 import { runCommentDigests } from "./social/comments-digest";
-import { planIncludes } from "./billing/entitlements";
+import { entitlement, planIncludes } from "./billing/entitlements";
+import { runShopifyDaily } from "./shopify/daily";
+import { notifyShopifyFailed } from "./shopify/notices";
 import { pauseExpiredTrials, sendTrialReminders, type TrialBilling } from "./billing/reminders";
 import { runPreviewDeletion, type PreviewDeleteDeps } from "./billing/preview-delete";
 import { sendPreviewReminders } from "./billing/preview-reminders";
@@ -85,6 +87,9 @@ export interface TickReport {
   /** Ended, unpaid previews whose owner was warned of the deletion in this tick (venue ids), and the ones deleted (slugs). */
   preview_delete_warned?: string[];
   previews_deleted?: string[];
+  /** Venue ids whose Shopify store got its morning brief / a season package this tick (global tick only). */
+  shopify_briefs?: string[];
+  shopify_seasons?: string[];
   /** Venue ids backed up this tick (global tick only). */
   backed_up?: string[];
   /** Venue ids whose backup failed this tick (retried at the next tick). */
@@ -113,7 +118,7 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   const now = d.now.toISOString();
   const report: TickReport = { applied: [], auto: [], reminded: [], expired: [], deployed: [], deployFailed: [], cleaned: [], limited: [] };
 
-  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets and post ideas 24 h, campaigns 72 h, and
+  // 1. Stale proposals (before applying, so an old proposal cannot be applied by a late tap). 2 h; comment sets and post ideas 24 h, campaigns and season packages 72 h, and
   //    every owner who got a comment set's buttons is told; its comments become expired.
   const cutoff = new Date(d.now.getTime() - PROPOSAL_TTL_MS).toISOString();
   for (const cs of await d.store.listProposedBefore(cutoff, d.venueId)) {
@@ -246,9 +251,9 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     try {
       const r = await runPendingSyncs(d.sync, { venueId: d.venueId, now: d.now });
       report.pushed = r.done;
-      // A Google push that failed for good: the owner edits the profile (or answers the review) by hand. A broken connection
+      // A Shopify push that failed for good: whoever approved it is told why. A Google push that failed for good: the owner edits the profile (or answers the review) by hand. A broken connection
       // is told once by the notice of step 9 instead.
-      if (d.messenger && r.failed.length > 0) await notifyGoogleFailures({ store: d.store, messenger: d.messenger, now: d.now, baseUrl: d.baseUrl ?? "", log: d.sync.log }, r.failed);
+      if (d.messenger && r.failed.length > 0) await notifyPushFailures({ store: d.store, messenger: d.messenger, now: d.now, baseUrl: d.baseUrl ?? "", log: d.sync.log }, r.failed);
     } catch (e) {
       console.error("[tick] destination syncs failed:", e instanceof Error ? e.message : e);
     }
@@ -337,6 +342,17 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
       }
     }
   }
+  // 10b. Shopify stores (src/shopify/daily.ts), global tick only: the morning brief at each store's hour, and season packages.
+  if (!d.venueId && d.sync && d.messenger) {
+    try {
+      const b = d.billing;
+      const r = await runShopifyDaily({ sync: d.sync, messenger: d.messenger, allowed: b?.config.billingEnabled ? (venue) => entitlement(venue, "site", d.now, b.config).ok : undefined }, d.now);
+      if (r.briefs.length > 0) report.shopify_briefs = r.briefs;
+      if (r.seasons.length > 0) report.shopify_seasons = r.seasons;
+    } catch (e) {
+      console.error("[tick] shopify daily run failed:", e instanceof Error ? e.name : "error");
+    }
+  }
   // 11. Daily site backups (2026-12-10, src/backup/run.ts): global tick only, from the backup hour in each venue's zone, a batch per tick.
   if (!d.venueId && d.backups) {
     try {
@@ -367,16 +383,17 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
   return report;
 }
 
-/** Step 7: each Google row that failed for good, unless its destination is now `error` (the broken-connection notice covers it). */
-async function notifyGoogleFailures(n: Parameters<typeof notifyGoogleHoursFailed>[0], failed: string[]): Promise<void> {
+/** Step 7: each Shopify row that failed for good, and each Google row that did, unless its destination is now `error` (the broken-connection notice covers it). */
+async function notifyPushFailures(n: Parameters<typeof notifyGoogleHoursFailed>[0], failed: string[]): Promise<void> {
   for (const id of failed) {
     try {
       const sync = await n.store.getSync(id);
+      if (sync.payload.kind === "shopify") await notifyShopifyFailed(n, sync);
       if (sync.payload.kind !== "google") continue;
       if ((await n.store.getDestination(sync.venue_id, "google"))?.status === "error") continue;
       await notifyGoogleHoursFailed(n, sync);
     } catch (e) {
-      console.error(`[tick] google failure notice for sync ${id} failed:`, e instanceof Error ? e.name : "error");
+      console.error(`[tick] push failure notice for sync ${id} failed:`, e instanceof Error ? e.name : "error");
     }
   }
 }

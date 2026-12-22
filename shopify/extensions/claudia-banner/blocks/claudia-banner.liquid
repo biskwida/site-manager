@@ -1,0 +1,43 @@
+{% comment %}
+  Claudia's promotion banner. The owner switches this block on once in the theme editor; from then on it shows a line on top
+  of the shop only while a promotion Claudia made is running. The banners are in the app's own data (claudia.banners), written
+  by src/destinations/shopify-store-ops.ts. The page may be cached, so the browser checks the times itself.
+{% endcomment %}
+{% assign claudia = app.metafields.claudia.banners.value %}
+{% if claudia.banners.size > 0 %}
+<a id="claudia-banner" hidden style="display:none;padding:10px 16px;text-align:center;text-decoration:none;font-size:15px;line-height:1.4;background:{{ block.settings.background }};color:{{ block.settings.color }}"></a>
+<script type="application/json" id="claudia-banners">{{ claudia.banners | json }}</script>
+<script>
+  (function () {
+    var link = document.getElementById('claudia-banner');
+    var data = document.getElementById('claudia-banners');
+    if (!link || !data) return;
+    var list = JSON.parse(data.textContent);
+    var root = (window.Shopify && window.Shopify.routes && window.Shopify.routes.root) || '/';
+    function show() {
+      var now = Date.now();
+      var on = list.filter(function (b) { return Date.parse(b.starts_at) <= now && now < Date.parse(b.ends_at); });
+      var b = on[on.length - 1];
+      link.hidden = !b;
+      link.style.display = b ? 'block' : 'none';
+      if (!b) return;
+      link.textContent = b.text;
+      link.href = root + String(b.path).replace(/^\/+/, '');
+    }
+    document.body.insertBefore(link, document.body.firstChild);
+    show();
+    setInterval(show, 30000);
+  })();
+</script>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Claudia banner",
+  "target": "body",
+  "settings": [
+    { "type": "color", "id": "background", "label": "Background", "default": "#684479" },
+    { "type": "color", "id": "color", "label": "Text", "default": "#FFFFFF" }
+  ]
+}
+{% endschema %}

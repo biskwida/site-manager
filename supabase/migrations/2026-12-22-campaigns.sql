@@ -4,7 +4,7 @@
 --   npm run db:apply -- supabase/migrations/2026-12-22-campaigns.sql
 alter table public.change_sets drop constraint if exists change_sets_source_check;
 alter table public.change_sets add constraint change_sets_source_check
-  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'idea', 'video', 'campaign'));
+  check (source in ('text', 'voice', 'photo', 'dashboard', 'auto', 'undo', 'comment', 'restore', 'season', 'idea', 'video', 'campaign'));
 alter table public.venues add column if not exists campaigns boolean;
 
 create table if not exists public.campaigns (

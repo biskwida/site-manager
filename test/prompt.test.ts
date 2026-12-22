@@ -234,7 +234,7 @@ describe("SYSTEM_PROMPT: a photo left as it is", () => {
 
   it("knows the words in both languages and never edits the photo", () => {
     for (const w of ["без да я променяш", "не махай фона", "както е", "don't change the background", "as it is"]) expect(rule).toContain(w);
-    expect(rule).toContain("never call make_visual, make_menu_photo or restyle_photo on it");
+    expect(rule).toContain("never call make_visual, make_menu_photo, restyle_photo or shopify_clean_photo on it");
     expect(rule).toContain("This wins over rules 13, 17 and 19");
   });
 
