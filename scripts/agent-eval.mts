@@ -1,6 +1,7 @@
 // scripts/agent-eval.mts
 // Real-model check of the agent: owner messages (casual Bulgarian, English, other languages, staff, off-topic, attempts to get
-// around the rules), each on a fresh in-memory demo venue, checked by what was proposed (cases: src/ops/agent-lab.ts).
+// around the rules, connected accounts, longer chats), each on a fresh in-memory demo venue, checked by what was proposed (cases:
+// src/ops/agent-lab.ts).
 // Every unit test replaces Claude with a script, so this is the only check that the prompt still works with the model.
 //   npm run agent:eval                                   locally, with ANTHROPIC_API_KEY from .env.local
 //   npm run agent:eval -- --remote https://<deployment>  through /api/ops/agent-lab, with that deployment's key (TICK_SECRET from .env.local)

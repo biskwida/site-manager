@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const MAX_STEPS = 15;
-const LAB_RUNS_PER_DAY = 150;
+const LAB_RUNS_PER_DAY = 400; // five passes over all cases
 const enabled = () => process.env.AGENT_LAB_ENABLED?.trim().toLowerCase() === "true";
 const MAX_SAY = 2000;
 
