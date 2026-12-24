@@ -4,8 +4,11 @@
 // the owner approved with one tap (src/destinations/wp-approve.ts). Server-only: it carries the password. Never log it.
 //
 // Differences from the plugin: no pending-page preview on the real site (preview_url is null; the chat preview shows the
-// diff), no editing of Elementor or other page-builder pages (core stores their real content elsewhere), photos are
-// uploaded from our storage by us, keyed by the slug "claudia-<source_id>" so a retried upload never duplicates.
+// diff), Elementor texts are edited through the `_elementor_data` meta when the site's REST API shows it (other page
+// builders are refused), photos are uploaded from our storage by us, keyed by the slug "claudia-<source_id>" so a
+// retried upload never duplicates.
+import { htmlText } from "../domain/html-text";
+import { elementorTexts, parseElementor, replaceInElementor } from "./elementor";
 import { WordPressApiError } from "./wordpress-client";
 import type { WordPressClient } from "./wordpress-client";
 import type {
@@ -32,23 +35,7 @@ type Rendered = { raw?: string; rendered?: string } | string | undefined;
 const raw = (v: Rendered): string => (typeof v === "string" ? v : v?.raw ?? v?.rendered ?? "");
 const rendered = (v: Rendered): string => (typeof v === "string" ? v : v?.rendered ?? v?.raw ?? "");
 
-/** Visible text of page HTML (tags and comments removed, entities for the common characters decoded, whitespace folded). */
-export function htmlText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;|&#8217;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Which editor made the page, from its stored and rendered content. Elementor/Divi/WPBakery pages are not editable through core. */
+/** Which editor made the page, from its stored and rendered content. Divi and WPBakery pages are not editable through core. */
 export function detectBuilder(content: string, html: string): WpBuilder {
   if (/class="[^"]*\belementor\b/.test(html) || /data-elementor-type=/.test(html)) return "elementor";
   if (/\[et_pb_/.test(content)) return "divi";
@@ -79,9 +66,19 @@ export class WpCoreClient implements WpApi {
     return `${root.replace(/\/+$/, "")}${route}${qs ? `?${qs}` : ""}`;
   }
 
-  private async call<T>(method: string, route: string, o: { query?: Record<string, string | number>; body?: unknown; bytes?: { data: ArrayBuffer; type: string; filename: string } } = {}): Promise<T> {
+  /** Some hosts' web servers refuse DELETE before WordPress sees it (405, no JSON); WordPress takes the same request as a POST that names the method. */
+  private async remove(route: string, query: Record<string, string | number> = {}): Promise<void> {
+    try {
+      await this.call("DELETE", route, { query, emptyOk: true });
+    } catch (e) {
+      if (!(e instanceof WordPressApiError) || e.code !== "http_405") throw e;
+      await this.call("POST", route, { query, emptyOk: true, headers: { "x-http-method-override": "DELETE" } });
+    }
+  }
+
+  private async call<T>(method: string, route: string, o: { headers?: Record<string, string>; emptyOk?: boolean; query?: Record<string, string | number>; body?: unknown; bytes?: { data: ArrayBuffer; type: string; filename: string } } = {}): Promise<T> {
     const f = this.o.fetch ?? fetch;
-    const headers: Record<string, string> = { accept: "application/json", authorization: `Basic ${Buffer.from(`${this.o.user}:${this.o.appPassword}`).toString("base64")}` };
+    const headers: Record<string, string> = { accept: "application/json", authorization: `Basic ${Buffer.from(`${this.o.user}:${this.o.appPassword}`).toString("base64")}`, ...o.headers };
     let body: BodyInit | undefined;
     if (o.bytes) {
       headers["content-type"] = o.bytes.type;
@@ -111,7 +108,7 @@ export class WpCoreClient implements WpApi {
       const code = res.status === 401 ? "sm_unauthorized" : err.code ?? `http_${res.status}`;
       throw new WordPressApiError(res.status, code, err.message ?? `HTTP ${res.status}`);
     }
-    if (json === null) throw new WordPressApiError(res.status, "sm_bad_json", "WordPress returned no JSON (is the REST API turned off?)");
+    if (json === null && !(o.emptyOk && !text)) throw new WordPressApiError(res.status, "sm_bad_json", "WordPress returned no JSON (is the REST API turned off?)");
     return json as T;
   }
 
@@ -156,7 +153,12 @@ export class WpCoreClient implements WpApi {
     ]);
     const namespaces = Array.isArray(index.namespaces) ? (index.namespaces as string[]) : [];
     const woocommerce = namespaces.includes("wc/v3");
-    const products = woocommerce ? await this.optional(() => this.call<Json[]>("GET", "/wc/v3/products", { query: { per_page: 50 } }), [] as Json[]) : [];
+    const [products, currency] = woocommerce
+      ? await Promise.all([
+          this.optional(() => this.call<Json[]>("GET", "/wc/v3/products", { query: { per_page: 50 } }), [] as Json[]),
+          this.optional(() => this.call<Json>("GET", "/wc/v3/data/currencies/current"), {} as Json),
+        ])
+      : [[] as Json[], {} as Json];
     const menuCounts = await Promise.all(menus.map((m) => this.optional(() => this.call<Json[]>("GET", "/wp/v2/menu-items", { query: { menus: Number(m.id), per_page: 100, context: "edit" } }).then((r) => r.length), 0)));
     const frontId = settings.show_on_front === "page" ? Number(settings.page_on_front) || 0 : 0;
     const theme = themes[0];
@@ -173,6 +175,7 @@ export class WpCoreClient implements WpApi {
       menus: menus.map((m, i) => ({ id: Number(m.id), name: String(m.name ?? ""), locations: Array.isArray(m.locations) ? (m.locations as string[]) : [], count: menuCounts[i] })),
       options: this.optionsFrom(settings),
       woocommerce,
+      ...(typeof currency.code === "string" ? { currency: currency.code } : {}),
       products: products.map((p) => { const x = this.productFrom(p); return { id: x.id, name: x.name, regular_price: x.regular_price, sale_price: x.sale_price, stock_status: x.stock_status }; }),
       connected_user: me ? { id: me.id, login: me.login } : null,
     };
@@ -181,32 +184,40 @@ export class WpCoreClient implements WpApi {
   async page(id: number): Promise<WpPage> {
     const p = await this.call<Json>("GET", `/wp/v2/pages/${id}`, { query: { context: "edit" } });
     const s = this.pageSummary(p, -1);
-    const editable = s.builder === "gutenberg" || s.builder === "classic";
+    const text = htmlText(s.html);
+    const data = s.builder === "elementor" ? (p.meta as Json | undefined)?._elementor_data : null;
+    const tree = parseElementor(data);
     return {
       id: s.id, title: s.title, slug: s.slug, url: s.url, status: s.status, builder: s.builder, modified: s.modified, featured_media: s.featured_media, is_front_page: false,
-      content: s.content, elementor_data: null, text: htmlText(s.html), texts: [], editable,
+      content: s.content, elementor_data: tree ? String(data) : null, text, texts: tree ? elementorTexts(tree, text) : [], editable: tree !== null || s.builder === "gutenberg" || s.builder === "classic",
     };
   }
 
   private fieldsOf(p: WpPage): WpPageFields {
-    return { title: p.title, content: p.content, elementor_data: null, featured_media: p.featured_media };
+    return { title: p.title, content: p.content, elementor_data: p.elementor_data, featured_media: p.featured_media };
   }
 
   /** The page as it would be after the edit; computed here (core has no pending preview). */
   async previewPage(id: number, edit: WpPageEdit): Promise<WpPagePreview> {
     const page = await this.page(id);
-    if (!page.editable) throw new WordPressApiError(422, "sm_builder_unsupported", "page builder not supported", { builder: page.builder });
+    if (!page.editable) throw this.unsupported(page);
     const before = this.fieldsOf(page);
+    if (page.builder === "elementor" && edit.content !== undefined) throw new WordPressApiError(422, "sm_builder_unsupported", "Elementor pages take replacements, not full content", { builder: page.builder });
     let content = edit.content ?? page.content;
+    let tree = parseElementor(page.elementor_data);
     for (const r of edit.replacements ?? []) {
-      const count = r.find ? content.split(r.find).length - 1 : 0;
+      let count = r.find ? content.split(r.find).length - 1 : 0;
+      if (tree) {
+        const done = r.find ? replaceInElementor(tree, page.text, r.find, applyPlaceholders(r.replace, edit.placeholders)) : { tree, count: 0 };
+        count = done.count;
+        tree = done.tree;
+      } else if (count === 1) content = content.replace(r.find, () => r.replace);
       if (count !== 1) throw new WordPressApiError(422, "sm_replace_failed", "replacement anchor must occur exactly once", { find: r.find, count });
-      content = content.replace(r.find, () => r.replace);
     }
     const after: WpPageFields = {
       title: applyPlaceholders(edit.title ?? page.title, edit.placeholders),
       content: applyPlaceholders(content, edit.placeholders),
-      elementor_data: null,
+      elementor_data: tree && edit.replacements?.length ? JSON.stringify(tree) : page.elementor_data,
       featured_media: edit.featured_media === undefined ? page.featured_media : edit.featured_media,
     };
     return { before, after, preview_url: null, pending_key: "" };
@@ -217,15 +228,34 @@ export class WpCoreClient implements WpApi {
     const before = this.fieldsOf(page);
     const body: Json = {};
     if (typeof fields.title === "string") body.title = applyPlaceholders(fields.title, fields.placeholders);
-    if (typeof fields.content === "string") {
-      if (!page.editable) throw new WordPressApiError(422, "sm_builder_unsupported", "page builder not supported", { builder: page.builder });
+    if (typeof fields.elementor_data === "string") {
+      const data = applyPlaceholders(fields.elementor_data, fields.placeholders);
+      if (!parseElementor(data)) throw new WordPressApiError(400, "sm_invalid", "not Elementor page data");
+      if (page.elementor_data === null) throw this.unsupported(page);
+      if (data !== page.elementor_data) body.meta = { _elementor_data: data };
+    } else if (typeof fields.content === "string") {
+      if (!page.editable || page.builder === "elementor") throw this.unsupported(page);
       body.content = applyPlaceholders(fields.content, fields.placeholders);
     }
     if (fields.featured_media !== undefined) body.featured_media = fields.featured_media ?? 0;
     const p = Object.keys(body).length ? await this.call<Json>("POST", `/wp/v2/pages/${id}`, { body, query: { context: "edit" } }) : null;
+    let cacheCleared: boolean | undefined;
+    if (body.meta) {
+      // WordPress drops a meta value it may not write without an error, so compare what is stored now.
+      const stored = parseElementor((p?.meta as Json | undefined)?._elementor_data);
+      const wanted = parseElementor((body.meta as Json)._elementor_data);
+      if (JSON.stringify(stored) !== JSON.stringify(wanted)) throw new WordPressApiError(422, "sm_write_failed", "WordPress did not save the Elementor text");
+      // Elementor keeps showing the cached old page until its cache is cleared (administrators only; missing in old versions).
+      cacheCleared = await this.remove("/elementor/v1/cache").then(() => true, () => false);
+    }
     const now = p ? this.pageSummary(p, -1) : null;
-    const after: WpPageFields = now ? { title: now.title, content: now.content, elementor_data: null, featured_media: now.featured_media } : before;
-    return { id, url: now?.url ?? page.url, revision_id: null, before, after };
+    const after: WpPageFields = now ? { title: now.title, content: now.content, elementor_data: typeof (body.meta as Json | undefined)?._elementor_data === "string" ? String((body.meta as Json)._elementor_data) : before.elementor_data, featured_media: now.featured_media } : before;
+    return { id, url: now?.url ?? page.url, revision_id: null, before, after, ...(cacheCleared === undefined ? {} : { cache_cleared: cacheCleared }) };
+  }
+
+  /** `needs_plugin`: an Elementor page whose texts this site's REST API does not show; only the plugin reaches them. */
+  private unsupported(page: WpPage): WordPressApiError {
+    return new WordPressApiError(422, "sm_builder_unsupported", "page builder not supported", { builder: page.builder, needs_plugin: page.builder === "elementor" && page.elementor_data === null });
   }
 
   private async mediaBySlug(slug: string): Promise<Json | null> {
@@ -275,7 +305,7 @@ export class WpCoreClient implements WpApi {
       id = Number(m.id);
     }
     try {
-      await this.call<Json>("DELETE", `/wp/v2/media/${id}`, { query: { force: "true" } });
+      await this.remove(`/wp/v2/media/${id}`, { force: "true" });
     } catch (e) {
       if (e instanceof WordPressApiError && e.status === 404) return { ok: true, deleted: false };
       throw e;
@@ -320,7 +350,7 @@ export class WpCoreClient implements WpApi {
   /** Replaces the menu's items wholesale (like the plugin): deletes the old ones, then adds the new ones in order. */
   async setMenu(id: number, items: WpMenuItemInput[]): Promise<{ id: number; before: WpMenuItem[]; after: WpMenuItem[] }> {
     const before = await this.menuItems(id);
-    for (const it of before) await this.call<Json>("DELETE", `/wp/v2/menu-items/${it.id}`, { query: { force: "true" } });
+    for (const it of before) await this.remove(`/wp/v2/menu-items/${it.id}`, { force: "true" });
     const created: number[] = [];
     for (const [i, it] of items.entries()) {
       const parent = it.parent_index !== null && it.parent_index !== undefined ? created[it.parent_index] ?? 0 : 0;

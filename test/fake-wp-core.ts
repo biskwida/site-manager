@@ -5,7 +5,7 @@
 
 type Json = Record<string, unknown>;
 
-export interface CorePage { id: number; title: string; content: string; html?: string; status: string; slug: string; featured_media: number }
+export interface CorePage { id: number; title: string; content: string; html?: string; status: string; slug: string; featured_media: number; elementor?: string }
 export interface CoreMedia { id: number; slug: string; title: string; alt_text: string; source_url: string }
 export interface CoreMenuItem { id: number; title: string; url: string; menu_order: number; parent: number; menus: number; type: string; object: string; object_id: number }
 
@@ -16,6 +16,13 @@ export class FakeWpCore {
   password = "abcd EFGH 1234 ijkl MNOP 5678";
   canEditPages = true;
   appPasswordsOn = true;
+  /** true = the host's web server answers DELETE itself with an HTML 405, as TasteWP does. */
+  blocksDelete = false;
+  /** false = Elementor's cache route refuses (the user is no administrator). */
+  cacheAllowed = true;
+  cacheClears = 0;
+  /** Set to turn WooCommerce on. */
+  currency: string | null = null;
   calls: { method: string; url: string }[] = [];
   pages = new Map<number, CorePage>([
     [2, { id: 2, title: "About", content: "<!-- wp:paragraph --><p>We bake banitsa every morning.</p><!-- /wp:paragraph -->", status: "publish", slug: "about", featured_media: 0 }],
@@ -33,8 +40,10 @@ export class FakeWpCore {
 
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
-    const method = (init?.method ?? "GET").toUpperCase();
-    this.calls.push({ method, url: url.toString() });
+    const sent = (init?.method ?? "GET").toUpperCase();
+    this.calls.push({ method: sent, url: url.toString() });
+    if (sent === "DELETE" && this.blocksDelete) return new Response("<html>405 Not Allowed</html>", { status: 405 });
+    const method = (init?.headers as Record<string, string> | undefined)?.["x-http-method-override"] ?? sent;
     if (url.toString() === this.photoUrl) return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "content-type": "image/jpeg" } });
     if (url.origin !== this.siteUrl) return new Response("not found", { status: 404 });
     if (url.pathname === "/" && !url.search) return new Response(this.homeHtml, { headers: { "content-type": "text/html", link: '<https://cafe.example/wp-json/>; rel="https://api.w.org/"' } });
@@ -50,13 +59,13 @@ export class FakeWpCore {
 
   index(): Json {
     return {
-      name: this.settings.title, description: this.settings.description, url: this.siteUrl, home: this.siteUrl, namespaces: ["oembed/1.0", "wp/v2"],
+      name: this.settings.title, description: this.settings.description, url: this.siteUrl, home: this.siteUrl, namespaces: ["oembed/1.0", "wp/v2", ...(this.currency ? ["wc/v3"] : [])],
       authentication: this.appPasswordsOn ? { "application-passwords": { endpoints: { authorization: `${this.siteUrl}/wp-admin/authorize-application.php` } } } : {},
     };
   }
 
   private pageJson(p: CorePage): Json {
-    return { id: p.id, slug: p.slug, status: p.status, link: `${this.siteUrl}/${p.slug}/`, modified_gmt: "2026-10-01T00:00:00", featured_media: p.featured_media, title: { raw: p.title, rendered: p.title }, content: { raw: p.content, rendered: p.html ?? p.content.replace(/<!--[^>]*-->/g, "") } };
+    return { id: p.id, slug: p.slug, status: p.status, link: `${this.siteUrl}/${p.slug}/`, modified_gmt: "2026-10-01T00:00:00", featured_media: p.featured_media, title: { raw: p.title, rendered: p.title }, content: { raw: p.content, rendered: p.html ?? p.content.replace(/<!--[^>]*-->/g, "") }, meta: p.elementor === undefined ? {} : { _elementor_data: p.elementor } };
   }
 
   private route(method: string, route: string, q: URLSearchParams, body: Json | null, rawBody: unknown): Response {
@@ -73,6 +82,8 @@ export class FakeWpCore {
       if (method === "POST" && body) {
         if (typeof body.title === "string") p.title = body.title;
         if (typeof body.content === "string") p.content = body.content;
+        const meta = body.meta as { _elementor_data?: string } | undefined;
+        if (p.elementor !== undefined && typeof meta?._elementor_data === "string") p.elementor = meta._elementor_data;
         if (typeof body.featured_media === "number") p.featured_media = body.featured_media;
       }
       return json(this.pageJson(p));
@@ -109,6 +120,13 @@ export class FakeWpCore {
       this.menuItems.delete(Number(m[1]));
       return json({ deleted: true });
     }
+    if (route === "/elementor/v1/cache" && method === "DELETE") {
+      if (!this.cacheAllowed) return json({ code: "rest_forbidden", message: "Sorry, you are not allowed to do that." }, 403);
+      this.cacheClears++;
+      return new Response("", { status: 200 });
+    }
+    if (this.currency && route === "/wc/v3/products") return json([{ id: 18, name: "Beans", regular_price: "12.00" }]);
+    if (this.currency && route === "/wc/v3/data/currencies/current") return json({ code: this.currency });
     if (route === "/wp/v2/themes") return json([{ name: { raw: "Twenty" }, stylesheet: "twenty" }]);
     return json({ code: "rest_no_route", message: "No route was found." }, 404);
   }
