@@ -10,6 +10,7 @@ import { decryptSecrets, parseSecretKey } from "@/src/destinations/secrets";
 import { inspectWebsite, platformOf } from "@/src/destinations/site-inspect";
 import { withDestinationSync } from "@/src/destinations/store-hook";
 import { signWpApproveState, verifyWpApproveState, wpApproveLink, WP_APPROVE_TTL_MS } from "@/src/destinations/wp-approve";
+import { elementorTexts, parseElementor, replaceInElementor } from "@/src/destinations/elementor";
 import { WpCoreClient, detectBuilder, mediaSlug } from "@/src/destinations/wp-core-client";
 import { handleWpApproved } from "@/src/server/wp-approved";
 import { FakeWpCore } from "./fake-wp-core";
@@ -109,9 +110,25 @@ describe("connect_website → WordPress one-tap approve", () => {
     const decision = await handleDecision({ store, messenger, now: () => T0 }, "tg:1001", "apply", String(edit.change_set_id));
     expect(decision.edit?.full).toContain("WordPress: обновено ✅");
     expect(wp.pages.get(2)!.content).toBe("<!-- wp:paragraph --><p>We bake banitsa and kozunak every morning.</p><!-- /wp:paragraph -->");
-    // Page-builder pages are refused through core.
+    // An Elementor page whose data the site hides: the owner hears about the plugin.
     const el = await call(wpTools, "wp_edit_page", { summary_bg: "x", summary_en: "x", page_id: 5, replacements: [{ find: "jazz", replace: "blues" }] });
     expect(el.error).toMatch(/Elementor/);
+    expect(el.error).toContain("https://getclaudia.app/wp/site-manager.zip");
+
+    // An Elementor page whose data the site shows: text replaced after ✅, Elementor's cache cleared, undo restores it.
+    const data = JSON.stringify([{ id: "a1", elType: "container", settings: { content_position: "center" }, elements: [{ id: "b2", elType: "widget", widgetType: "icon-list", settings: { align: "center", icon_list: [{ _id: "c3", text: "Live jazz" }] }, elements: [] }] }]);
+    wp.pages.get(5)!.elementor = data;
+    expect(await call(wpTools, "wp_read_page", { page_id: 5 })).toMatchObject({ builder: "elementor", editable: true, texts: ["Live jazz"] });
+    expect((await call(wpTools, "wp_edit_page", { summary_bg: "x", summary_en: "x", page_id: 5, content: "<p>x</p>" })).error).toMatch(/replacements/);
+    const ok = await call(wpTools, "wp_edit_page", { summary_bg: "x", summary_en: "x", page_id: 5, replacements: [{ find: "jazz", replace: "\"blues\"" }] });
+    expect(ok).toMatchObject({ status: "proposed" });
+    expect(wp.pages.get(5)!.elementor).toBe(data);
+    const applied = await handleDecision({ store, messenger, now: () => T0 }, "tg:1001", "apply", String(ok.change_set_id));
+    expect(applied.edit?.full).toContain("WordPress: обновено ✅");
+    expect(JSON.parse(wp.pages.get(5)!.elementor!)[0].elements[0].settings.icon_list[0].text).toBe('Live "blues"');
+    expect(wp.cacheClears).toBe(1);
+    await client.applyPage(5, { title: "Events", content: "", elementor_data: data });
+    expect(wp.pages.get(5)!.elementor).toBe(data);
   });
 
   it("refuses a link that expired, was declined, came back for another site, or for a user who may not edit pages", async () => {
@@ -176,6 +193,20 @@ describe("connect_website → embed for other platforms", () => {
   });
 });
 
+describe("Elementor texts", () => {
+  const tree = [{ settings: { title: "Studio", align: "center", _css_classes: "big red", link: { url: "https://x.example/a b" }, tabs: [{ tab_title: "Работно време" }], text: { $$type: "string", value: "Open every day" } }, elements: [{ settings: { title: "center stage" } }] }];
+  it("lists what visitors read, also in lists and Elementor 4 settings", () => {
+    expect(elementorTexts(tree, "Studio center stage")).toEqual(["Studio", "center", "Работно време", "Open every day", "center stage"]);
+    expect(elementorTexts(tree, "Studio")).toEqual(["Studio", "Работно време", "Open every day", "center stage"]);
+  });
+  it("counts every match and leaves layout values alone", () => {
+    expect(replaceInElementor(tree, "", "center", "x").count).toBe(1);
+    expect(replaceInElementor(tree, "", "red", "x").count).toBe(0);
+    expect(parseElementor("{}")).toBeNull();
+    expect(parseElementor("nope")).toBeNull();
+  });
+});
+
 describe("WpCoreClient", () => {
   const client = (wp: FakeWpCore) => new WpCoreClient({ apiRoot: "https://cafe.example/wp-json/", user: wp.user, appPassword: wp.password, fetch: wp.fetch });
   it("uploads a photo once per source id and deletes it by source id", async () => {
@@ -198,6 +229,30 @@ describe("WpCoreClient", () => {
     expect([...wp.menuItems.values()].find((i) => i.title === "About")).toMatchObject({ type: "post_type", object: "page", object_id: 2 });
     expect(await c.setOption("blogdescription", "Кафе и баница")).toMatchObject({ before: "Coffee", after: "Кафе и баница" });
     expect(await c.setOption("custom_logo", 42)).toMatchObject({ before: null, after: 42 });
+  });
+  it("deletes on hosts that block DELETE", async () => {
+    const wp = new FakeWpCore();
+    wp.blocksDelete = true;
+    const c = client(wp);
+    await c.uploadMedia({ url: wp.photoUrl, source_id: "m1" });
+    expect(await c.deleteMedia({ source_id: "m1" })).toEqual({ ok: true, deleted: true });
+    expect(wp.media.size).toBe(0);
+  });
+  it("says when Elementor's cache could not be cleared, and when WordPress dropped the text", async () => {
+    const wp = new FakeWpCore();
+    const c = client(wp);
+    const el = (text: string) => JSON.stringify([{ id: "a", elType: "widget", settings: { title: text }, elements: [] }]);
+    wp.pages.get(5)!.elementor = el("Live jazz");
+    wp.cacheAllowed = false;
+    expect(await c.applyPage(5, { elementor_data: el("Live blues") })).toMatchObject({ cache_cleared: false });
+    Object.defineProperty(wp.pages.get(5)!, "elementor", { get: () => el("Live blues"), set: () => {} });
+    await expect(c.applyPage(5, { elementor_data: el("Live rock") })).rejects.toMatchObject({ code: "sm_write_failed" });
+  });
+  it("reads the shop's currency", async () => {
+    const wp = new FakeWpCore();
+    expect((await client(wp).site()).currency).toBeUndefined();
+    wp.currency = "USD";
+    expect(await client(wp).site()).toMatchObject({ woocommerce: true, currency: "USD" });
   });
   it("turns a revoked password into the reconnect error", async () => {
     const wp = new FakeWpCore();

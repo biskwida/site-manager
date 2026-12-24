@@ -2,6 +2,7 @@
 // Preview lines for WordPress change rows (entities wp_*). Pure; both languages; undo-safe (an inverted
 // row keeps the op with before/after swapped, so "after without replacements" reads as a restore).
 import { keep, quote, tr } from "./format";
+import { htmlText } from "./html-text";
 import type { Change, Lang, Row } from "./types";
 
 const OPTION_LABEL: Record<string, { bg: string; en: string }> = {
@@ -31,6 +32,23 @@ function pageTitle(b: Row, a: Row, id: string): string {
   return str(a.page_title) || str(b.page_title) || `#${id}`;
 }
 
+const MARKUP = /<[a-z!/]|\{\{sm_media_/i;
+const urls = (s: string): string[] => [...s.matchAll(/\b(?:href|src)="([^"]+)"/gi)].map((m) => m[1]).filter((u) => !u.startsWith("{{"));
+
+/** What a replacement changes for a visitor, without page code: the text, the photos and the links it adds. */
+function replacementLines(find: string, replace: string, lang: Lang, q: (s: string) => string): string[] {
+  if (!MARKUP.test(find) && !MARKUP.test(replace)) return [`  ${q(find)} → ${q(replace)}`];
+  // An anchor may end in the middle of a tag.
+  const visible = (s: string) => htmlText(s.replace(/<[a-z!/][^>]*$/i, ""));
+  const [from, to] = [visible(find), visible(replace)];
+  const lines: string[] = [];
+  if (from !== to) lines.push(!from ? `  ${tr(lang, "добавя", "adds")}: ${q(to)}` : !to ? `  ${tr(lang, "премахва", "removes")}: ${q(from)}` : `  ${q(from)} → ${q(to)}`);
+  if (/\{\{sm_media_url:/.test(replace)) lines.push(from && to ? `  ${tr(lang, "добавя снимка до", "adds a photo next to")} ${q(from)}` : `  ${tr(lang, "добавя снимка", "adds a photo")}`);
+  const known = urls(find);
+  for (const u of urls(replace)) if (!known.includes(u)) lines.push(`  ${tr(lang, "нов адрес", "new address")}: ${clip(u, 100)}`);
+  return lines.length ? lines : [`  ${tr(lang, "променя оформлението, не текста", "changes the layout, not the text")}`];
+}
+
 export function wpPreviewLines(c: Change, lang: Lang): string[] {
   const b: Row = c.before ?? {};
   const a: Row = c.after ?? {};
@@ -42,7 +60,7 @@ export function wpPreviewLines(c: Change, lang: Lang): string[] {
       const lines = [`• WordPress: ${tr(lang, "страница", "page")} ${named(pageTitle(b, a, c.entity_id))}`];
       const reps = Array.isArray(a.replacements) ? (a.replacements as { find: string; replace: string }[]) : [];
       if (a.title !== undefined && str(a.title) !== str(b.title)) lines.push(`  ${tr(lang, "заглавие", "title")}: ${q(str(b.title))} → ${q(str(a.title))}`);
-      for (const r of reps) lines.push(`  ${q(r.find)} → ${q(r.replace)}`);
+      for (const r of reps) lines.push(...replacementLines(r.find, r.replace, lang, q));
       const contentChanged = str(a.content) !== str(b.content) || str(a.elementor_data) !== str(b.elementor_data);
       if (reps.length === 0 && contentChanged) lines.push(a.replacements === undefined && a.preview_url === undefined ? `  ${tr(lang, "връща предишния текст", "restores the previous text")}` : `  ${tr(lang, "нов текст на страницата", "new page text")}`);
       if (a.featured_media !== undefined && a.featured_media !== b.featured_media) lines.push(`  ${tr(lang, "нова водеща снимка", "new featured image")}`);

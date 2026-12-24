@@ -7,7 +7,7 @@ export interface WpPage extends WpPageSummary, WpPageFields { text: string; text
 export interface WpReplacement { find: string; replace: string }
 export interface WpPageEdit { title?: string; content?: string; replacements?: WpReplacement[]; featured_media?: number | null; placeholders?: Record<string, string> }
 export interface WpPagePreview { before: WpPageFields; after: WpPageFields; preview_url: string | null; pending_key: string }
-export interface WpPageApplied { id: number; url: string; revision_id: number | null; before: WpPageFields; after: WpPageFields }
+export interface WpPageApplied { id: number; url: string; revision_id: number | null; before: WpPageFields; after: WpPageFields; /** Elementor edits over core REST only: false = visitors may see the old text until Elementor's cache is cleared. */ cache_cleared?: boolean }
 export interface WpMedia { id: number; url: string; alt: string; existed: boolean }
 export interface WpOptions { blogname: string; blogdescription: string; custom_logo: number | null; site_icon: number | null }
 export type WpOptionKey = keyof WpOptions;
@@ -23,6 +23,8 @@ export interface WpSiteInfo {
   menus: { id: number; name: string; locations: string[]; count: number }[];
   options: WpOptions;
   woocommerce: boolean;
+  /** The shop's currency code ("EUR"); core REST only, absent when unknown. */
+  currency?: string;
   products: Pick<WpProduct, "id" | "name" | "regular_price" | "sale_price" | "stock_status">[];
   connected_user: { id: number; login: string } | null;
 }

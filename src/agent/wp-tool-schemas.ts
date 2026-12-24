@@ -17,7 +17,7 @@ export const WpEditPageSchema = z.object({
   page_id: z.number().int().positive().describe("An id from wp_list_site"),
   title: z.string().optional().describe("New page title"),
   content: z.string().optional().describe("Full new content (Gutenberg block HTML or plain HTML). Prefer replacements for small edits. Not allowed on Elementor pages."),
-  replacements: z.array(z.object({ find: z.string().min(1).describe("Exact text copied from the page (wp_read_page content), long enough to occur once"), replace: z.string() })).max(20).optional(),
+  replacements: z.array(z.object({ find: z.string().min(1).describe("Exact text copied from the page (wp_read_page content, or texts on an Elementor page), long enough to occur once"), replace: z.string() })).max(20).optional(),
   photos: z.array(WpPhotoSchema).max(10).optional().describe("Photos to upload with this edit; reference them in content as {{sm_media_url:<media_id>}} (img src) and {{sm_media_id:<media_id>}} (Gutenberg image id)"),
 });
 export const WpUploadPhotoSchema = z.object({
@@ -43,7 +43,7 @@ export const WpEditProductSchema = z.object({
   product_id: z.number().int().positive(),
   patch: z.object({
     name: z.string().optional(),
-    regular_price: z.string().optional().describe("Decimal as text, e.g. \"13.50\""),
+    regular_price: z.string().optional().describe("Decimal as text, e.g. \"13.50\", in the shop's own currency (shop_currency in wp_list_site)"),
     sale_price: z.string().optional().describe("Empty string removes the sale price"),
     stock_status: z.enum(["instock", "outofstock", "onbackorder"]).optional(),
     description: z.string().optional(),

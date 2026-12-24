@@ -58,6 +58,15 @@ describe("wpPreviewLines", () => {
       "  Preview: https://cafe.example/about/?sm_preview=abc",
     ]);
   });
+  it("never shows page code to the owner", () => {
+    const lines = (find: string, replace: string) => wpPreviewLines({ ...page, after: { ...page.after, replacements: [{ find, replace }], preview_url: null } }, "en").slice(1);
+    const end = "2018 г.</p> <!-- /wp:paragraph -->";
+    expect(lines(end, `${end} <!-- wp:image {"id":{{sm_media_id:m-1}}} --><figure><img src="{{sm_media_url:m-1}}" alt="Bread"/></figure><!-- /wp:image -->`)).toEqual(["  adds a photo next to “⟦2018 г.⟧”"]);
+    expect(lines("<p>Old</p>", "<p>New</p>")).toEqual(["  “⟦Old⟧” → “⟦New⟧”"]);
+    expect(lines('<a href="/a">Book</a>', '<a href="https://b.example">Book</a>')).toEqual(["  new address: https://b.example"]);
+    expect(lines("<p>Old</p>", "<h2>Old</h2>")).toEqual(["  changes the layout, not the text"]);
+    expect(lines("<p>Old</p>", "")).toEqual(["  removes: “⟦Old⟧”"]);
+  });
   it("describes an inverted page edit as restoring the previous text", () => {
     const [inv] = invertChanges([page]);
     expect(wpPreviewLines(inv, "bg")).toEqual(["• WordPress: страница „⟦About⟧“", "  връща предишния текст"]);

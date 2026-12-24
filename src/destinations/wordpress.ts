@@ -9,6 +9,10 @@ import type { WpMenuItemInput, WpOptionKey, WpPageFields, WpProductPatch } from 
 
 export const WP_LINES = {
   ok: { bg: "WordPress: обновено ✅", en: "WordPress: updated ✅" },
+  staleCache: {
+    bg: "WordPress: обновено ✅ Ако още виждаш стария текст, изчисти кеша на Elementor: Elementor → Tools → Clear Files & Data.",
+    en: "WordPress: updated ✅ If you still see the old text, clear Elementor's cache: Elementor → Tools → Clear Files & Data.",
+  },
   retry: { bg: "WordPress: не успях да обновя, ще опитам пак", en: "WordPress: update failed, will retry" },
   error: (msg: string) => ({ bg: `WordPress: грешка: ${msg}`, en: `WordPress: error: ${msg}` }),
 };
@@ -39,6 +43,7 @@ export const wordpressAdapter: DestinationAdapter = {
       return map;
     };
     const lang = ctx.venue.default_lang;
+    let staleCache = false;
     const pushed: Record<string, unknown>[] = [];
     try {
       for (const c of ctx.changes) {
@@ -72,6 +77,7 @@ export const wordpressAdapter: DestinationAdapter = {
             const fields = pageFields(a);
             if (featured.has(pageId)) fields.featured_media = featured.get(pageId) ?? null;
             const r = await client.applyPage(pageId, { ...fields, placeholders: placeholders() });
+            if (r.cache_cleared === false) staleCache = true;
             pushed.push({ entity: "wp_page", id: r.id, url: r.url, revision_id: r.revision_id });
             break;
           }
@@ -102,7 +108,7 @@ export const wordpressAdapter: DestinationAdapter = {
             break;
         }
       }
-      return { ok: true, result: { pushed }, line: WP_LINES.ok };
+      return { ok: true, result: { pushed }, line: staleCache ? WP_LINES.staleCache : WP_LINES.ok };
     } catch (e) {
       const retry = e instanceof WordPressApiError ? e.retryable : true;
       const msg = e instanceof Error ? e.message : String(e);

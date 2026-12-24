@@ -16,11 +16,12 @@ const TEXT_LIMIT = 6000;
 const CONTENT_LIMIT = 12000;
 
 /** Turns a plugin error into an instruction the model can act on. */
-export function wpErrorMessage(e: WordPressApiError): string {
+export function wpErrorMessage(e: WordPressApiError, baseUrl = ""): string {
   switch (e.code) {
     case "sm_replace_failed":
-      return `"${String(e.data.find)}" occurs ${String(e.data.count)} times on the page; choose a longer unique anchor copied verbatim from wp_read_page content.`;
+      return `"${String(e.data.find)}" occurs ${String(e.data.count)} times on the page; choose a longer unique anchor copied verbatim from wp_read_page (texts on an Elementor page, otherwise content).`;
     case "sm_builder_unsupported":
+      if (e.data.needs_plugin === true) return `This page is built with Elementor and this site does not let the one-tap connection read its texts. Do not try again. Tell the owner that Claudia can edit it once her free plugin is on the site: download ${baseUrl.replace(/\/+$/, "")}/wp/site-manager.zip, upload it in WordPress (Plugins → Add New → Upload), then follow its settings page.`;
       return e.data.builder === "elementor" ? "This page is built with Elementor; send replacements instead of full content." : `This page is built with an unsupported editor (${String(e.data.builder)}); it cannot be edited here. Offer the hosted Claudia page instead.`;
     case "sm_unreachable":
       return "The WordPress site did not answer; tell the owner the site seems down and try again later.";
@@ -41,7 +42,7 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
     try {
       return await fn();
     } catch (e) {
-      throw e instanceof WordPressApiError ? new Error(wpErrorMessage(e)) : e;
+      throw e instanceof WordPressApiError ? new Error(wpErrorMessage(e, d.baseUrl)) : e;
     }
   };
 
@@ -86,6 +87,7 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
           options: s.options,
           woocommerce: s.woocommerce,
           products: s.products.slice(0, 50),
+          shop_currency: s.woocommerce ? s.currency ?? "unknown: write shop prices without a currency" : undefined,
           // plugin_version is empty on the one-tap connection (core REST, no plugin on the site).
           claudia_plugin_installed: s.plugin_version !== "",
           note: `Edit page text with wp_edit_page (read it first with wp_read_page). Menu, prices, hours, specials and announcements are managed with propose_changes. ${s.plugin_version !== "" ? "The plugin shows them on this site by itself." : `This site has no Claudia plugin, so they do NOT appear on it by themselves: they show only on pages where this snippet is pasted (a Custom HTML block): ${embedSnippet(d.baseUrl, (await k.site()).venue.slug)}`}${s.menus.length === 0 ? " No navigation menu can be edited from here: this theme keeps its navigation in the WordPress site editor (Appearance → Editor → Navigation), or no menu exists yet. Say so plainly; do not say the site has no navigation." : ""}`,
@@ -106,7 +108,7 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
           content: p.content.length > CONTENT_LIMIT ? p.content.slice(0, CONTENT_LIMIT) : p.content,
           content_truncated: p.content.length > CONTENT_LIMIT,
           texts: p.builder === "elementor" ? p.texts : undefined,
-          hint: p.builder === "elementor" ? "Elementor page: edit with replacements only; each find must match exactly one text fragment." : "Use replacements with a find text copied verbatim from content; use content only to rewrite the whole page.",
+          hint: p.builder === "elementor" ? "Elementor page: edit with replacements only; copy each find verbatim from texts, long enough to occur once. Photos cannot be added to this page from here." : "Use replacements with a find text copied verbatim from content; use content only to rewrite the whole page.",
         };
       }),
   });
