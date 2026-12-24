@@ -47,8 +47,8 @@ export async function handleWpApproved(req: Request, d: WpApprovedDeps): Promise
     const member = await d.store.findMember(r.state.c);
     const bg = member?.lang === "bg";
     const line = bg
-      ? `✅ Свързах сайта „${keep(r.siteName)}“ (${r.siteUrl}). Вече мога да променям текстовете, снимките и менютата му; всяка промяна първо ще ви покажа за одобрение.`
-      : `✅ Connected the site “${keep(r.siteName)}” (${r.siteUrl}). I can now change its texts, photos and menus; every change is shown to you for approval first.`;
+      ? `✅ Свързах сайта „${keep(r.siteName)}“ (${r.siteUrl}). Вече мога да променям текстовете и снимките му; всяка промяна първо ще ви покажа за одобрение.`
+      : `✅ Connected the site “${keep(r.siteName)}” (${r.siteUrl}). I can now change its texts and photos; every change is shown to you for approval first.`;
     await d.messenger.send(r.state.c, line, { proactive: true }).catch((e) => console.error("[wp-approved] chat message failed:", e instanceof Error ? e.message : e));
     const p = PAGES.ok(r.siteName);
     return htmlPage(p.title, p.html);

@@ -2,11 +2,15 @@
 // "Send me your link": the owner tells Claudia the address of a website they already have; connect_website looks at it
 // once and returns the single easiest way in for that platform, ready for Claudia to send:
 //   WordPress (Application Passwords on) → a link to the site's own "Allow Claudia?" page; one tap and it is connected.
+//     The tool sends that link to the chat itself (as connect_shopify does): it is long and signed, and the model once wrote
+//     "{approve_link}" instead of it.
 //   WordPress with that page turned off → the plugin (zip + /connect code).
 //   Wix, Squarespace, Webflow, Shopify, Tilda, any other site → the one-line embed (public/embed.js) and where to paste it.
 // Nothing changes on the owner's site here; the WordPress connection is stored only after the owner approves on WordPress.
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { copy } from "../bot/copy";
+import { baseLang } from "../domain/format";
 import type { InspectResult, SitePlatform } from "../destinations/site-inspect";
 import type { WpApproveState } from "../destinations/wp-approve";
 import type { AgentDeps, ToolKit } from "./tools";
@@ -44,7 +48,7 @@ export function siteConnectTools(d: AgentDeps, k: ToolKit) {
 
   const connectWebsite = betaZodTool({
     name: "connect_website",
-    description: "The owner gave the address of a website they already have (not the Claudia site) and wants Claudia to work with it. Looks at the site once and returns the one easiest way to connect it: a WordPress approve link, or the embed snippet with where to paste it. Owner only.",
+    description: "The owner gave the address of a website they already have (not the Claudia site) and wants Claudia to work with it. Looks at the site once and finds the one easiest way to connect it: for WordPress the tool sends the approve link to the chat itself; for other sites it returns the embed snippet with where to paste it. Never write an approve link yourself. Owner only.",
     inputSchema: z.object({ url: z.string().min(3).max(300).describe("The site address as the owner wrote it") }),
     run: (input) =>
       k.attempt(async () => {
@@ -58,9 +62,10 @@ export function siteConnectTools(d: AgentDeps, k: ToolKit) {
           const authorize = r.wordpress?.authorizeUrl ?? null;
           const link = authorize && r.wordpress?.apiRoot ? w.approveLink({ v: d.venueId, c: d.chatRef, s: r.url, r: r.wordpress.apiRoot }, authorize) : null;
           if (link) {
+            await d.messenger.send(d.chatRef, copy(baseLang(d.member.lang)).connectWordPress(r.url, link));
             return {
-              ok: true, platform: "wordpress", url: r.url, approve_link: link, expires_in_minutes: 60,
-              next: "Send the owner the approve_link with one short line: open it, log in to WordPress if asked, and press 'Yes, I approve of this connection'. Say Claudia will confirm here when it is done, and that it can be turned off any time in WordPress under Users → Profile → Application Passwords. Use the link exactly as given. Menu, prices and hours on that site: offer the embed_snippet as well.",
+              ok: true, platform: "wordpress", url: r.url, sent: "approve_link", expires_in_minutes: 60,
+              next: "The approve link and the steps are in the owner's chat now (the message above yours). Write no link yourself and do not repeat the steps. Say in one short line that you will write here when the site is connected. Then offer in one line that their menu, prices and hours can also show live on that site with one copy-paste; send the embed_snippet exactly as given only when they want it.",
               embed_snippet: embedSnippet(d.baseUrl, slug),
             };
           }
