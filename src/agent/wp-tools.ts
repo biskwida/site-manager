@@ -7,6 +7,7 @@ import { WordPressApiError } from "../destinations/wordpress-client";
 import type { WpMenuItemInput, WpOptionKey, WpPageChangeRow, WpPageFields, WpProductPatch } from "../destinations/wordpress-types";
 import { clip } from "../domain/wp-preview";
 import type { Change, Row } from "../domain/types";
+import { embedSnippet } from "./site-connect-tools";
 import { deliverProposal, proposalText, type AgentDeps, type ToolKit } from "./tools";
 import { WpEditMenuSchema, WpEditPageSchema, WpEditProductSchema, WpPhotoSchema, WpReadPageSchema, WpSetOptionSchema, WpUploadPhotoSchema } from "./wp-tool-schemas";
 
@@ -85,7 +86,9 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
           options: s.options,
           woocommerce: s.woocommerce,
           products: s.products.slice(0, 50),
-          note: "Edit page text with wp_edit_page (read it first with wp_read_page). Menu, prices, hours, specials and announcements are managed with propose_changes; the plugin shows them on the site.",
+          // plugin_version is empty on the one-tap connection (core REST, no plugin on the site).
+          claudia_plugin_installed: s.plugin_version !== "",
+          note: `Edit page text with wp_edit_page (read it first with wp_read_page). Menu, prices, hours, specials and announcements are managed with propose_changes. ${s.plugin_version !== "" ? "The plugin shows them on this site by itself." : `This site has no Claudia plugin, so they do NOT appear on it by themselves: they show only on pages where this snippet is pasted (a Custom HTML block): ${embedSnippet(d.baseUrl, (await k.site()).venue.slug)}`}${s.menus.length === 0 ? " No navigation menu can be edited from here: this theme keeps its navigation in the WordPress site editor (Appearance → Editor → Navigation), or no menu exists yet. Say so plainly; do not say the site has no navigation." : ""}`,
         };
       }),
   });
@@ -110,7 +113,7 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
 
   const editPage = betaZodTool({
     name: "wp_edit_page",
-    description: "Propose a WordPress page edit: a new title, exact text replacements (preferred) or full new content, optionally with photos the owner sent. The plugin computes the result and a preview link; nothing is published until the owner taps ✅.",
+    description: "Propose a WordPress page edit: a new title, exact text replacements (preferred) or full new content, optionally with photos the owner sent. preview_url is a link to see the result first, or null when the site has none; nothing is published until the owner taps ✅.",
     inputSchema: WpEditPageSchema,
     run: (input) =>
       k.attempt(async () => {

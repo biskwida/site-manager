@@ -91,6 +91,9 @@ const BG = {
     [...links.map((l) => `Свържете ${l.network === "instagram" ? "вашия Instagram" : "вашата Facebook страница"} с едно докосване:\n${l.url}`), "Отваря се входът на самата мрежа. Нищо не се публикува, докато не одобрите публикация тук с ✅. Линкът важи един час."].join("\n\n"),
   connectInDashboard: (url: string) => `Свързването става от таблото, карта „Facebook и Instagram“. Влезте с вашия имейл:\n${url}`,
   /** The one-tap Shopify link. Inside a chat app's own browser some sign-ins (Google's) refuse to open, hence the last line. */
+  /** The link to WordPress's own approve page (connect_website sends it itself, so the address arrives exactly as it is). */
+  connectWordPress: (site: string, url: string) =>
+    `Свържете сайта ${site} с едно докосване:\n${url}\n\nОтваря се вашият WordPress: влезте, ако ви поиска, и натиснете „Yes, I approve of this connection“. Нищо по сайта не се променя без вашето ✅ тук. Линкът важи един час. Можете да изключите връзката по всяко време в WordPress: Users → Profile → Application Passwords.`,
   connectShopify: (shop: string, url: string) =>
     `Свържете магазина ${shop} с едно докосване:\n${url}\n\nОтваря се вашият Shopify: влезте и одобрете. Нищо в магазина не се променя без вашето ✅ тук. Линкът важи един час. Ако входът не се отвори, отворете линка в браузъра си (Chrome или Safari).`,
   connectShopifyInDashboard: (url: string, shop: string) => `Свързването на Shopify става от таблото, карта „Shopify“. Влезте с вашия имейл и въведете ${shop}:\n${url}`,
@@ -226,6 +229,8 @@ const EN: typeof BG = {
   connectLinks: (links) =>
     [...links.map((l) => `Connect your ${l.network === "instagram" ? "Instagram" : "Facebook Page"} in one tap:\n${l.url}`), "It opens the network's own sign-in. Nothing is posted until you approve a post here with ✅. The link works for one hour."].join("\n\n"),
   connectInDashboard: (url) => `Connecting is done in the dashboard, on the "Facebook and Instagram" card. Log in with your email:\n${url}`,
+  connectWordPress: (site, url) =>
+    `Connect the site ${site} in one tap:\n${url}\n\nIt opens your WordPress: log in if asked and press "Yes, I approve of this connection". Nothing on the site changes without your ✅ here. The link works for one hour. You can turn the connection off any time in WordPress: Users → Profile → Application Passwords.`,
   connectShopify: (shop, url) =>
     `Connect your store ${shop} in one tap:\n${url}\n\nIt opens your Shopify: sign in and approve. Nothing in the store changes without your ✅ here. The link works for one hour. If the sign-in does not open, open the link in your browser (Chrome or Safari).`,
   connectShopifyInDashboard: (url, shop) => `Connecting Shopify is done in the dashboard, on the "Shopify" card. Log in with your email and enter ${shop}:\n${url}`,

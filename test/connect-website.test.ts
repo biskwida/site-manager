@@ -63,7 +63,10 @@ describe("connect_website → WordPress one-tap approve", () => {
     const { tools, store, wp, venue, messenger } = await setup();
     const r = await call(tools, "connect_website", { url: "cafe.example" });
     expect(r).toMatchObject({ ok: true, platform: "wordpress", url: "https://cafe.example" });
-    const link = new URL(String(r.approve_link));
+    // The tool sends the link itself, whole; the model gets no link to retype (it once sent "{approve_link}").
+    expect(r).toMatchObject({ sent: "approve_link" });
+    expect(JSON.stringify(r)).not.toContain("authorize-application");
+    const link = new URL(messenger.sent.at(-1)!.text.match(/https:\S+authorize-application\S+/)![0]);
     expect(link.origin + link.pathname).toBe("https://cafe.example/wp-admin/authorize-application.php");
     expect(link.searchParams.get("app_name")).toBe("Claudia");
     const success = new URL(link.searchParams.get("success_url")!);
@@ -95,7 +98,10 @@ describe("connect_website → WordPress one-tap approve", () => {
     const member = (await store.findMember("tg:1001"))!;
     const wpTools = makeTools({ store, venueId: venue.id, chatRef: "tg:1001", member, messenger, now: () => T0, baseUrl: "https://getclaudia.app", wordpress: client });
     const site = await call(wpTools, "wp_list_site", {});
-    expect(site).toMatchObject({ site_name: "Smoke Café", woocommerce: false });
+    expect(site).toMatchObject({ site_name: "Smoke Café", woocommerce: false, claudia_plugin_installed: false });
+    // No plugin on this site: Claudia must not promise that prices and hours show there by themselves.
+    expect(String(site.note)).toContain("do NOT appear");
+    expect(String(site.note)).toContain(`data-venue="${venue.slug}"`);
     expect((site.pages as { id: number; builder: string; is_front_page: boolean }[]).map((p) => [p.id, p.builder, p.is_front_page])).toEqual([[2, "gutenberg", true], [5, "elementor", false]]);
     const edit = await call(wpTools, "wp_edit_page", { summary_bg: "Нов текст", summary_en: "New text", page_id: 2, replacements: [{ find: "banitsa every morning", replace: "banitsa and kozunak every morning" }] });
     expect(edit).toMatchObject({ status: "proposed", preview_url: null });
