@@ -28,7 +28,7 @@ A venue connects its Google Business Profile ("Google listing") to Claudia from 
    - `https://getclaudia.app/api/social/google/callback`
 3. [ ] On project `claudia-512010`, enable "My Business Business Information API", "My Business Account Management API" and "Google My Business API", and confirm the quota is 300 queries per minute.
 4. [ ] Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (and `DESTINATION_SECRET_KEY`) in production.
-5. [ ] Approve the privacy paragraph below for getclaudia.app/privacy (the page itself is not changed by this work).
+5. [x] Privacy page: the Google Business Profile section (with the Limited Use statement) is on getclaudia.app/privacy once this PR is deployed.
 6. [ ] Merge and deploy.
 7. [ ] After the first connect, tell the Coffique owner.
 
