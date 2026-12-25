@@ -31,6 +31,18 @@ export function commentModeLabel(mode: unknown, digestHour: unknown, lang: Lang)
   return tr(lang, `веднъж дневно в ${hour}`, `once a day at ${hour}`);
 }
 
+/** The level of automatic replies (venue's comment_auto) in words. */
+export function commentAutoLabel(auto: unknown, lang: Lang): string {
+  if (auto === "facts") return tr(lang, "на похвали и на въпроси за работно време, адрес, телефон и цени", "to praise and to questions about hours, address, phone and prices");
+  if (auto === "most") return tr(lang, "на всичко без оплаквания, спам и неясни коментари", "to everything except complaints, spam and unclear comments");
+  return tr(lang, "изключени", "off");
+}
+
+/** A set that Claudia posted by herself (src/social/comments-auto.ts): never what the owner means by "the last change". */
+export function isAutoReplySet(changes: readonly Pick<Change, "op" | "after">[]): boolean {
+  return changes.length > 0 && changes.every((c) => c.op === "social_reply" && c.after?.auto === true);
+}
+
 function rowOf(c: Change): Row {
   return c.after ?? c.before ?? {};
 }

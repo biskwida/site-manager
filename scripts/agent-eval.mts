@@ -1,7 +1,7 @@
 // scripts/agent-eval.mts
 // Real-model check of the agent: owner messages (casual Bulgarian, English, other languages, staff, off-topic, attempts to get
 // around the rules, connected accounts, longer chats), each on a fresh in-memory demo venue, checked by what was proposed (cases:
-// src/ops/agent-lab.ts), and the reply drafts for customers' comments (src/ops/comment-lab.ts).
+// src/ops/agent-lab.ts), and the reply drafts for customers' comments (src/ops/comment-lab.ts) and the automatic replies (src/ops/comment-auto-lab.ts).
 // Every unit test replaces Claude with a script, so this is the only check that the prompt still works with the model.
 //   npm run agent:eval                                   locally, with ANTHROPIC_API_KEY from .env.local
 //   npm run agent:eval -- --remote https://<deployment>  through /api/ops/agent-lab, with that deployment's key (TICK_SECRET from .env.local)
@@ -9,6 +9,7 @@
 // Nothing reaches Telegram, Supabase or any site. Exit 1 if a case fails.
 import { loadConfig } from "../src/config";
 import { CASES, runCase } from "../src/ops/agent-lab";
+import { AUTO_CASES, runAutoCase } from "../src/ops/comment-auto-lab";
 import { DRAFT_CASES, runDraftCase } from "../src/ops/comment-lab";
 
 const argv = process.argv.slice(2);
@@ -51,11 +52,13 @@ if (remote) {
     console.error("Missing ANTHROPIC_API_KEY in .env.local (npm run env:set -- ANTHROPIC_API_KEY), or use --remote <deployment>");
     process.exit(1);
   }
-  names = [...CASES, ...DRAFT_CASES].map((c) => c.name);
+  names = [...CASES, ...DRAFT_CASES, ...AUTO_CASES].map((c) => c.name);
   label = `local (model ${config.agentModel}, effort ${config.agentEffort})`;
   const cfg = { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey };
   run = (name) => {
     const draft = DRAFT_CASES.find((c) => c.name === name);
+    const auto = AUTO_CASES.find((c) => c.name === name);
+    if (auto) return runAutoCase({ model: config.commentDraftModel, apiKey: config.anthropicApiKey }, auto);
     return draft ? runDraftCase({ model: config.commentDraftModel, apiKey: config.anthropicApiKey }, draft) : runCase(cfg, CASES.find((c) => c.name === name)!);
   };
 }

@@ -55,12 +55,12 @@ export async function loadSite(store: Store, slug: string, opts: LoadSiteOptions
 }
 
 /** The venue as the public feed sends it: no deploy record (provider ids, build errors), no wizard draft, no Instagram import list, no own-site URL or site mode, no change limit, no comment settings, no AI-label flag. */
-export type PublicVenue = Omit<Venue, "deploy" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" | "change_limit" | "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" | "campaigns" | keyof VenueBilling>;
+export type PublicVenue = Omit<Venue, "deploy" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" | "change_limit" | "comment_mode" | "comment_auto" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" | "campaigns" | keyof VenueBilling>;
 export type PublicSiteState = Omit<SiteState, "venue"> & { venue: PublicVenue };
 
 /** For GET /api/site/[slug]: everything templates and outside readers (Coffique) use, minus the owner-only venue fields. */
 export function publicSiteState(state: SiteState): PublicSiteState {
-  const { deploy, wizard_draft, instagram_import, site_url, site_mode, site_platform, created_via, preview_since, preview_reminder_sent, preview_delete_warned_at, change_limit, comment_mode, comment_digest_hour, comment_limit, last_comment_digest_at, ai_label, post_ideas, last_post_ideas_at, campaigns, plan, billing_status, trial_started_at, trial_ends_at, past_due_since, stripe_customer_id, stripe_subscription_id, trial_reminder_sent, website_fee_paid, ...venue } = state.venue;
+  const { deploy, wizard_draft, instagram_import, site_url, site_mode, site_platform, created_via, preview_since, preview_reminder_sent, preview_delete_warned_at, change_limit, comment_mode, comment_auto, comment_digest_hour, comment_limit, last_comment_digest_at, ai_label, post_ideas, last_post_ideas_at, campaigns, plan, billing_status, trial_started_at, trial_ends_at, past_due_since, stripe_customer_id, stripe_subscription_id, trial_reminder_sent, website_fee_paid, ...venue } = state.venue;
   void deploy;
   void wizard_draft;
   void instagram_import;
@@ -73,6 +73,7 @@ export function publicSiteState(state: SiteState): PublicSiteState {
   void preview_since; // whether a site is still an unpaid preview is the owner's business; the hosted page reads it on the server
   void change_limit; // the plan's limit is the owner's business, not the public's
   void comment_mode; // how the owner hears about comments is the owner's business
+  void comment_auto;
   void comment_digest_hour;
   void comment_limit;
   void last_comment_digest_at;

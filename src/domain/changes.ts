@@ -3,7 +3,7 @@ import { bestInkContrast, isReadableBackground, READABLE_BACKGROUND_MIN } from "
 import { isValidHours } from "./hours";
 import { PRICE_MAX, PRICE_MIN, round2 } from "./pricing";
 import {
-  COMMENT_MODES, isExternalEntity, isRecordOnlyEntity, MONO_TEXT_KEYS, SITE_TEXT_KEYS, VENUE_TEXT_KEYS,
+  COMMENT_AUTO, COMMENT_MODES, isExternalEntity, isRecordOnlyEntity, MONO_TEXT_KEYS, SITE_TEXT_KEYS, VENUE_TEXT_KEYS,
   type Announcement, type Change, type ChangeOp, type Entity, type Holiday, type Item, type Row, type SiteState, type SiteText, type TextKey,
 } from "./types";
 
@@ -152,6 +152,7 @@ export function validateChange(s: SiteState, op: ChangeOp, ctx: PlanContext): st
     }
     case "set_comment_mode": {
       if (!(COMMENT_MODES as readonly string[]).includes(op.mode)) return `mode must be one of ${COMMENT_MODES.join(", ")}.`;
+      if (op.auto !== undefined && !(COMMENT_AUTO as readonly string[]).includes(op.auto)) return `auto must be one of ${COMMENT_AUTO.join(", ")}.`;
       if (op.digest_hour !== undefined && !(Number.isInteger(op.digest_hour) && op.digest_hour >= 0 && op.digest_hour <= 23)) return "digest_hour must be a whole hour 0–23 in the venue's time zone.";
       return null;
     }
@@ -269,7 +270,12 @@ export function planChange(s: SiteState, op: ChangeOp, ctx: PlanContext, positio
     }
     case "set_comment_mode": {
       const after: Row = { comment_mode: op.mode, comment_digest_hour: op.digest_hour ?? v.comment_digest_hour };
-      return change(position, op, "venue", v.id, { comment_mode: v.comment_mode, comment_digest_hour: v.comment_digest_hour }, after);
+      const before: Row = { comment_mode: v.comment_mode, comment_digest_hour: v.comment_digest_hour };
+      if (op.auto !== undefined) {
+        after.comment_auto = op.auto;
+        before.comment_auto = v.comment_auto;
+      }
+      return change(position, op, "venue", v.id, before, after);
     }
   }
 }

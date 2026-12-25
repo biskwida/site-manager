@@ -32,6 +32,24 @@ async function tellReviewsWaiting(d: ProposeDeps, venue: Venue, now: Date): Prom
   for (const m of (await reachableOwners(d.store, venue.id, now)).reachable) await d.messenger.send(m.chat_ref, reviewsWaitingLine(waiting, baseLang(m.lang)), { proactive: true });
 }
 
+export function autoRepliesLine(n: number, lang: Lang): string {
+  return lang === "bg" ? `🤖 Автоматични отговори на коментари от последния преглед: ${n}` : `🤖 Automatic replies to comments since the last summary: ${n}`;
+}
+
+/** Replies posted without the owner since the last digest (at most a day back). */
+async function autoRepliesSince(d: ProposeDeps, venue: Venue, now: Date): Promise<number> {
+  const since = new Date(Math.max(Date.parse(venue.last_comment_digest_at ?? "") || 0, now.getTime() - 24 * 3_600_000)).toISOString();
+  const rows = await d.store.listComments(venue.id, { status: ["replied"], since: new Date(now.getTime() - COMMENT_POST_WINDOW_MS).toISOString(), limit: 1000 });
+  return rows.filter((c) => c.auto_reply === true && c.replied_at !== null && c.replied_at > since).length;
+}
+
+/** The line to every reachable owner; how many got it. */
+async function tellAutoReplies(d: ProposeDeps, venue: Venue, now: Date, n: number): Promise<number> {
+  const { reachable } = await reachableOwners(d.store, venue.id, now);
+  for (const m of reachable) await d.messenger.send(m.chat_ref, autoRepliesLine(n, baseLang(m.lang)), { proactive: true });
+  return reachable.length;
+}
+
 /** Sends the due digests (one venue with `venueId`, else every live venue); returns venue ids. Never throws. */
 export async function runCommentDigests(d: ProposeDeps, o: { venueId?: string; now: Date; eligible?: (venue: Venue) => boolean }): Promise<{ sent: string[]; skipped: string[] }> {
   const out = { sent: [] as string[], skipped: [] as string[] };
@@ -51,8 +69,13 @@ export async function runCommentDigests(d: ProposeDeps, o: { venueId?: string; n
     try {
       const since = new Date(o.now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();
       const fresh = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => c.network !== "google" && !needsNoReply(c));
+      const auto = await autoRepliesSince(d, venue, o.now);
       if (fresh.length === 0) {
-        out.skipped.push(venue.id); // nothing today yet: the day stays open
+        // Nothing today yet: the day stays open. Automatic replies alone are news too: their line closes the day like a digest.
+        if (auto > 0 && (await tellAutoReplies(d, venue, o.now, auto)) > 0) {
+          await d.store.updateVenue(venue.id, { last_comment_digest_at: o.now.toISOString() });
+          out.sent.push(venue.id);
+        } else out.skipped.push(venue.id);
         continue;
       }
       const r = await proposeForComments(d, venue, fresh, { mode: "batch" });
@@ -65,6 +88,7 @@ export async function runCommentDigests(d: ProposeDeps, o: { venueId?: string; n
       await d.store.updateVenue(venue.id, { last_comment_digest_at: o.now.toISOString() });
       log(d, `[comments] digest for venue ${venue.id}: ${fresh.length} comment(s), ${r.sets.length} set(s)`);
       // After the day is marked, so a failed line never sends the digest twice.
+      if (auto > 0) await tellAutoReplies(d, venue, o.now, auto).catch((e) => log(d, `[comments] automatic replies line for venue ${venue.id} failed: ${e instanceof Error ? e.name : "error"}`));
       if (r.sets.length > 0) {
         await tellReviewsWaiting(d, venue, o.now).catch((e) => log(d, `[comments] reviews-waiting line for venue ${venue.id} failed: ${e instanceof Error ? e.name : "error"}`));
       }

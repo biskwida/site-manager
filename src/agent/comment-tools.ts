@@ -5,13 +5,14 @@
 // owner only. list_comments first reads Instagram and Facebook right then (AgentDeps.liveComments, src/social/comments-poll.ts), so a
 // comment from five minutes ago is not missed; the read is capped and any failure falls back to the saved comments. set_comment_mode is an ordinary proposal through the agent's propose path (source of the turn, ✅/✏️/❌ buttons);
 // a set made only of set_comment_mode rows never counts toward the monthly change limit (countsTowardLimit, src/domain/limits.ts).
+// Its auto_reply is the level of automatic replies (src/social/comments-auto.ts), the one thing posted without a ✅.
 // reply_to_comments goes through src/social/comments-propose.ts (createCommentSet / cancelCommentSet): one set sent to every
 // owner, never blocked by a pending menu proposal and never blocking one. Nothing is posted by the agent itself.
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { copy } from "../bot/copy";
-import { commentModeLabel, reviewStars } from "../domain/comment-preview";
-import { COMMENT_MODES, NETWORK_NAMES, type ChangeSet, type CommentMode, type CommentNetwork } from "../domain/types";
+import { commentAutoLabel, commentModeLabel, reviewStars } from "../domain/comment-preview";
+import { COMMENT_AUTO, COMMENT_MODES, NETWORK_NAMES, type ChangeSet, type CommentAuto, type CommentMode, type CommentNetwork, type Lang } from "../domain/types";
 import { REPLY_MAX } from "../social/comments-draft";
 import { contactsIn, foreignContacts } from "../social/foreign-contacts";
 import { COMMENT_ON_DEMAND_TIMEOUT_MS } from "../social/comments-poll";
@@ -25,8 +26,9 @@ export function isCommentReplySet(cs: Pick<ChangeSet, "source" | "changes">): bo
 }
 
 export const SetCommentModeSchema = z.object({
-  mode: z.enum(COMMENT_MODES as [CommentMode, ...CommentMode[]]).describe('"each" = a proposal for every new comment within 15 minutes; "digest" = one batch a day at digest_hour; "off" = comments only on the dashboard, no messages. "спри известията за коментари" → off; "веднъж дневно в 10" → digest with digest_hour 10; "уведомявай ме за всеки коментар" → each.'),
+  mode: z.enum(COMMENT_MODES as [CommentMode, ...CommentMode[]]).optional().describe('"each" = a proposal for every new comment within 15 minutes; "digest" = one batch a day at digest_hour; "off" = comments only on the dashboard, no messages. "спри известията за коментари" → off; "веднъж дневно в 10" → digest with digest_hour 10; "уведомявай ме за всеки коментар" → each. Omit it to keep the current one.'),
   digest_hour: z.number().int().min(0, "digest_hour must be 0–23").max(23, "digest_hour must be 0–23").optional().describe("Local hour (0–23, the venue's time zone) for the daily digest; keeps the current hour when omitted. Only meaningful with mode digest."),
+  auto_reply: z.enum(COMMENT_AUTO as [CommentAuto, ...CommentAuto[]]).optional().describe('Automatic replies, posted without asking the owner; "off" = every reply waits for ✅; "facts" = comments that are only thanks or praise get a short thank-you, and questions about opening hours, address, phone or the price of one menu item get an answer from the saved data; "most" = also other questions and remarks. On every level complaints, spam, allergen and health questions, replies inside a thread, Google reviews and anything unclear still wait for ✅. "спри автоматичните отговори" → off. Omit it when the owner speaks only of notifications.'),
 });
 
 const LISTABLE = ["new", "proposed", "replied", "ignored", "expired", "hidden", "deleted"] as const;
@@ -67,15 +69,23 @@ export function commentTools(d: AgentDeps, k: ToolKit) {
 
   const setMode = betaZodTool({
     name: "set_comment_mode",
-    description: "Change how the owner hears about new customer comments under the venue's Facebook/Instagram posts: each (one proposal per comment), digest (one batch a day at digest_hour, venue time) or off (dashboard only). Owner only. Proposed with the buttons like any change; never counts toward the monthly change limit.",
+    description: "Change how the owner hears about new customer comments under the venue's Facebook/Instagram posts: each (one proposal per comment), digest (one batch a day at digest_hour, venue time) or off (dashboard only), and choose which comments are answered automatically (auto_reply). Owner only. Proposed with the buttons like any change; never counts toward the monthly change limit.",
     inputSchema: SetCommentModeSchema,
     run: (input) =>
       k.attempt(async () => {
-        const hour = input.digest_hour ?? (await d.store.getVenue(d.venueId)).comment_digest_hour;
+        const venue = await d.store.getVenue(d.venueId);
+        if (input.mode === undefined && input.digest_hour === undefined && input.auto_reply === undefined) throw new Error("Give mode, digest_hour or auto_reply.");
+        const mode = input.mode ?? venue.comment_mode;
+        const hour = input.digest_hour ?? venue.comment_digest_hour;
+        const summary = (lang: Lang) =>
+          [
+            ...(input.mode !== undefined || input.digest_hour !== undefined ? [copy(lang).commentModeSummary(commentModeLabel(mode, hour, lang))] : []),
+            ...(input.auto_reply !== undefined ? [copy(lang).commentAutoSummary(commentAutoLabel(input.auto_reply, lang))] : []),
+          ].join("; ");
         return k.propose({
-          summary_bg: copy("bg").commentModeSummary(commentModeLabel(input.mode, hour, "bg")),
-          summary_en: copy("en").commentModeSummary(commentModeLabel(input.mode, hour, "en")),
-          changes: [{ op: "set_comment_mode", mode: input.mode, ...(input.digest_hour !== undefined ? { digest_hour: input.digest_hour } : {}) }],
+          summary_bg: summary("bg"),
+          summary_en: summary("en"),
+          changes: [{ op: "set_comment_mode", mode, ...(input.digest_hour !== undefined ? { digest_hour: input.digest_hour } : {}), ...(input.auto_reply !== undefined ? { auto: input.auto_reply } : {}) }],
         }, null);
       }),
   });
@@ -146,7 +156,7 @@ export function commentTools(d: AgentDeps, k: ToolKit) {
           ...(live.failed ? { live_check_failed: live.note, last_checked_at: live.last_checked_at } : {}),
           count: rows.length,
           comments: rows.map((c) => ({
-            id: c.id, network: c.network, author: c.author_name, text: c.text, post_caption: c.post_caption, created_at: c.created_at, status: c.status, kind: c.draft_kind, draft: c.draft_text, ...threadOf(c),
+            id: c.id, network: c.network, author: c.author_name, text: c.text, post_caption: c.post_caption, created_at: c.created_at, status: c.status, kind: c.draft_kind, draft: c.draft_text, ...(c.auto_reply ? { answered_automatically: true, change_set_id: c.change_set_id } : {}), ...threadOf(c),
             ...(c.network === "google" ? { rating: c.rating, label: `${reviewStars(c.rating)} Google review from ${c.author_name || "a customer"}`.trim() } : {}),
           })),
           note: unanswered ? `${waiting}Reply with reply_to_comments (one call for several comments). Nothing is posted before the owner's ✅.` : undefined,

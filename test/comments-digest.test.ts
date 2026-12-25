@@ -187,6 +187,21 @@ describe("set_comment_mode tool", () => {
     await handleDecision({ store: v.store, messenger: v.messenger, now: () => Z("2026-10-15T09:01:00.000Z") }, "tg:1001", "apply", cs.id);
     expect(await v.store.getVenue(v.venue.id)).toMatchObject({ comment_mode: "digest", comment_digest_hour: 10 });
   });
+  it("sets the level of the automatic replies alone, keeps the notifications, and undo brings the old level back", async () => {
+    const v = await connectedVenue();
+    const { tools } = await agent(v);
+    const r = await call(tools, "set_comment_mode", { auto_reply: "facts" });
+    expect(r).toMatchObject({ status: "proposed", preview: "• Автоматични отговори на коментари: изключени → на похвали и на въпроси за работно време, адрес, телефон и цени" });
+    expect((await v.store.getVenue(v.venue.id)).comment_auto).toBe("off"); // only after the owner's tap
+    await handleDecision({ store: v.store, messenger: v.messenger, now: () => Z("2026-10-15T09:01:00.000Z") }, "tg:1001", "apply", String(r.change_set_id));
+    expect(await v.store.getVenue(v.venue.id)).toMatchObject({ comment_auto: "facts", comment_mode: "each", comment_digest_hour: 9 });
+    const u = await call(tools, "undo", { change_set_id: "last" });
+    await handleDecision({ store: v.store, messenger: v.messenger, now: () => Z("2026-10-15T09:02:00.000Z") }, "tg:1001", "apply", String(u.change_set_id));
+    expect((await v.store.getVenue(v.venue.id)).comment_auto).toBe("off");
+    await expect(call(tools, "set_comment_mode", { auto_reply: "all" })).rejects.toThrow(/auto_reply/);
+    expect(await call(tools, "set_comment_mode", {})).toMatchObject({ error: expect.stringMatching(/auto_reply/) });
+    expect(await call((await agent(v, "tg:1002")).tools, "set_comment_mode", { auto_reply: "most" })).toMatchObject({ error: expect.stringMatching(/owner/) });
+  });
   it("is exempt from the monthly change limit, owner-only, and validates the hour", async () => {
     const v = await connectedVenue();
     await v.store.setChangeLimit(v.venue.id, 0);

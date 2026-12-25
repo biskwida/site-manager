@@ -9,6 +9,7 @@ import { isChatLang } from "@/src/domain/types";
 import { getServerDeps } from "@/src/server/deps";
 import { isOpsUser } from "@/src/server/ops-backups";
 import { getSessionUser } from "@/src/server/session";
+import { AUTO_CASES, runAutoCase } from "@/src/ops/comment-auto-lab";
 import { DRAFT_CASES, runDraftCase } from "@/src/ops/comment-lab";
 import { CASES, runCase, runLab, type LabStep } from "@/src/ops/agent-lab";
 
@@ -44,7 +45,7 @@ function parseSteps(x: unknown): LabStep[] | null {
 export async function GET(req: Request) {
   const deps = await getServerDeps(() => undefined);
   if (!(await allowed(req, deps.config.tickSecret, deps.config.opsEmails))) return Response.json({ error: "not found" }, { status: 404 });
-  return Response.json({ model: deps.config.agentModel, effort: deps.config.agentEffort, cases: [...CASES, ...DRAFT_CASES].map((c) => c.name) }, { headers: { "cache-control": "no-store" } });
+  return Response.json({ model: deps.config.agentModel, effort: deps.config.agentEffort, cases: [...CASES, ...DRAFT_CASES, ...AUTO_CASES].map((c) => c.name) }, { headers: { "cache-control": "no-store" } });
 }
 
 export async function POST(req: Request) {
@@ -57,6 +58,8 @@ export async function POST(req: Request) {
   if (typeof body?.case === "string") {
     const draft = DRAFT_CASES.find((c) => c.name === body.case);
     if (draft) return Response.json(await runDraftCase({ model: deps.config.commentDraftModel, apiKey: deps.config.anthropicApiKey }, draft), { headers: { "cache-control": "no-store" } });
+    const auto = AUTO_CASES.find((c) => c.name === body.case);
+    if (auto) return Response.json(await runAutoCase({ model: deps.config.commentDraftModel, apiKey: deps.config.anthropicApiKey }, auto), { headers: { "cache-control": "no-store" } });
     const k = CASES.find((c) => c.name === body.case);
     if (!k) return Response.json({ error: "unknown case" }, { status: 400 });
     return Response.json(await runCase(cfg, k), { headers: { "cache-control": "no-store" } });

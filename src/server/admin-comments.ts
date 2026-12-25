@@ -5,10 +5,10 @@
 // pending list (src/server/admin.ts). Never logs comment text or replies.
 import { copy } from "../bot/copy";
 import { syncLines } from "../destinations/sync";
-import { commentModeLabel } from "../domain/comment-preview";
+import { commentAutoLabel, commentModeLabel } from "../domain/comment-preview";
 import { baseLang, keep, quote, tr } from "../domain/format";
 import { maskRef } from "../channels/ref";
-import { COMMENT_MODES, type ChangeSet, type CommentMode, type CommentNetwork, type Lang, type ModerateAction, type Venue } from "../domain/types";
+import { COMMENT_AUTO, COMMENT_MODES, type ChangeSet, type CommentAuto, type CommentMode, type CommentNetwork, type Lang, type ModerateAction, type Venue } from "../domain/types";
 import { cancelCommentSet, commentLimitState, commentsOfSet, createCommentSet, previewLength, reachableOwners, splitCommentItems, type CommentSetDeps, type CommentSetItem } from "../social/comments-propose";
 import { addressReply } from "../social/comment-threads";
 import type { DraftKind } from "../social/comments-draft";
@@ -34,12 +34,16 @@ export interface CommentView {
   /** A proposed comment whose set was approved (or scheduled) and whose push is still on its way (a Meta outage, a retry):
    *  the card shows "being posted" instead of Reply / Ignore, and the actions are refused (a second set would reply twice). */
   posting: boolean;
+  /** Answered without the owner's approval (automatic replies). */
+  auto: boolean;
   /** A Google review's star rating (1–5); null for Facebook and Instagram comments. */
   rating: number | null;
 }
 export interface CommentsOverview {
   mode: CommentMode;
   digest_hour: number;
+  /** Automatic replies: the level the owner chose. */
+  auto: CommentAuto;
   limit: { used: number; limit: number | null };
   /** A connected network whose connection predates the comment permissions (config.comments !== true): the card asks to connect again. */
   needs_reconnect: { facebook: boolean; instagram: boolean };
@@ -55,7 +59,7 @@ function view(c: SocialComment, posting = false): CommentView {
   return {
     id: c.id, network: c.network, author_name: c.author_name, text: c.text, post_caption: c.post_caption, post_permalink: c.post_permalink,
     created_at: c.created_at, status: c.status, draft_text: c.draft_text, draft_kind: c.draft_kind, change_set_id: c.change_set_id,
-    reply_text: c.status === "replied" ? c.draft_text : null, replied_at: c.replied_at, posting, rating: c.rating ?? null,
+    reply_text: c.status === "replied" ? c.draft_text : null, replied_at: c.replied_at, posting, auto: c.status === "replied" && c.auto_reply === true, rating: c.rating ?? null,
   };
 }
 
@@ -74,6 +78,7 @@ export async function commentsOverview(store: Store, venue: Venue, now: Date): P
   return {
     mode: venue.comment_mode,
     digest_hour: venue.comment_digest_hour,
+    auto: venue.comment_auto,
     limit: { used: limit.used, limit: limit.limit },
     needs_reconnect: { facebook: stale(fb), instagram: stale(ig) },
     pending: await Promise.all(pending.map(async (c) => view(c, await isPosting(store, c)))),
@@ -84,7 +89,8 @@ export async function commentsOverview(store: Store, venue: Venue, now: Date): P
 export type AdminCommentAction =
   | { action: "reply_comment"; comment_id: string; reply_text: string }
   | { action: "ignore_comment"; comment_id: string }
-  | { action: "set_comment_mode"; mode: CommentMode; digest_hour?: number };
+  | { action: "set_comment_mode"; mode: CommentMode; digest_hour?: number }
+  | { action: "set_comment_auto"; auto: CommentAuto };
 
 const validHour = (h: unknown): h is number => typeof h === "number" && Number.isInteger(h) && h >= 0 && h <= 23;
 
@@ -101,6 +107,7 @@ export function parseAdminCommentAction(body: unknown): AdminCommentAction | nul
     if (h !== undefined && !validHour(h)) return null;
     return { action: "set_comment_mode", mode: b.mode as CommentMode, ...(h !== undefined ? { digest_hour: h } : {}) };
   }
+  if (b.action === "set_comment_auto" && typeof b.auto === "string" && (COMMENT_AUTO as readonly string[]).includes(b.auto)) return { action: "set_comment_auto", auto: b.auto as CommentAuto };
   return null;
 }
 
@@ -160,6 +167,18 @@ async function setCommentMode(d: AdminDeps, venue: Venue, a: Extract<AdminCommen
   return { ok: true, status: "applied" };
 }
 
+/** The automatic replies switch: at once, like the notification mode, and the owners are told. */
+async function setCommentAuto(d: AdminDeps, venue: Venue, auto: CommentAuto): Promise<Result> {
+  if (auto === venue.comment_auto) return { ok: true, status: "unchanged" };
+  try {
+    await d.store.updateVenue(venue.id, { comment_auto: auto });
+  } catch {
+    return { ok: false, code: "failed", error: "The setting could not be saved." };
+  }
+  await tellOwners(d, venue.id, d.now(), (lang) => `${copy(lang).commentAutoSummary(commentAutoLabel(auto, lang))}\n\n${tr(lang, "✅ Приложено от таблото.", "✅ Applied from the dashboard.")}`);
+  return { ok: true, status: "applied" };
+}
+
 /** What a pending set proposed for each of its comments but `exceptId` (reply text or moderation), read before the cancel frees them. */
 async function restOf(store: Store, cs: ChangeSet, exceptId: string): Promise<CommentSetItem[]> {
   const position = (x: SocialComment) => cs.changes.findIndex((c) => c.entity_id === x.comment_id);
@@ -201,6 +220,7 @@ async function proposeRest(cd: CommentSetDeps, venue: Venue, rest: CommentSetIte
 
 export async function adminCommentAction(d: AdminDeps, venue: Venue, a: AdminCommentAction): Promise<Result> {
   if (a.action === "set_comment_mode") return setCommentMode(d, venue, a);
+  if (a.action === "set_comment_auto") return setCommentAuto(d, venue, a.auto);
   const cd: CommentSetDeps = { store: d.store, messenger: d.messenger, now: d.now };
   const c = await d.store.getComment(a.comment_id);
   if (!c || c.venue_id !== venue.id) return { ok: false, code: "not_found", error: "Comment not found." };

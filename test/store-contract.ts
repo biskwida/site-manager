@@ -886,6 +886,8 @@ export function storeContract(
       await expect(s.updateVenue(v.id, { comment_digest_hour: 24 })).rejects.toThrow(/comment_digest_hour/);
       expect(await s.getVenue(v.id)).toMatchObject({ comment_digest_hour: 0, comment_mode: "each" });
       expect((await s.updateVenue(v.id, { comment_digest_hour: 23 })).comment_digest_hour).toBe(23);
+      expect(v.comment_auto).toBe("off");
+      expect((await s.updateVenue(v.id, { comment_auto: "facts" })).comment_auto).toBe("facts");
     });
 
     it("upsertComments inserts new comment ids only and returns just the inserted rows", async () => {
@@ -933,7 +935,12 @@ export function storeContract(
         { ...base, comment_id: `${t}-fc`, created_at: "2026-10-15T08:02:00.000Z" },
         { ...base, comment_id: `${t}-fold`, created_at: "2026-09-01T08:00:00.000Z" },
       ]);
-      expect(a).toMatchObject({ hold_attempts: 0, held_at: null });
+      expect(a).toMatchObject({ hold_attempts: 0, held_at: null, auto_reply: null });
+      // Automatic replies: only one of two takers gets a new comment.
+      expect(await Promise.all([s.claimComment(b.id), s.claimComment(b.id)]).then((r) => r.filter(Boolean))).toHaveLength(1);
+      expect(await s.claimComment(b.id)).toBe(false);
+      await s.updateComment(b.id, { auto_reply: true });
+      expect(await s.getComment(b.id)).toMatchObject({ status: "proposed", auto_reply: true });
       await s.updateComment(a.id, { status: "proposed", change_set_id: cs.id, draft_text: "Благодарим!", draft_kind: "praise", deferred: true, hold_attempts: 2, held_at: "2026-10-15T08:30:00.000Z" });
       expect(await s.getComment(a.id)).toMatchObject({ status: "proposed", change_set_id: cs.id, draft_text: "Благодарим!", draft_kind: "praise", deferred: true, hold_attempts: 2, held_at: "2026-10-15T08:30:00.000Z" });
       await s.updateComment(a.id, { status: "replied", reply_id: "r1", replied_at: "2026-10-15T09:00:00.000Z", deferred: false });

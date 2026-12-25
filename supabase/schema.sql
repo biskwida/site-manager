@@ -101,6 +101,10 @@ alter table public.venues add constraint venues_change_limit_check check (change
 alter table public.venues add column if not exists comment_mode text not null default 'each';
 alter table public.venues drop constraint if exists venues_comment_mode_check;
 alter table public.venues add constraint venues_comment_mode_check check (comment_mode in ('each', 'digest', 'off'));
+-- Automatic replies (2026-12-25, src/social/comments-auto.ts): which comments are answered without asking the owner.
+alter table public.venues add column if not exists comment_auto text not null default 'off';
+alter table public.venues drop constraint if exists venues_comment_auto_check;
+alter table public.venues add constraint venues_comment_auto_check check (comment_auto in ('off', 'facts', 'most'));
 alter table public.venues add column if not exists comment_digest_hour integer not null default 9;
 alter table public.venues drop constraint if exists venues_comment_digest_hour_check;
 alter table public.venues add constraint venues_comment_digest_hour_check check (comment_digest_hour between 0 and 23);
