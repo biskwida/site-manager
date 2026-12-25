@@ -8,6 +8,7 @@ import type { WpApi } from "../destinations/wp-core-client";
 import { isHoursChange } from "../destinations/google";
 import type { GoogleConfig } from "../destinations/google-api";
 import { formatGooglePeriods } from "../destinations/google-hours";
+import { isAutoReplySet } from "../domain/comment-preview";
 import { allergenName, allergenWarnings, suggestAllergens } from "../domain/allergens";
 import { invertChanges, isIso, planChanges, type PlanContext } from "../domain/changes";
 import { isSoldOut, visibleItems } from "../domain/effective";
@@ -559,9 +560,9 @@ function extraTools(d: AgentDeps, k: ToolKit) {
         if (input.change_set_id === "last") {
           // listChangeSets orders by created_at; a scheduled set lands long after its creation, so rank by when it was applied.
           const appliedAt = (cs: ChangeSet) => cs.applied_at ?? cs.created_at;
-          target = (await d.store.listChangeSets(d.venueId, { status: ["applied"], limit: 50 }))
+          target = (await d.store.listChangeSets(d.venueId, { status: ["applied"], limit: 200 })) // automatic replies (up to 20 a day) are among them
             // An undo set is never "the last change": "undo, undo" goes back two steps instead of redoing the first undo.
-            .filter((cs) => cs.source !== "auto" && cs.source !== "undo")
+            .filter((cs) => cs.source !== "auto" && cs.source !== "undo" && !isAutoReplySet(cs.changes))
             .sort((a, b) => appliedAt(b).localeCompare(appliedAt(a)))[0];
           if (!target) throw new Error("Nothing to undo: no applied change set yet.");
         } else {

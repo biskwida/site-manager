@@ -5,7 +5,7 @@ import { useLang } from "@/src/i18n";
 import type { MessageKey } from "@/src/i18n/dicts";
 import type { CommentsOverview, CommentView } from "@/src/server/admin-comments";
 import { reviewStars } from "@/src/domain/comment-preview";
-import { NETWORK_NAMES, type CommentMode } from "@/src/domain/types";
+import { COMMENT_AUTO, NETWORK_NAMES, type CommentMode } from "@/src/domain/types";
 import { formatDateTime } from "@/src/time";
 import { Chip, Section } from "./bits";
 import type { Post } from "./useAdminOverview";
@@ -58,6 +58,7 @@ export function CommentsCard({ overview, post, tz }: { overview: CommentsOvervie
         )}
         <span className="flex items-center gap-2 text-sm text-ink-soft">
           <span suppressHydrationWarning>{formatDateTime(c.created_at, lang, tz)}</span>
+          {c.auto && <Chip>{t("admin.comments.autoBadge")}</Chip>}
           <Chip tone={TONE[c.status]}>{t(statusKey(c.status))}</Chip>
         </span>
       </div>
@@ -101,7 +102,7 @@ export function CommentsCard({ overview, post, tz }: { overview: CommentsOvervie
   return (
     <Section id="comments" title={t("admin.comments.title")}>
       <div className="rounded-3xl bg-card p-5 ring-1 ring-ink/10">
-        <p className="max-w-prose text-ink-soft">{t("admin.comments.intro")}</p>
+        <p className="max-w-prose text-ink-soft">{t(o.auto !== "off" ? "admin.comments.introAuto" : "admin.comments.intro")}</p>
         {(["facebook", "instagram"] as const).filter((k) => o.needs_reconnect[k]).map((k) => (
           <p key={k} role="status" className="mt-3 rounded-2xl bg-amber-soft px-4 py-3 text-sm font-semibold text-ink">{t("admin.comments.reconnect", { network: NETWORK_NAMES[k] })}</p>
         ))}
@@ -124,6 +125,21 @@ export function CommentsCard({ overview, post, tz }: { overview: CommentsOvervie
           {o.limit.limit !== null && <span className="ml-auto text-sm text-ink-soft">{t("admin.comments.limit", { used: String(o.limit.used), limit: String(o.limit.limit) })}</span>}
         </div>
         {failed?.key.startsWith("mode:") && <p role="alert" className="mt-2 text-sm font-semibold text-clay">{failureText(failed.code)}</p>}
+
+        <div className="mt-4 rounded-2xl bg-paper-deep p-4">
+          <p id="comments-auto" className="text-sm font-semibold uppercase tracking-wide text-ink-soft">{t("admin.comments.autoLabel")}</p>
+          <div role="group" aria-labelledby="comments-auto" className="mt-2 grid gap-2 sm:grid-cols-2">
+            {COMMENT_AUTO.map((a) => (
+              <button key={a} type="button" disabled={busy !== null} aria-pressed={o.auto === a} aria-busy={busy === `auto:${a}`} onClick={() => void run(`auto:${a}`, { action: "set_comment_auto", auto: a })}
+                className={`min-h-11 rounded-2xl px-4 py-3 text-left transition disabled:opacity-60 ${o.auto === a ? "bg-accent text-white" : "bg-card text-ink ring-1 ring-ink/25 hover:bg-ink/5"}`}>
+                <span className="block text-sm font-semibold">{t(`admin.comments.auto.${a}` as MessageKey)}</span>
+                <span className={`mt-1 block text-sm ${o.auto === a ? "text-white" : "text-ink-soft"}`}>{t(`admin.comments.auto.${a}.hint` as MessageKey)}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 max-w-prose text-sm text-ink-soft">{t("admin.comments.autoHint")}</p>
+          {failed?.key.startsWith("auto:") && <p role="alert" className="mt-2 text-sm font-semibold text-clay">{failureText(failed.code)}</p>}
+        </div>
 
         <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-ink-soft">{t("admin.comments.pending")}</h3>
         {o.pending.length === 0 ? <p className="mt-2 text-sm text-ink-soft">{t("admin.comments.nonePending")}</p> : <ul className="mt-2 divide-y divide-ink/10">{o.pending.map((c) => row(c, true))}</ul>}

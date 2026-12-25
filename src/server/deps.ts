@@ -31,6 +31,8 @@ import { resolveSecretKey } from "../destinations/secrets";
 import { withDestinationSync } from "../destinations/store-hook";
 import type { SyncDeps } from "../destinations/sync";
 import { draftReply, type DraftFn } from "../social/comments-draft";
+import type { AutoChecks } from "../social/comments-auto";
+import { makeAutoChecks } from "../social/comments-auto-checks";
 import { writeIdeas, type IdeasFn } from "../social/post-ideas/ideas";
 import type { CardProps } from "../visual/card";
 import { makeLiveComments } from "../social/comments-poll";
@@ -82,7 +84,7 @@ export interface ServerDeps {
   /** Destination sync deps for the tick; null when integrations are off. */
   sync: SyncDeps | null;
   /** Comment reply drafting for the tick; null when integrations are off. */
-  comments: { draft: DraftFn } | null;
+  comments: { draft: DraftFn; auto: AutoChecks | null } | null;
   /** Weekly post ideas for the tick; null without an API key or integrations. */
   campaigns: TickDeps["campaigns"];
   postIdeas: { ideas: IdeasFn; render: (p: CardProps) => Promise<Uint8Array>; venues: "all" | string[] } | null;
@@ -169,7 +171,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   // draft). Without an API key there is none: the owner's words go by the English word list, a Latin comment is answered in English.
   const classifyLang = anthropic ? makeLangClassifier(anthropic, config.langClassifyModel) : null;
   // Without an API key draftReply answers with the neutral fallback line, so the owner still gets a proposal to edit.
-  const comments = sync ? { draft: (ctx: Parameters<DraftFn>[0]) => draftReply(anthropic, { model: config.commentDraftModel, classify: classifyLang }, ctx) } : null;
+  const comments = sync ? { draft: (ctx: Parameters<DraftFn>[0]) => draftReply(anthropic, { model: config.commentDraftModel, classify: classifyLang }, ctx), auto: anthropic ? makeAutoChecks(anthropic, config.commentDraftModel) : null } : null;
   // Weekly post ideas need the model (no fallback text: a week without a usable answer is skipped) and the social integrations.
   // The renderer (next/og, fonts) is loaded only when the tick draws a card.
   const renderCard = async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p);

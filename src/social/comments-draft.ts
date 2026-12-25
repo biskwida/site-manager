@@ -150,7 +150,7 @@ function hoursLines(ctx: DraftContext, lang: Lang): string {
 }
 
 /** The venue's facts block of both prompts, in `facts` (Bulgarian or English). */
-function factsBlock(ctx: DraftContext, facts: Lang, label: string): string {
+export function factsBlock(ctx: DraftContext, facts: Lang, label: string): string {
   const v = ctx.venue;
   const menu = ctx.menu
     .map((m) => `- ${m.name}: ${formatPrice(m.price_eur, facts)}${m.allergens.length ? ` (${tr(facts, "алергени", "allergens")}: ${m.allergens.map((a) => `${a} ${allergenName(a, facts)}`).join(", ")})` : ""}${m.sold_out ? ` [${tr(facts, "изчерпано днес", "sold out today")}]` : ""}`)

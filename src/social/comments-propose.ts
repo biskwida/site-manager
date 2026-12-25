@@ -84,7 +84,7 @@ export type CommentLimitState = CommentUsage;
 const log = (d: Pick<ProposeDeps, "log">, s: string) => (d.log ?? ((x: string) => console.log(x)))(s);
 const isReview = (c: Pick<SocialComment, "network">) => c.network === "google";
 
-export function commentChanges(items: CommentSetItem[]): Change[] {
+export function commentChanges(items: CommentSetItem[], o: { auto?: boolean } = {}): Change[] {
   return items.map((it, position): Change => {
     const c = it.comment;
     if (it.moderate && isReview(c)) throw new Error("A Google review cannot be hidden or deleted.");
@@ -95,6 +95,7 @@ export function commentChanges(items: CommentSetItem[]): Change[] {
     // permalink is stored as null when Meta gave none (the row keeps a fixed shape for the adapter and the dashboard).
     const row: Omit<SocialReplyRow, "permalink"> & { permalink: string | null } = { network: c.network, comment_id: c.comment_id, post_ref: c.post_ref, author_name: c.author_name, comment_text: c.text, reply_text: it.reply_text ?? "", permalink: c.post_permalink };
     if (c.parent_id) row.parent_id = c.parent_id;
+    if (o.auto) row.auto = true;
     if (isReview(c) && typeof c.rating === "number") row.rating = c.rating;
     return { position, op: "social_reply", entity: "social_reply", entity_id: c.comment_id, before: null, after: row as unknown as Change["after"] };
   });
@@ -261,9 +262,10 @@ export async function concludeCommentOwners(d: Pick<CommentSetDeps, "store" | "m
 /**
  * One change set for the items, sent to every reachable owner (`o.chatRef`, when given and reachable, becomes the primary
  * chat: the owner who asked). Returns without a set when the comment limit is reached or no owner can be reached (then the
- * comments are marked deferred and stay `new`). `o.silent` (the dashboard) sends no message: the caller applies the set itself.
+ * comments are marked deferred and stay `new`). `o.silent` (the dashboard) sends no message: the caller applies the set itself. `o.auto` marks the rows as posted without
+ * the owner (src/social/comments-auto.ts).
  */
-export async function createCommentSet(d: CommentSetDeps, venue: Venue, raw: CommentSetItem[], o: { chatRef?: string | null; batch?: boolean; silent?: boolean } = {}): Promise<CommentSetResult> {
+export async function createCommentSet(d: CommentSetDeps, venue: Venue, raw: CommentSetItem[], o: { chatRef?: string | null; batch?: boolean; silent?: boolean; auto?: boolean } = {}): Promise<CommentSetResult> {
   const items = raw.map(addressed);
   const now = d.now();
   if ((await commentLimitState(d.store, venue, now)).reached) return { set: null, sent: [], deferred: false, limited: true };
@@ -284,7 +286,7 @@ export async function createCommentSet(d: CommentSetDeps, venue: Venue, raw: Com
   if (!o.silent && reachable.length === 0) return hold("no owner reachable", false);
   const primary = reachable.find((m) => m.chat_ref === o.chatRef) ?? reachable[0] ?? null;
   const ordered = primary ? [primary, ...reachable.filter((m) => m !== primary)] : [];
-  const changes = commentChanges(items);
+  const changes = commentChanges(items, { auto: o.auto });
   const site = await d.store.getSite(venue.id);
   const cs = await d.store.createChangeSet({
     venue_id: venue.id, chat_ref: primary?.chat_ref ?? null, ...commentSetSummary(items),
@@ -303,7 +305,7 @@ export async function createCommentSet(d: CommentSetDeps, venue: Venue, raw: Com
     return hold(`set ${cs.id} reached no owner and was cancelled`, true);
   }
   await d.store.updateChangeSet(cs.id, { message_ref: primary ? refs[primary.chat_ref] ?? null : null, proposal_refs: refs });
-  for (const it of items) await d.store.updateComment(it.comment.id, { status: "proposed", change_set_id: cs.id, draft_text: it.reply_text, draft_kind: it.kind ?? it.comment.draft_kind ?? null, deferred: false, hold_attempts: 0, held_at: null });
+  for (const it of items) await d.store.updateComment(it.comment.id, { status: "proposed", change_set_id: cs.id, draft_text: it.reply_text, draft_kind: it.kind ?? it.comment.draft_kind ?? null, deferred: false, hold_attempts: 0, held_at: null, ...(o.auto ? { auto_reply: true } : {}) });
   log(d, `[comments] set ${cs.id} for venue ${venue.id}: ${items.length} row(s), sent to ${Object.keys(refs).length} owner(s)`);
   return { set: await d.store.getChangeSet(cs.id), sent: Object.keys(refs), deferred: false, limited: false };
 }

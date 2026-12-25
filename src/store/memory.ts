@@ -72,6 +72,7 @@ export class InMemoryStore implements Store {
       hours: clone(v.hours ?? DEFAULT_HOURS),
       change_limit: v.change_limit ?? null,
       comment_mode: v.comment_mode ?? "each",
+      comment_auto: "off",
       comment_digest_hour: v.comment_digest_hour ?? 9,
       comment_limit: v.comment_limit === undefined ? COMMENT_LIMIT_DEFAULT : v.comment_limit,
       last_comment_digest_at: null,
@@ -670,7 +671,7 @@ export class InMemoryStore implements Store {
     for (const r of rows) {
       if (known.has(r.comment_id)) continue;
       known.add(r.comment_id);
-      const row: SocialComment = { id: crypto.randomUUID(), venue_id: venueId, ...clone(r), post_permalink: r.post_permalink ?? null, rating: r.rating ?? null, review_updated_at: r.review_updated_at ?? null, change_set_id: null, reply_id: null, replied_at: null, draft_text: null, draft_kind: null, deferred: false, hold_attempts: 0, held_at: null };
+      const row: SocialComment = { id: crypto.randomUUID(), venue_id: venueId, ...clone(r), post_permalink: r.post_permalink ?? null, rating: r.rating ?? null, review_updated_at: r.review_updated_at ?? null, change_set_id: null, reply_id: null, replied_at: null, draft_text: null, draft_kind: null, auto_reply: null, deferred: false, hold_attempts: 0, held_at: null };
       this.comments.set(row.id, row);
       out.push(clone(row));
     }
@@ -695,6 +696,12 @@ export class InMemoryStore implements Store {
     const c = this.comments.get(id);
     if (!c) throw new Error(`comment ${id} not found`);
     for (const [k, v] of Object.entries(patch)) if (v !== undefined) (c as unknown as Record<string, unknown>)[k] = v;
+  }
+  async claimComment(id: string) {
+    const c = this.comments.get(id);
+    if (!c || c.status !== "new") return false;
+    c.status = "proposed";
+    return true;
   }
   async purgeComments(before: string) {
     let n = 0;

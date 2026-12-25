@@ -49,8 +49,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/[slug]">)
     const r = await newOwnerCode(deps.store, deps.config, venue, new Date());
     return Response.json(r, { status: r.ok ? 200 : r.error === "rate_limited" ? 429 : 409, headers: { "cache-control": "no-store" } });
   }
-  if (body.action === "reply_comment" || body.action === "ignore_comment" || body.action === "set_comment_mode") {
-    // The Comments card (owner's key): reply posts at once, ignore, notification mode. 400 for a malformed body; 409 when refused.
+  if (body.action === "reply_comment" || body.action === "ignore_comment" || body.action === "set_comment_mode" || body.action === "set_comment_auto") {
+    // The Comments card (owner's key): reply posts at once, ignore, notification mode, automatic replies. 400 for a malformed body; 409 when refused.
     const a = parseAdminCommentAction(body);
     if (!a) return Response.json({ error: "bad request" }, { status: 400 });
     const r = await adminCommentAction({ store: deps.store, messenger: deps.messenger, now: () => new Date(), baseUrl: deps.config.publicBaseUrl }, venue, a);

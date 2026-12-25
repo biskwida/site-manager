@@ -168,6 +168,17 @@ describe("adminCommentAction", () => {
     expect(await adminCommentAction(t.d, await t.store.getVenue(t.venue.id), { action: "set_comment_mode", mode: "digest", digest_hour: 24 })).toMatchObject({ ok: false, error: expect.stringMatching(/0–23/) });
     expect(await t.store.getVenue(t.venue.id)).toMatchObject({ comment_mode: "off", comment_digest_hour: 11 });
   });
+  it("set_comment_auto changes the level at once, tells the owners, and shows in the overview", async () => {
+    const t = await setup();
+    expect(parseAdminCommentAction({ action: "set_comment_auto", auto: "facts" })).toEqual({ action: "set_comment_auto", auto: "facts" });
+    for (const auto of ["all", "", null, true]) expect(parseAdminCommentAction({ action: "set_comment_auto", auto })).toBeNull();
+    expect((await commentsOverview(t.store, t.venue, T0))?.auto).toBe("off");
+    expect(await adminCommentAction(t.d, t.venue, { action: "set_comment_auto", auto: "thanks" })).toMatchObject({ ok: true, status: "applied" });
+    expect(t.messenger.sent.at(-1)?.text).toBe("Автоматични отговори на коментари: на благодарности и похвали\n\n✅ Приложено от таблото.");
+    const venue = await t.store.getVenue(t.venue.id);
+    expect((await commentsOverview(t.store, venue, T0))?.auto).toBe("thanks");
+    expect(await adminCommentAction(t.d, venue, { action: "set_comment_auto", auto: "thanks" })).toMatchObject({ ok: true, status: "unchanged" });
+  });
   async function batchOfThree(t: Awaited<ReturnType<typeof setup>>) {
     const [gosho] = await t.store.upsertComments(t.venue.id, [{ network: "instagram", post_ref: t.maria.post_ref, comment_id: "g-1", parent_id: null, author_id: "1786", author_name: "gosho", text: "Купи последователи тук", created_at: at(-5 * MIN).toISOString(), seen_at: T0.toISOString(), status: "new", post_caption: "Днешното предложение" }]);
     const { set } = await createCommentSet(t.pd, t.venue, [
@@ -247,10 +258,10 @@ describe("adminCommentAction", () => {
 
 describe("CommentsCard", () => {
   const overview: CommentsOverview = {
-    mode: "each", digest_hour: 9, limit: { used: 12, limit: 300 }, needs_reconnect: { facebook: true, instagram: false },
-    pending: [{ id: "c1", network: "instagram", author_name: "maria.k", text: "Имате ли безглутенови?", post_caption: "Днешното предложение", post_permalink: "https://www.instagram.com/p/C1/", created_at: T0.toISOString(), status: "new", draft_text: "Да, имаме.", draft_kind: "question", change_set_id: null, reply_text: null, replied_at: null, posting: false, rating: null },
-      { id: "c2", network: "facebook", author_name: "bot", text: "Buy followers", post_caption: "", post_permalink: null, created_at: T0.toISOString(), status: "proposed", draft_text: null, draft_kind: "spam", change_set_id: "cs-1", reply_text: null, replied_at: null, posting: false, rating: null }],
-    answered: [{ id: "c3", network: "instagram", author_name: "ivan", text: "Отлично", post_caption: "Стар пост", post_permalink: null, created_at: T0.toISOString(), status: "replied", draft_text: "Благодарим!", draft_kind: "praise", change_set_id: "cs-0", reply_text: "Благодарим!", replied_at: T0.toISOString(), posting: false, rating: null }],
+    mode: "each", auto: "off", digest_hour: 9, limit: { used: 12, limit: 300 }, needs_reconnect: { facebook: true, instagram: false },
+    pending: [{ id: "c1", network: "instagram", author_name: "maria.k", text: "Имате ли безглутенови?", post_caption: "Днешното предложение", post_permalink: "https://www.instagram.com/p/C1/", created_at: T0.toISOString(), status: "new", draft_text: "Да, имаме.", draft_kind: "question", change_set_id: null, reply_text: null, replied_at: null, posting: false, auto: false, rating: null },
+      { id: "c2", network: "facebook", author_name: "bot", text: "Buy followers", post_caption: "", post_permalink: null, created_at: T0.toISOString(), status: "proposed", draft_text: null, draft_kind: "spam", change_set_id: "cs-1", reply_text: null, replied_at: null, posting: false, auto: false, rating: null }],
+    answered: [{ id: "c3", network: "instagram", author_name: "ivan", text: "Отлично", post_caption: "Стар пост", post_permalink: null, created_at: T0.toISOString(), status: "replied", draft_text: "Благодарим!", draft_kind: "praise", change_set_id: "cs-0", reply_text: "Благодарим!", replied_at: T0.toISOString(), posting: false, auto: false, rating: null }],
   };
   const post = async () => ({ ok: true, data: null });
   const render = (lang: "bg" | "en", o: CommentsOverview | null) => renderToStaticMarkup(<LangProvider defaultLang={lang}><CommentsCard overview={o} post={post} tz="Europe/Sofia" /></LangProvider>);
@@ -274,6 +285,19 @@ describe("CommentsCard", () => {
     expect(html).toContain(DICTS.bg["admin.comments.status.replied"]);
     expect(html).toContain('href="https://www.instagram.com/p/C1/"');
     expect(html).toContain(`aria-label="${DICTS.bg["admin.comments.replyPlaceholder"]}"`);
+  });
+  it("the levels of automatic replies: all four with their hints, the chosen one pressed, and a mark on an automatic reply", () => {
+    for (const lang of ["bg", "en"] as const) {
+      const html = render(lang, { ...overview, auto: "facts", answered: [{ ...overview.answered[0], auto: true }] });
+      for (const a of ["off", "thanks", "facts", "most"] as const) {
+        expect(html).toContain(DICTS[lang][`admin.comments.auto.${a}`]);
+        expect(html).toContain(DICTS[lang][`admin.comments.auto.${a}.hint`].replaceAll("'", "&#x27;"));
+      }
+      expect(html.match(/<button[^>]*aria-pressed="true"[^>]*>.*?<\/button>/g)?.some((b) => b.includes(`>${DICTS[lang]["admin.comments.auto.facts"]}<`))).toBe(true);
+      expect(html).toContain(DICTS[lang]["admin.comments.introAuto"].replaceAll("'", "&#x27;"));
+      expect(html).toContain(`>${DICTS[lang]["admin.comments.autoBadge"]}<`);
+      expect(render(lang, overview)).not.toContain(`>${DICTS[lang]["admin.comments.autoBadge"]}<`);
+    }
   });
   it("a reply that is being posted shows that line instead of Reply and Ignore", () => {
     const posting = { ...overview.pending[0], id: "c9", posting: true, status: "proposed" as const, change_set_id: "cs-9" };

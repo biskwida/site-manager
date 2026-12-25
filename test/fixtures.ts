@@ -31,6 +31,7 @@ export function venue(over: Partial<Venue> = {}): Venue {
     hours: HOURS,
     change_limit: null,
     comment_mode: "each",
+    comment_auto: "off",
     comment_digest_hour: 9,
     comment_limit: 300,
     last_comment_digest_at: null,

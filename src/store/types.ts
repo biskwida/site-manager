@@ -114,7 +114,7 @@ export type ChangeSetPatch = Partial<Pick<ChangeSet, "status" | "apply_at" | "re
 export type VenuePatch = Partial<Pick<Venue,
   "slug" | "name" | "tagline_bg" | "tagline_en" | "about_bg" | "about_en" | "address" | "phone" | "maps_url" | "instagram" |
   "hours" | "tz" | "default_lang" | "theme" | "template" | "business_type" | "status" | "wizard_draft" | "instagram_import" | "site_url" | "site_mode" | "site_platform" | "created_via" | "preview_since" | "preview_reminder_sent" | "preview_delete_warned_at" |
-  "comment_mode" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" | "campaigns" |
+  "comment_mode" | "comment_auto" | "comment_digest_hour" | "comment_limit" | "last_comment_digest_at" | "ai_label" | "post_ideas" | "last_post_ideas_at" | "campaigns" |
   "plan" | "billing_status" | "trial_started_at" | "trial_ends_at" | "past_due_since" | "stripe_customer_id" | "stripe_subscription_id" | "trial_reminder_sent" | "website_fee_paid">>;
 
 export interface InviteSummary {
@@ -438,13 +438,15 @@ export interface SocialComment {
   hold_attempts: number;
   /** When the last of those failed sends was (null when none). */
   held_at: string | null;
+  /** Automatic replies: true = answered without the owner, false = looked at and left to the owner, null = not looked at (the mode is off). */
+  auto_reply: boolean | null;
   /** Stars, 1-5: Google reviews only (null for Meta comments). */
   rating: number | null;
   /** Google: when the reviewer last edited the review (null for Meta comments). */
   review_updated_at: string | null;
 }
 export type NewSocialComment = Pick<SocialComment, "network" | "post_ref" | "comment_id" | "parent_id" | "author_id" | "author_name" | "text" | "created_at" | "seen_at" | "status" | "post_caption"> & { post_permalink?: string | null; rating?: number | null; review_updated_at?: string | null };
-export type SocialCommentPatch = Partial<Pick<SocialComment, "status" | "change_set_id" | "reply_id" | "replied_at" | "draft_text" | "draft_kind" | "deferred" | "hold_attempts" | "held_at" | "text" | "author_name" | "rating" | "review_updated_at" | "created_at">>;
+export type SocialCommentPatch = Partial<Pick<SocialComment, "status" | "change_set_id" | "reply_id" | "replied_at" | "draft_text" | "draft_kind" | "auto_reply" | "deferred" | "hold_attempts" | "held_at" | "text" | "author_name" | "rating" | "review_updated_at" | "created_at">>;
 export interface ListCommentsOpts {
   status?: CommentStatus[];
   limit?: number;
@@ -464,6 +466,8 @@ export interface Store {
   findComment(venueId: string, commentId: string): Promise<SocialComment | null>;
   /** Throws on an unknown id. Keys set to undefined are ignored. */
   updateComment(id: string, patch: SocialCommentPatch): Promise<void>;
+  /** new → proposed, only when it is still new; true for the one caller that got it. */
+  claimComment(id: string): Promise<boolean>;
   /** Deletes every venue's rows with created_at < before (60 days: COMMENT_ROW_RETENTION_MS); returns how many. */
   purgeComments(before: string): Promise<number>;
   /**

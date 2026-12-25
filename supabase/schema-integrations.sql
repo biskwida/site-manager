@@ -81,6 +81,8 @@ create table if not exists public.social_comments (
 -- Proposal sends that reached no owner (2026-10-15 fix wave): after 5 the comment waits until an owner writes.
 alter table public.social_comments add column if not exists hold_attempts integer not null default 0;
 alter table public.social_comments add column if not exists held_at timestamptz;
+-- Automatic replies (2026-12-25): true = answered without the owner, false = left to the owner, null = not looked at.
+alter table public.social_comments add column if not exists auto_reply boolean;
 -- Google reviews (2026-10-31 fix wave): the third network, a star rating and the reviewer's last edit time.
 alter table public.social_comments drop constraint if exists social_comments_network_check;
 alter table public.social_comments add constraint social_comments_network_check check (network in ('facebook', 'instagram', 'google'));

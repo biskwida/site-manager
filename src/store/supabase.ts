@@ -3,7 +3,7 @@ import type { Campaign, CampaignPatch, CampaignStatus, NewCampaign } from "../ca
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { BillingConfig } from "../billing/entitlements";
 import { COMMENT_LIMIT_DEFAULT, countsTowardLimit } from "../domain/limits";
-import { BILLING_STATUSES, isChatLang, isExternalEntity, isRecordOnlyEntity, PLAN_IDS, SITE_PLATFORMS, type BillingStatus, type BoostEntity, type CommentMode, type ShopifyEntity, type SocialEntity, type WpEntity } from "../domain/types";
+import { BILLING_STATUSES, COMMENT_AUTO, isChatLang, isExternalEntity, isRecordOnlyEntity, PLAN_IDS, SITE_PLATFORMS, type BillingStatus, type BoostEntity, type CommentMode, type ShopifyEntity, type SocialEntity, type WpEntity } from "../domain/types";
 import type { Announcement, BusinessType, Category, Change, ChangeSet, ChatLang, Conversation, DeployInfo, DeployStatus, Holiday, InstagramImport, Item, Lang, Media, Member, Plan, Role, SitePlatform, SiteState, SiteText, SiteTextKey, TemplateId, TrialReminder, Venue, VenueStatus } from "../domain/types";
 import type { Place } from "../geo/osm";
 import type { WizardDraft } from "../wizard/schema";
@@ -40,6 +40,7 @@ export function toVenue(r: Row): Venue {
     change_limit: r.change_limit === null || r.change_limit === undefined ? null : num(r.change_limit),
     // Comment replies (2026-10-15). Missing before schema.sql is applied: the defaults.
     comment_mode: (r.comment_mode as CommentMode) ?? "each",
+    comment_auto: COMMENT_AUTO.find((a) => a === r.comment_auto) ?? "off",
     comment_digest_hour: r.comment_digest_hour === null || r.comment_digest_hour === undefined ? 9 : num(r.comment_digest_hour),
     comment_limit: r.comment_limit === undefined ? COMMENT_LIMIT_DEFAULT : r.comment_limit === null ? null : num(r.comment_limit),
     last_comment_digest_at: isoOrNull(r.last_comment_digest_at),
@@ -881,6 +882,10 @@ export class SupabaseStore implements Store {
     if (!UUID.test(id)) throw new Error(`updateComment ${id}: not found`);
     await mustRows(this.db.from("social_comments").update(clean).eq("id", id).select("id"), `updateComment ${id}`);
   }
+  async claimComment(id: string) {
+    if (!UUID.test(id)) return false;
+    return (await must(this.db.from("social_comments").update({ status: "proposed" }).eq("id", id).eq("status", "new").select("id"), `claimComment ${id}`)).length > 0;
+  }
   async purgeComments(before: string) {
     const { data, error } = await this.db.from("social_comments").delete().lt("created_at", before).select("id");
     if (error) throw new Error(`purgeComments: ${error.message}`);
@@ -1131,6 +1136,7 @@ export function toComment(r: Row): SocialComment {
     post_permalink: strOrNull(r.post_permalink),
     draft_text: strOrNull(r.draft_text),
     draft_kind: strOrNull(r.draft_kind),
+    auto_reply: typeof r.auto_reply === "boolean" ? r.auto_reply : null,
     deferred: Boolean(r.deferred),
     hold_attempts: num(r.hold_attempts ?? 0),
     held_at: isoOrNull(r.held_at),

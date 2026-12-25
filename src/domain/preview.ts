@@ -2,7 +2,7 @@ import { formatDate, formatDateTime, hhmm, localTime } from "../time";
 import { allergenName } from "./allergens";
 import { boostPreviewLines } from "./boost-preview";
 import { colorName, inkFor, INK_LIGHT } from "./color";
-import { commentModeLabel, commentPreviewLines } from "./comment-preview";
+import { commentAutoLabel, commentModeLabel, commentPreviewLines } from "./comment-preview";
 import { categoryName, formatPrice, itemName, keep, quote, tr, weekdayLabel } from "./format";
 import { socialPreviewLines } from "./social-preview";
 import { shopifyPreviewLines } from "./shopify-preview";
@@ -266,7 +266,10 @@ export function renderPreview(s: SiteState, changes: Change[], lang: Lang, tz: s
         break;
       case "set_comment_mode": {
         const label = (row: Row) => commentModeLabel(row.comment_mode, row.comment_digest_hour, lang);
-        lines.push(`• ${tr(lang, "Известия за коментари", "Comment notifications")}: ${label(b)} → ${label(a)}`);
+        const auto = a.comment_auto !== undefined;
+        // A set that only turns the automatic replies on or off says nothing of the notifications.
+        if (!auto || label(b) !== label(a)) lines.push(`• ${tr(lang, "Известия за коментари", "Comment notifications")}: ${label(b)} → ${label(a)}`);
+        if (auto) lines.push(`• ${tr(lang, "Автоматични отговори на коментари", "Automatic replies to comments")}: ${commentAutoLabel(b.comment_auto, lang)} → ${commentAutoLabel(a.comment_auto, lang)}`);
         break;
       }
     }

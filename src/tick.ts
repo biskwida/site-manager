@@ -17,6 +17,7 @@ import { settleOpenCampaigns } from "./campaigns/settle";
 import { runPostIdeas, type PostIdeasDeps } from "./social/post-ideas/run";
 import { COMMENT_SET_MAX_ROWS, commentsOfSet, needsNoReply, proposalTargets, proposalTtlHours, proposalTtlMs, proposeForComments } from "./social/comments-propose";
 import type { DraftFn } from "./social/comments-draft";
+import { autoReplyToComments, type AutoChecks } from "./social/comments-auto";
 import { runCommentDigests } from "./social/comments-digest";
 import { entitlement, planIncludes } from "./billing/entitlements";
 import { runShopifyDaily } from "./shopify/daily";
@@ -39,7 +40,7 @@ export interface TickDeps {
   /** When set, in-flight deployments are polled (pollDeployments). */
   deployer?: Deployer | null;
   /** Comment reply drafting (src/social/comments-draft.ts); null/undefined = comments are polled but never proposed. */
-  comments?: { draft: DraftFn } | null;
+  comments?: { draft: DraftFn; auto?: AutoChecks | null } | null;
   /** Billing (BILLING_ENABLED on): the free trial's end and its reminders. null/undefined = billing is off, the tick does none of it. */
   billing?: TrialBilling | null;
   /** Daily backups (BACKUP_S3_* set); null/undefined = no backups are taken. */
@@ -74,6 +75,8 @@ export interface TickReport {
   comments_found?: number;
   /** Comment sets proposed this tick (comments in mode "each", Google reviews in "each" and "digest"); absent without sync deps. */
   comments_proposed?: number;
+  /** Comments answered without the owner's approval this tick (venues that turned it on, src/social/comments-auto.ts). */
+  comments_auto_replied?: number;
   /** New Google reviews stored this tick (global tick only); absent without sync deps. */
   reviews_found?: number;
   /** Venue ids that got their daily comment digest this tick (global tick only). */
@@ -271,7 +274,7 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
     //    Google reviews are proposed one at a time in modes "each" and "digest" alike (never in a digest batch, never posted
     //    without ✅), at most COMMENT_SET_MAX_ROWS per tick, newest first; the rest wait for the next tick.
     // With billing on, comments are read and drafted only for venues whose plan includes them (a free trial with no plan has every feature).
-    // Paused venues are not gated here: the owner decides what to do with replies, and nothing is posted before their tap.
+    // Paused venues are not gated here: the owner decides what to do with replies, and nothing is posted before their tap (automatic replies ask entitlement themselves).
     const commentsAllowed = (venue: Pick<Venue, "plan">) => !d.billing?.config.billingEnabled || planIncludes(venue.plan, "comments");
     report.comments_found = 0;
     report.comments_proposed = 0;
@@ -295,6 +298,11 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
         if (!d.venueId && venue.comment_mode !== "off") {
           const rr = await pollVenueReviews(d.sync, venue, d.now, { messenger: d.messenger });
           report.reviews_found += rr.inserted.length;
+        }
+        // Automatic replies, in every notification mode. Posting without a tap needs a venue in good standing, not only the plan.
+        if (!d.venueId && d.messenger && d.comments?.auto && venue.comment_auto !== "off" && (!d.billing || entitlement(venue, "comments", d.now, d.billing.config).ok)) {
+          const auto = await autoReplyToComments({ store: d.store, messenger: d.messenger, now: () => d.now, draft: d.comments.draft, checks: d.comments.auto, log: d.sync.log }, venue);
+          if (auto.length > 0) report.comments_auto_replied = (report.comments_auto_replied ?? 0) + auto.length;
         }
         if (!d.comments || !d.messenger || venue.comment_mode === "off") continue;
         const since = new Date(d.now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();

@@ -24,6 +24,7 @@ export function buildPreviewState(d: WizardDraft, media: Media[], now: Date): Si
     hours: d.hours,
     change_limit: null,
     comment_mode: "each",
+    comment_auto: "off",
     comment_digest_hour: 9,
     comment_limit: 300,
     last_comment_digest_at: null,

@@ -132,6 +132,8 @@ export interface Venue extends VenueBilling {
   change_limit: number | null;
   /** Comment replies (2026-10-15). Server-only, never in the public feed. */
   comment_mode: CommentMode;
+  /** Automatic replies (src/social/comments-auto.ts): the level the owner chose. "off" unless they turned it on. */
+  comment_auto: CommentAuto;
   /** 0–23, the venue's local hour for the daily digest. */
   comment_digest_hour: number;
   /** Comment actions (replies + moderations) per calendar month; null = unlimited. Default 300. */
@@ -321,7 +323,7 @@ export type ChangeOp =
   | { op: "remove_announcement"; announcement_id: string }
   | { op: "set_text"; key: TextKey; text_bg: string; text_en: string }
   | { op: "set_theme"; accent?: string; background?: string | null }
-  | { op: "set_comment_mode"; mode: CommentMode; digest_hour?: number };
+  | { op: "set_comment_mode"; mode: CommentMode; digest_hour?: number; auto?: CommentAuto };
 export type OpName = ChangeOp["op"];
 export const OP_NAMES: readonly OpName[] = [
   "set_price", "set_sold_out", "add_item", "update_item", "remove_item", "set_item_image", "set_cover_image", "set_logo_image",
@@ -474,6 +476,9 @@ export const NETWORK_NAMES: Readonly<Record<CommentNetwork, string>> = { faceboo
 /** How the owner hears about new comments: one proposal each, one digest a day, or only on the dashboard. */
 export type CommentMode = "each" | "digest" | "off";
 export const COMMENT_MODES: readonly CommentMode[] = ["each", "digest", "off"];
+/** Which comments are answered without asking the owner; each level includes the ones before it (src/social/comments-auto.ts). */
+export type CommentAuto = "off" | "thanks" | "facts" | "most";
+export const COMMENT_AUTO: readonly CommentAuto[] = ["off", "thanks", "facts", "most"];
 export type ModerateAction = "hide" | "unhide" | "delete";
 /** `after` of a social_reply row (entity_id = Meta's comment id); undo swaps it into `before` and the adapter deletes the reply. */
 export interface SocialReplyRow {
@@ -488,6 +493,8 @@ export interface SocialReplyRow {
   permalink?: string;
   /** Stars, 1-5: Google review rows only. */
   rating?: number;
+  /** Posted without the owner's approval (src/social/comments-auto.ts). */
+  auto?: true;
 }
 /** `after` of a social_moderate row (entity_id = Meta's comment id). Undo of hide un-hides; a delete cannot be undone. */
 export interface SocialModerateRow {
