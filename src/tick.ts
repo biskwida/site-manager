@@ -299,7 +299,7 @@ export async function runTick(d: TickDeps): Promise<TickReport> {
         if (!d.comments || !d.messenger || venue.comment_mode === "off") continue;
         const since = new Date(d.now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();
         // Newest first (listComments): the reviews past the per-tick cap are the oldest.
-        const sendable = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => c.parent_id === null && (!d.venueId || (c.deferred && c.draft_kind !== null)));
+        const sendable = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => !d.venueId || (c.deferred && c.draft_kind !== null));
         const reviews = sendable.filter((c) => c.network === "google").slice(0, COMMENT_SET_MAX_ROWS);
         const fresh = [...(venue.comment_mode === "each" ? sendable.filter((c) => c.network !== "google") : []), ...reviews];
         if (fresh.length === 0) continue;

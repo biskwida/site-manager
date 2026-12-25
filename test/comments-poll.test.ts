@@ -37,7 +37,7 @@ describe("publishedTargets", () => {
 });
 
 describe("pollVenueComments", () => {
-  it("stores new, own and nested comments with the post caption on both networks and marks last_comment_poll_at", async () => {
+  it("stores new and own comments and a customer's reply in a thread with the post caption on both networks and marks last_comment_poll_at", async () => {
     const v = await connectedVenue();
     const { fbPostId, igMediaId } = await v.publishPost(["facebook_post", "instagram_post"], "Днешното предложение");
     const fb1 = v.meta.addFacebookComment(fbPostId!, { message: "Great place!", from_id: "77", from_name: "Ivan Petrov", created: at(-10 * MIN) });
@@ -51,7 +51,7 @@ describe("pollVenueComments", () => {
     expect(r.errors).toEqual([]);
     expect(r.inserted.map((c) => [c.network, c.comment_id, c.status, c.author_name, c.post_caption])).toEqual([
       ["instagram", ig1.id, "new", "maria.k", "Днешното предложение"],
-      ["instagram", nested.id, "nested", "pesho", "Днешното предложение"],
+      ["instagram", nested.id, "new", "pesho", "Днешното предложение"],
       ["facebook", own.id, "own", v.page.name, "Днешното предложение"],
       ["facebook", fb1.id, "new", "Ivan Petrov", "Днешното предложение"],
     ]); // Facebook lists newest first; the nested reply is filtered out by filter=toplevel

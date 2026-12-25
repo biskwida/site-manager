@@ -480,6 +480,8 @@ export interface SocialReplyRow {
   network: CommentNetwork;
   comment_id: string;
   post_ref: string;
+  /** Instagram, a reply inside a thread: the top-level comment, under which the answer is posted. */
+  parent_id?: string;
   author_name: string;
   comment_text: string;
   reply_text: string;

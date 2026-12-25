@@ -3,7 +3,7 @@
 // Instagram API with Instagram Login (graph.instagram.com) and the Facebook Page token (graph.facebook.com), both v25.0.
 // Facts verified 2026-10-14/15: Instagram lists at most 50 comments per call, newest first, no time filter, replies ride under
 // their parent (`replies` edge); Facebook takes filter=toplevel, order=reverse_chronological and since (unix seconds).
-// Instagram can reply to top-level comments only; both return the new comment id; DELETE /{id} removes our own reply.
+// Instagram can reply to top-level comments only (an answer to a reply goes under the same top-level comment); both return the new comment id; DELETE /{id} removes our own reply.
 // The account's own recent posts (2026-10-15, so a reconnect, which drops the sync rows, or a post made outside Site Manager
 // still gets its comments read): Instagram GET /{ig-user}/media (no time filter, stories marked media_product_type STORY),
 // Facebook GET /{page}/posts (feed posts by the Page, since in unix seconds). One page of 25 each.
@@ -137,6 +137,11 @@ export async function replyInstagram(client: GraphClient, commentId: string, mes
 /** POST /{comment-id}/comments with the Page token → the new comment's id. */
 export async function replyFacebook(client: GraphClient, commentId: string, message: string): Promise<string> {
   return idOf(await client.post<{ id?: unknown }>(`/${enc(commentId)}/comments`, { message }), "Facebook");
+}
+
+/** Throws (notFound) when the comment is gone. */
+export async function checkInstagramComment(client: GraphClient, commentId: string): Promise<void> {
+  await client.get(`/${enc(commentId)}?fields=id`);
 }
 
 const OWN_REPLY_FIELDS = { instagram: encodeURIComponent("id,text,from,username"), facebook: encodeURIComponent("id,message,from") };

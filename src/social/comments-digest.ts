@@ -50,7 +50,7 @@ export async function runCommentDigests(d: ProposeDeps, o: { venueId?: string; n
     }
     try {
       const since = new Date(o.now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();
-      const fresh = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => c.parent_id === null && c.network !== "google");
+      const fresh = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => c.network !== "google");
       if (fresh.length === 0) {
         out.skipped.push(venue.id); // nothing today yet: the day stays open
         continue;

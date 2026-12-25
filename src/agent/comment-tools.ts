@@ -52,7 +52,7 @@ function refusal(c: SocialComment, action: string | null | undefined): string | 
   const id = c.id;
   if (c.network === "google" && action) return "A Google review cannot be hidden or deleted; reply to it or leave it.";
   if (c.status === "own") return `Comment ${id} is the venue's own comment; it needs no reply.`;
-  if (c.status === "nested") return `Comment ${id} is a reply to a reply; replies to replies are not supported yet.`;
+  if (c.status === "nested") return `Comment ${id} is part of a conversation between customers, not addressed to the venue; it is not answered.`;
   if (c.status === "replied") return `Comment ${id} is already answered; undo the reply first if the owner wants a different one.`;
   if (c.status === "deleted") return `Comment ${id} was deleted.`;
   if (!ANSWERABLE.includes(c.status)) return `Comment ${id} is "${c.status}".`;
@@ -120,22 +120,32 @@ export function commentTools(d: AgentDeps, k: ToolKit) {
 
   const list = betaZodTool({
     name: "list_comments",
-    description: "Customer comments under the venue's Facebook/Instagram posts and Google reviews: id, network, author, text, the post's caption, status, the detected kind (question, praise, complaint, spam, abuse, other) and the drafted reply; a Google review also has its rating (1–5 stars) and a label to name it by. Default: unanswered comments of the last 14 days, newest first. Reads Instagram and Facebook right then before answering (skipped when they were read less than a minute ago); if that fails it says so in live_check_failed and answers from the saved comments. Call it before replying when the owner names a comment by author or content. Owner only.",
+    description: "Customer comments under the venue's Facebook/Instagram posts and Google reviews: id, network, author, text, the post's caption, status, the detected kind (question, praise, complaint, spam, abuse, other) and the drafted reply; a Google review also has its rating (1–5 stars) and a label to name it by; a customer's reply inside a comment thread has in_thread_under (the comment it hangs under and our reply there); answer it like any comment, the @name is added by itself. Default: unanswered comments of the last 14 days, newest first. Reads Instagram and Facebook right then before answering (skipped when they were read less than a minute ago); if that fails it says so in live_check_failed and answers from the saved comments. Call it before replying when the owner names a comment by author or content. Owner only.",
     inputSchema: ListCommentsSchema,
     run: (input) =>
       k.attempt(async () => {
         requireOwner();
         const live = await liveCheck();
         const since = new Date(d.now().getTime() - input.days * 24 * 3_600_000).toISOString();
-        const rows = (await d.store.listComments(d.venueId, { status: [input.status ?? "new"], since, limit: 100 })).filter((c) => c.parent_id === null);
+        const rows = (await d.store.listComments(d.venueId, { status: [input.status ?? "new"], since, limit: 100 }));
         const unanswered = input.status === undefined || input.status === "new";
         const reviews = rows.filter((c) => c.network === "google").length;
         const waiting = unanswered && reviews > 0 ? `${reviews} Google review${reviews === 1 ? "" : "s"} waiting (each is its own proposal; a review can only be replied to). ` : "";
+        const parents = new Map<string, SocialComment>();
+        for (const id of new Set(rows.flatMap((c) => (c.parent_id ? [c.parent_id] : [])))) {
+          const p = await d.store.findComment(d.venueId, id);
+          if (p) parents.set(id, p);
+        }
+        const threadOf = (c: SocialComment) => {
+          if (!c.parent_id) return {};
+          const p = parents.get(c.parent_id);
+          return { in_thread_under: p ? { author: p.author_name, text: p.text, ...(p.status === "replied" && p.draft_text ? { our_reply: p.draft_text } : {}) } : "a comment that is no longer saved" };
+        };
         return {
           ...(live.failed ? { live_check_failed: live.note, last_checked_at: live.last_checked_at } : {}),
           count: rows.length,
           comments: rows.map((c) => ({
-            id: c.id, network: c.network, author: c.author_name, text: c.text, post_caption: c.post_caption, created_at: c.created_at, status: c.status, kind: c.draft_kind, draft: c.draft_text,
+            id: c.id, network: c.network, author: c.author_name, text: c.text, post_caption: c.post_caption, created_at: c.created_at, status: c.status, kind: c.draft_kind, draft: c.draft_text, ...threadOf(c),
             ...(c.network === "google" ? { rating: c.rating, label: `${reviewStars(c.rating)} Google review from ${c.author_name || "a customer"}`.trim() } : {}),
           })),
           note: unanswered ? `${waiting}Reply with reply_to_comments (one call for several comments). Nothing is posted before the owner's ✅.` : undefined,

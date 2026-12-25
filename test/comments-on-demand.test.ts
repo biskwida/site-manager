@@ -60,17 +60,17 @@ describe("list_comments: the live read", () => {
     expect(stored.every((c) => c.status === "new" && c.deferred === false && c.post_caption === "Днешното предложение: тиквена супа")).toBe(true);
   });
 
-  it("the venue's own comments and nested replies are stored as own / nested and never listed as unanswered", async () => {
+  it("the venue's own comments and replies between customers are never listed as unanswered", async () => {
     const t = await setup();
     const ig1 = t.meta.addInstagramComment(t.igMediaId, { text: "Кога отваряте?", from_id: "1784", username: "maria.k", created: at(-3 * MIN) });
-    t.meta.addInstagramComment(t.igMediaId, { text: "и аз питам", from_id: "1785", username: "pesho", parent_id: ig1.id, created: at(-2 * MIN) });
+    t.meta.addInstagramComment(t.igMediaId, { text: "@maria.k и аз питам", from_id: "1785", username: "pesho", parent_id: ig1.id, created: at(-2 * MIN) });
     t.meta.addInstagramComment(t.igMediaId, { text: "Елате!", from_id: t.ig.user_id, username: t.ig.username, created: at(-MIN) });
     const fb1 = t.meta.addFacebookComment(t.fbPostId, { message: "Super", from_id: "77", from_name: "Ivan", created: at(-3 * MIN) });
     t.meta.addFacebookComment(t.fbPostId, { message: "Thanks!", from_id: t.page.id, from_name: t.page.name, created: at(-2 * MIN), parent_id: fb1.id });
     const r = await call(t.tools, "list_comments", {});
     expect((r.comments as { author: string }[]).map((c) => c.author).sort()).toEqual(["Ivan", "maria.k"]);
     const byStatus = Object.fromEntries((await t.store.listComments(t.venue.id)).map((c) => [c.text, c.status]));
-    expect(byStatus).toMatchObject({ "и аз питам": "nested", "Елате!": "own", "Кога отваряте?": "new", Super: "new" });
+    expect(byStatus).toMatchObject({ "@maria.k и аз питам": "nested", "Елате!": "own", "Кога отваряте?": "new", Super: "new" });
     expect(byStatus).not.toHaveProperty("Thanks!"); // Facebook's top-level filter leaves the nested reply unread
   });
 

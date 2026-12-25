@@ -20,6 +20,7 @@ import { renderPreview } from "../domain/preview";
 import { NETWORK_NAMES, type Change, type ChangeSet, type ChangeSource, type Lang, type Member, type ModerateAction, type SocialModerateRow, type SocialReplyRow, type Venue } from "../domain/types";
 import type { CommentStatus, SocialComment, Store } from "../store/types";
 import { commentUsage, type CommentUsage } from "../store/usage";
+import { addressReply, threadBefore } from "./comment-threads";
 import { draftContextOf, fallbackReply, type DraftFn, type DraftKind } from "./comments-draft";
 
 const HOUR = 3_600_000;
@@ -38,6 +39,8 @@ export const COMMENT_PROPOSAL_TTL_MS = 24 * HOUR;
 /** A campaign is a bigger decision, brought up weeks ahead: three days to think. */
 export const CAMPAIGN_PROPOSAL_TTL_MS = 72 * HOUR;
 const DEFAULT_TTL_MS = 2 * HOUR;
+/** How far back a thread is read for the draft: as long as comments keep their text. */
+const THREAD_LOOKBACK_MS = 30 * 24 * HOUR;
 /** A season package is proposed weeks ahead, unasked: it waits three days. */
 const SEASON_TTL_MS = 72 * HOUR;
 export function proposalTtlMs(source: ChangeSource): number {
@@ -91,6 +94,7 @@ export function commentChanges(items: CommentSetItem[]): Change[] {
     }
     // permalink is stored as null when Meta gave none (the row keeps a fixed shape for the adapter and the dashboard).
     const row: Omit<SocialReplyRow, "permalink"> & { permalink: string | null } = { network: c.network, comment_id: c.comment_id, post_ref: c.post_ref, author_name: c.author_name, comment_text: c.text, reply_text: it.reply_text ?? "", permalink: c.post_permalink };
+    if (c.network === "instagram" && c.parent_id) row.parent_id = c.parent_id;
     if (isReview(c) && typeof c.rating === "number") row.rating = c.rating;
     return { position, op: "social_reply", entity: "social_reply", entity_id: c.comment_id, before: null, after: row as unknown as Change["after"] };
   });
@@ -139,7 +143,8 @@ export function commentProposalText(items: CommentSetItem[], lang: Lang, o: { ba
         : (bg ? "Предлагам да го скрием.\n\nДа го скрия ли?" : "I suggest hiding it.\n\nHide it?");
       return `⚠️ ${bg ? "Коментар" : "Comment"} ${where}\n\n${why} ${what}`;
     }
-    return `💬 ${bg ? "Нов коментар" : "New comment"} ${where}\n\n${bg ? "Предложен отговор" : "Suggested reply"}:\n${quote(keep(it.reply_text ?? ""), lang)}\n\n${bg ? "Да отговоря ли?" : "Reply?"}`;
+    const what = c.parent_id ? tr(lang, "Нов отговор в разговор", "New reply in a thread") : tr(lang, "Нов коментар", "New comment");
+    return `💬 ${what} ${where}\n\n${bg ? "Предложен отговор" : "Suggested reply"}:\n${quote(keep(it.reply_text ?? ""), lang)}\n\n${bg ? "Да отговоря ли?" : "Reply?"}`;
   }
   const posts = new Set(items.map((it) => it.comment.post_ref)).size;
   const head = bg
@@ -174,16 +179,22 @@ export function commentSetSummary(items: CommentSetItem[]): { summary_bg: string
   return { summary_bg: `Отговори на ${bgCount(items.length, "коментар", "коментара")}`, summary_en: `Replies to ${items.length} comments` };
 }
 
+/** The item with its reply as it will be posted, so the owner approves exactly that text (addressReply). */
+function addressed(it: CommentSetItem): CommentSetItem {
+  return it.reply_text === null ? it : { ...it, reply_text: addressReply(it.comment, it.reply_text) };
+}
+
 /**
  * Splits items into proposal-sized groups, in order: at most COMMENT_SET_MAX_ROWS each, and only as many as keep the proposal
  * text (both languages) and `extra` (the set's preview) under MESSAGE_BUDGET. A single item always makes a group of its own.
  */
-export function splitCommentItems(items: CommentSetItem[], o: { batch: boolean; extra?: (group: CommentSetItem[]) => number }): CommentSetItem[][] {
+export function splitCommentItems(raw: CommentSetItem[], o: { batch: boolean; extra?: (group: CommentSetItem[]) => number }): CommentSetItem[][] {
   const fits = (g: CommentSetItem[]) => {
     const batch = o.batch || g.length > 1;
     const text = Math.max(commentProposalText(g, "bg", { batch }).length, commentProposalText(g, "en", { batch }).length);
     return text <= MESSAGE_BUDGET && (o.extra?.(g) ?? 0) <= MESSAGE_BUDGET;
   };
+  const items = raw.map(addressed);
   const groups: CommentSetItem[][] = [];
   let cur: CommentSetItem[] = [];
   for (const it of items) {
@@ -252,7 +263,8 @@ export async function concludeCommentOwners(d: Pick<CommentSetDeps, "store" | "m
  * chat: the owner who asked). Returns without a set when the comment limit is reached or no owner can be reached (then the
  * comments are marked deferred and stay `new`). `o.silent` (the dashboard) sends no message: the caller applies the set itself.
  */
-export async function createCommentSet(d: CommentSetDeps, venue: Venue, items: CommentSetItem[], o: { chatRef?: string | null; batch?: boolean; silent?: boolean } = {}): Promise<CommentSetResult> {
+export async function createCommentSet(d: CommentSetDeps, venue: Venue, raw: CommentSetItem[], o: { chatRef?: string | null; batch?: boolean; silent?: boolean } = {}): Promise<CommentSetResult> {
+  const items = raw.map(addressed);
   const now = d.now();
   if ((await commentLimitState(d.store, venue, now)).reached) return { set: null, sent: [], deferred: false, limited: true };
   const reachable = o.silent ? [] : (await reachableOwners(d.store, venue.id, now)).reachable;
@@ -297,7 +309,7 @@ export async function createCommentSet(d: CommentSetDeps, venue: Venue, items: C
 }
 
 /**
- * Drafts a reply for every new top-level comment (a stored draft is reused: a held comment is not drafted twice) and proposes.
+ * Drafts a reply for every new comment, replies in a thread included (a stored draft is reused: a held comment is not drafted twice) and proposes.
  * `batch` makes batch sets for all (the digest, "answer the unanswered comments"), split by splitCommentItems. `each` makes one
  * set per comment, except that comments held earlier (deferred) that become sendable together go out as batch sets (a single
  * held one as its own set). Comments that gave up after HOLD_MAX_ATTEMPTS failed sends are skipped until an owner writes.
@@ -307,7 +319,7 @@ export async function createCommentSet(d: CommentSetDeps, venue: Venue, items: C
  * the earlier reply (draft_text while draft_kind is null), and is never moderated: whatever the kind, it gets a reply.
  */
 export async function proposeForComments(d: ProposeDeps, venue: Venue, comments: SocialComment[], o: { mode: "each" | "batch" }): Promise<{ sets: ChangeSet[]; deferred: number; limited: boolean }> {
-  const candidates = comments.filter((c) => c.status === "new" && c.parent_id === null);
+  const candidates = comments.filter((c) => c.status === "new");
   if (candidates.length === 0) return { sets: [], deferred: 0, limited: false };
   // A comment whose proposal reached nobody HOLD_MAX_ATTEMPTS times waits until an owner writes (a message after the last
   // failed send) or the dashboard decides it: no more sets nobody can tap, tick after tick.
@@ -333,6 +345,10 @@ export async function proposeForComments(d: ProposeDeps, venue: Venue, comments:
     return { sets: [], deferred: 0, limited: true };
   }
   const site = await d.store.getSite(venue.id);
+  // A reply in a thread is drafted with what was said before it.
+  const stored = fresh.some((c) => c.parent_id !== null && c.draft_kind === null)
+    ? await d.store.listComments(venue.id, { since: new Date(now.getTime() - THREAD_LOOKBACK_MS).toISOString(), limit: 1000 })
+    : [];
   const items: CommentSetItem[] = [];
   for (const c of fresh) {
     const review = isReview(c);
@@ -341,7 +357,7 @@ export async function proposeForComments(d: ProposeDeps, venue: Venue, comments:
     if (kind === null) {
       const r = await d.draft(review
         ? draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: "" }, { rating: c.rating ?? null, previous_reply: c.draft_text })
-        : draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: c.post_caption }));
+        : draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: c.post_caption, thread: threadBefore(c, stored) }));
       // A review cannot be hidden: an empty (spam or abuse) draft gets the neutral line, stored as kind "other".
       const fellBack = review && !r.reply.trim();
       kind = fellBack ? "other" : r.kind;

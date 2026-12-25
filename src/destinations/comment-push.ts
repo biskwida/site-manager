@@ -8,7 +8,7 @@
 // Google reviews (the Google adapter) take their own branch: a reply is a PUT on the review, which replaces any earlier reply,
 // so a retry simply PUTs again; an undo DELETEs it; there is no moderation.
 import type { CommentNetwork, ModerateAction } from "../domain/types";
-import { deleteReply, findOwnReply, moderateFacebook, moderateInstagram, replyFacebook, replyInstagram } from "../social/comments-graph";
+import { checkInstagramComment, deleteReply, findOwnReply, moderateFacebook, moderateInstagram, replyFacebook, replyInstagram } from "../social/comments-graph";
 import { deleteReviewReply, GoogleApiError, GoogleClient, putReviewReply } from "./google-api";
 import { GraphClient, MetaApiError } from "./meta-graph";
 import { commentNetworkOf, commentResultIn, type CommentResult } from "./social-common";
@@ -50,10 +50,13 @@ export async function pushCommentChanges(ctx: PushContext, network: CommentNetwo
       if (c.after) {
         if (done.replied.has(id)) continue;
         const text = typeof c.after.reply_text === "string" ? c.after.reply_text : "";
+        // An answer to a reply in an Instagram thread goes under the thread's top-level comment.
+        const threadId = network === "instagram" && typeof c.after.parent_id === "string" && c.after.parent_id ? c.after.parent_id : null;
+        const under = threadId ?? id;
         try {
           if (done.attempted.has(id)) {
             // An earlier attempt sent this reply without a confirmed id: look before replying again.
-            const found = await findOwnReply(client, network, id, ownId, text);
+            const found = await findOwnReply(client, network, under, ownId, text);
             if (found) {
               markReplied(id, found);
               await save();
@@ -64,7 +67,9 @@ export async function pushCommentChanges(ctx: PushContext, network: CommentNetwo
             done.attempted.add(id);
             await save();
           }
-          markReplied(id, network === "instagram" ? await replyInstagram(client, id, text) : await replyFacebook(client, id, text));
+          // The top-level comment can still be there when the reply itself was deleted: nobody is answered then.
+          if (threadId) await checkInstagramComment(client, id);
+          markReplied(id, network === "instagram" ? await replyInstagram(client, under, text) : await replyFacebook(client, id, text));
         } catch (e) {
           if (!isGone(e)) throw e;
           markGone(id);
