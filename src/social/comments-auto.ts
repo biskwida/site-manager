@@ -1,10 +1,10 @@
 // src/social/comments-auto.ts
 // Automatic replies (2026-12-25): the only path that posts under a customer's comment without the owner's approval. Off unless the
-// owner chose a level (venues.comment_auto); each level includes the ones before it:
-// - thanks: a comment that is nothing but thanks or praise gets one of the ready lines below (THANKS).
-// - facts: a plain question about the hours, the address, the phone or one item's price gets an answer written by code from the saved
-//   data (comments-auto-facts.ts). On these two levels the model only labels a comment (comments-auto-checks.ts); it never writes a
-//   word that is posted, so a trick comment gets a thank-you or a true fact at worst.
+// owner chose a level (venues.comment_auto); "most" includes "facts":
+// - facts: a comment that is nothing but thanks or praise gets one of the ready lines below (THANKS), and a plain question about the
+//   hours, the address, the phone or one item's price gets an answer written by code from the saved data (comments-auto-facts.ts).
+//   The model only labels a comment here (comments-auto-checks.ts); it never writes a word that is posted, so a trick comment gets a
+//   thank-you or a true fact at worst.
 // - most: other friendly questions and remarks get the usual draft (comments-draft.ts), when plain code finds no foreign contact and
 //   no number that is not in the facts, and a second model call passes it.
 // On every level plain code comes first (baseRefusal, thanksRefusal, questionRefusal), any doubt or error means the owner is asked,
@@ -51,7 +51,7 @@ export interface AutoChecks {
   /** Whether a drafted reply may be posted unseen. */
   safe(c: CommentText, reply: string, facts: string): Promise<boolean>;
 }
-const RANK: Readonly<Record<CommentAuto, number>> = { off: 0, thanks: 1, facts: 2, most: 3 };
+const RANK: Readonly<Record<CommentAuto, number>> = { off: 0, facts: 1, most: 2 };
 export const AUTO_NOTE: Readonly<Record<Lang, string>> = { bg: " (автоматичен отговор)", en: " (automatic reply)" };
 
 export const THANKS: Readonly<Record<Lang, readonly string[]>> = {
@@ -155,7 +155,7 @@ export async function answerFor(d: Pick<AutoDeps, "draft" | "checks"> & { store:
     // One thank-you per customer and post, however many hearts they leave.
     if (v !== null) return repliesTo(c, stored) > 0 ? null : { text: thanksLine(c, v === "none" ? venue.default_lang : v, stored), note: "", kind: "praise" };
   }
-  if (level < RANK.facts || questionRefusal(c.text) !== null) return null;
+  if (questionRefusal(c.text) !== null) return null;
   const s = await site();
   const menu = menuFor(s, now.getTime());
   const q = menu.length > MENU_MAX ? null : await d.checks.fact(c, menu.map(menuLabel));

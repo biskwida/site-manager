@@ -33,7 +33,6 @@ export function commentModeLabel(mode: unknown, digestHour: unknown, lang: Lang)
 
 /** The level of automatic replies (venue's comment_auto) in words. */
 export function commentAutoLabel(auto: unknown, lang: Lang): string {
-  if (auto === "thanks") return tr(lang, "на благодарности и похвали", "to thanks and praise");
   if (auto === "facts") return tr(lang, "на похвали и на въпроси за работно време, адрес, телефон и цени", "to praise and to questions about hours, address, phone and prices");
   if (auto === "most") return tr(lang, "на всичко без оплаквания, спам и неясни коментари", "to everything except complaints, spam and unclear comments");
   return tr(lang, "изключени", "off");

@@ -171,13 +171,13 @@ describe("adminCommentAction", () => {
   it("set_comment_auto changes the level at once, tells the owners, and shows in the overview", async () => {
     const t = await setup();
     expect(parseAdminCommentAction({ action: "set_comment_auto", auto: "facts" })).toEqual({ action: "set_comment_auto", auto: "facts" });
-    for (const auto of ["all", "", null, true]) expect(parseAdminCommentAction({ action: "set_comment_auto", auto })).toBeNull();
+    for (const auto of ["all", "thanks", "", null, true]) expect(parseAdminCommentAction({ action: "set_comment_auto", auto })).toBeNull();
     expect((await commentsOverview(t.store, t.venue, T0))?.auto).toBe("off");
-    expect(await adminCommentAction(t.d, t.venue, { action: "set_comment_auto", auto: "thanks" })).toMatchObject({ ok: true, status: "applied" });
-    expect(t.messenger.sent.at(-1)?.text).toBe("Автоматични отговори на коментари: на благодарности и похвали\n\n✅ Приложено от таблото.");
+    expect(await adminCommentAction(t.d, t.venue, { action: "set_comment_auto", auto: "facts" })).toMatchObject({ ok: true, status: "applied" });
+    expect(t.messenger.sent.at(-1)?.text).toBe("Автоматични отговори на коментари: на похвали и на въпроси за работно време, адрес, телефон и цени\n\n✅ Приложено от таблото.");
     const venue = await t.store.getVenue(t.venue.id);
-    expect((await commentsOverview(t.store, venue, T0))?.auto).toBe("thanks");
-    expect(await adminCommentAction(t.d, venue, { action: "set_comment_auto", auto: "thanks" })).toMatchObject({ ok: true, status: "unchanged" });
+    expect((await commentsOverview(t.store, venue, T0))?.auto).toBe("facts");
+    expect(await adminCommentAction(t.d, venue, { action: "set_comment_auto", auto: "facts" })).toMatchObject({ ok: true, status: "unchanged" });
   });
   async function batchOfThree(t: Awaited<ReturnType<typeof setup>>) {
     const [gosho] = await t.store.upsertComments(t.venue.id, [{ network: "instagram", post_ref: t.maria.post_ref, comment_id: "g-1", parent_id: null, author_id: "1786", author_name: "gosho", text: "Купи последователи тук", created_at: at(-5 * MIN).toISOString(), seen_at: T0.toISOString(), status: "new", post_caption: "Днешното предложение" }]);
@@ -289,7 +289,7 @@ describe("CommentsCard", () => {
   it("the levels of automatic replies: all four with their hints, the chosen one pressed, and a mark on an automatic reply", () => {
     for (const lang of ["bg", "en"] as const) {
       const html = render(lang, { ...overview, auto: "facts", answered: [{ ...overview.answered[0], auto: true }] });
-      for (const a of ["off", "thanks", "facts", "most"] as const) {
+      for (const a of ["off", "facts", "most"] as const) {
         expect(html).toContain(DICTS[lang][`admin.comments.auto.${a}`]);
         expect(html).toContain(DICTS[lang][`admin.comments.auto.${a}.hint`].replaceAll("'", "&#x27;"));
       }

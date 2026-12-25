@@ -122,8 +122,8 @@ describe("the tick", () => {
     expect(buttons(t)).toHaveLength(1);
   });
 
-  it("thanks: a ready line goes out once, the owner is told without buttons, and it can be undone but is not 'the last change'", async () => {
-    const t = await setup("thanks", { thanks: async () => "bg" });
+  it("a ready line goes out once, the owner is told without buttons, and it can be undone but is not 'the last change'", async () => {
+    const t = await setup("facts", { thanks: async () => "bg" });
     const c = t.say("Супер сте! ❤️");
     const r = await t.tick();
     expect(r.comments_auto_replied).toBe(1);
@@ -139,7 +139,7 @@ describe("the tick", () => {
   });
 
   it("undo 'last' in the chat skips it; undoing that very set removes the reply", async () => {
-    const t = await setup("thanks", { thanks: async () => "bg" });
+    const t = await setup("facts", { thanks: async () => "bg" });
     const c = t.say("Супер сте!");
     await t.tick();
     const member = (await t.store.findMember("tg:1001"))!;
@@ -156,7 +156,7 @@ describe("the tick", () => {
 
   it("what the check does not pass, or never sees, gets the usual proposal", async () => {
     const thanks = vi.fn(async () => null);
-    const t = await setup("thanks", { thanks });
+    const t = await setup("facts", { thanks });
     const ids = [t.say("Браво, пак студено"), t.say("Кога отваряте?"), t.say("Вижте evil.example")].map((c) => c.id);
     await t.tick();
     expect(thanks).toHaveBeenCalledTimes(1);
@@ -183,20 +183,27 @@ describe("the tick", () => {
   });
 
   it("the daily cap: the rest go to the owner", async () => {
-    const t = await setup("thanks", { thanks: async () => "bg" });
+    const t = await setup("facts", { thanks: async () => "bg" });
     for (let i = 0; i < AUTO_MAX_PER_DAY + 2; i++) t.say("Супер!");
     expect((await t.tick()).comments_auto_replied).toBe(AUTO_MAX_PER_DAY);
     expect(buttons(t)).toHaveLength(2);
   });
 
-  it("facts: the answer is written from the saved data and says it is automatic; on the first level the question waits", async () => {
-    for (const level of ["thanks", "facts"] as const) {
-      const fact = vi.fn(async () => ({ topic: "phone", lang: "bg" }) as const);
-      const t = await setup(level, { fact });
-      const c = t.say("Може ли телефон?");
-      await t.tick();
-      const phone = (await t.store.getVenue(t.venue.id)).phone;
-      expect([level, fact.mock.calls.length, t.under(c.id).map((x) => x.text)]).toEqual(level === "facts" ? [level, 1, [`Телефонът ни е: ${phone}${AUTO_NOTE.bg}`]] : [level, 0, []]);
+  it("facts: the answer is written from the saved data and says it is automatic; what is not saved, and any other question, waits", async () => {
+    const fact = vi.fn(async () => ({ topic: "phone", lang: "bg" }) as const);
+    const t = await setup("facts", { fact });
+    const phone = (await t.store.getVenue(t.venue.id)).phone;
+    const c = t.say("Може ли телефон?");
+    await t.tick();
+    expect(t.under(c.id).map((x) => x.text)).toEqual([`Телефонът ни е: ${phone}${AUTO_NOTE.bg}`]);
+    await t.store.updateVenue(t.venue.id, { phone: "" });
+    const missing = t.say("Пак ви питам за телефон");
+    fact.mockResolvedValueOnce({ topic: "phone", lang: "bg" }).mockResolvedValueOnce(null as never);
+    const other = t.say("Може ли с куче?", { ago: 4 * MIN });
+    await t.tick(at(20 * MIN));
+    for (const x of [missing, other]) {
+      expect(t.under(x.id)).toHaveLength(0);
+      expect((await t.row(x.id)).auto_reply).toBe(false);
     }
   });
 
@@ -221,7 +228,7 @@ describe("the tick", () => {
   });
 
   it("a paused venue posts nothing by itself", async () => {
-    const t = await setup("thanks", { thanks: async () => "bg" });
+    const t = await setup("facts", { thanks: async () => "bg" });
     await t.store.updateVenue(t.venue.id, { billing_status: "paused", plan: "both" });
     const c = t.say("Супер!");
     await t.tick(T0, { billing: { config: { billingEnabled: true } } as unknown as TickDeps["billing"] });
@@ -243,7 +250,7 @@ describe("the tick", () => {
   });
 
   it("two overlapping ticks post one reply", async () => {
-    const t = await setup("thanks", { thanks: async () => "bg" });
+    const t = await setup("facts", { thanks: async () => "bg" });
     const c = t.say("Супер!");
     await Promise.all([t.tick(), t.tick()]);
     expect(t.under(c.id)).toHaveLength(1);
@@ -251,7 +258,7 @@ describe("the tick", () => {
 
   it("digest: one line with the number at the digest hour; off: no message at all", async () => {
     for (const mode of ["digest", "off"] as const) {
-      const t = await setup("thanks", { thanks: async () => "bg" });
+      const t = await setup("facts", { thanks: async () => "bg" });
       await t.store.updateVenue(t.venue.id, { comment_mode: mode, comment_digest_hour: 9 });
       const before = t.messenger.sent.length;
       const c = t.say("Супер!");

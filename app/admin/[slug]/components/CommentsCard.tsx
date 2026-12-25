@@ -128,7 +128,7 @@ export function CommentsCard({ overview, post, tz }: { overview: CommentsOvervie
 
         <div className="mt-4 rounded-2xl bg-paper-deep p-4">
           <p id="comments-auto" className="text-sm font-semibold uppercase tracking-wide text-ink-soft">{t("admin.comments.autoLabel")}</p>
-          <div role="group" aria-labelledby="comments-auto" className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div role="group" aria-labelledby="comments-auto" className="mt-2 grid gap-2">
             {COMMENT_AUTO.map((a) => (
               <button key={a} type="button" disabled={busy !== null} aria-pressed={o.auto === a} aria-busy={busy === `auto:${a}`} onClick={() => void run(`auto:${a}`, { action: "set_comment_auto", auto: a })}
                 className={`min-h-11 rounded-2xl px-4 py-3 text-left transition disabled:opacity-60 ${o.auto === a ? "bg-accent text-white" : "bg-card text-ink ring-1 ring-ink/25 hover:bg-ink/5"}`}>

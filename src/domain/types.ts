@@ -477,8 +477,8 @@ export const NETWORK_NAMES: Readonly<Record<CommentNetwork, string>> = { faceboo
 export type CommentMode = "each" | "digest" | "off";
 export const COMMENT_MODES: readonly CommentMode[] = ["each", "digest", "off"];
 /** Which comments are answered without asking the owner; each level includes the ones before it (src/social/comments-auto.ts). */
-export type CommentAuto = "off" | "thanks" | "facts" | "most";
-export const COMMENT_AUTO: readonly CommentAuto[] = ["off", "thanks", "facts", "most"];
+export type CommentAuto = "off" | "facts" | "most";
+export const COMMENT_AUTO: readonly CommentAuto[] = ["off", "facts", "most"];
 export type ModerateAction = "hide" | "unhide" | "delete";
 /** `after` of a social_reply row (entity_id = Meta's comment id); undo swaps it into `before` and the adapter deletes the reply. */
 export interface SocialReplyRow {
