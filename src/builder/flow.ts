@@ -209,6 +209,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
   if (m.kind === "voice") {
     const c = copy(baseLang(member.lang));
     if (!d.transcribe) {
+      console.error("[builder] voice note refused: STT_API_KEY is not set");
       await say(builderCopy(baseLang(member.lang)).textPlease);
       return;
     }
@@ -216,6 +217,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
       if (!m.media) throw new Error("no media");
       const dl = await m.media.download();
       text = (await d.transcribe(dl.bytes, member.lang, audioContentType(dl.contentType, dl.name))).text.trim();
+      if (!text) console.error("[builder] voice failed: empty transcript");
     } catch (e) {
       console.error(`[builder] voice failed: ${e instanceof Error ? e.message : String(e)}`);
       text = "";
