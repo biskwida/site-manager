@@ -273,6 +273,19 @@ describe("handleInbound", () => {
     expect(texts(messenger)[0]).toBe("🎤 Чух: „Капучиното става три и двайсет“");
     expect(messenger.raw[0]).toBe("🎤 Чух: „⟦Капучиното става три и двайсет⟧“"); // the owner's words stay as heard in any language
   });
+  it("answers and logs a voice note with no media, and one sent while voice is off", async () => {
+    const errs: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { errs.push(a.join(" ")); };
+    try {
+      const { d, runs, messenger } = await setup();
+      await handleInbound({ ...d, transcribe: async () => ({ text: "x", lang: null }) }, { chatRef: "tg:1001", kind: "voice" });
+      await handleInbound({ ...d, transcribe: null }, { chatRef: "tg:1001", kind: "voice" });
+      expect(runs).toHaveLength(0);
+      expect(texts(messenger)).toEqual(["Не успях да разпозная записа. Опитайте отново или го напишете.", "Гласовите съобщения не са включени на този сървър. Моля, напишете го."]);
+    } finally { console.error = orig; }
+    expect(errs).toEqual(["[bot] voice failed: no media", "[bot] voice note refused: STT_API_KEY is not set"]);
+  });
   it("guesses the voice type from the file name when the download's content type is uninformative", async () => {
     const seen: string[] = [];
     const { d } = await setup({ transcribe: async (_b, _s, ct) => { seen.push(ct ?? ""); return { text: "x", lang: null }; } });

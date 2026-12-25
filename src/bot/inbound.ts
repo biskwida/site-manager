@@ -579,6 +579,7 @@ async function handleVideo(d: BotDeps, stored: Member, m: InboundMessage) {
 async function handleVoice(d: BotDeps, member: Member, m: InboundMessage) {
   const c = copy(baseLang(member.lang));
   if (!d.transcribe) {
+    console.error("[bot] voice note refused: STT_API_KEY is not set");
     await d.messenger.send(member.chat_ref, c.voiceUnavailable);
     return;
   }
@@ -598,6 +599,7 @@ async function handleVoice(d: BotDeps, member: Member, m: InboundMessage) {
     return;
   }
   if (!text) {
+    console.error("[bot] voice failed: empty transcript");
     await d.messenger.send(member.chat_ref, c.voiceFailed);
     return;
   }
