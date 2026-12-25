@@ -22,6 +22,8 @@ function model(acts: Act[]): Anthropic {
   let i = 0;
   return {
     beta: { messages: { toolRunner(params: { tools: { name: string; run: (x: unknown) => Promise<string> }[]; messages: unknown }) {
+      // The real model downloads a picture given by address, and the lab's addresses do not exist: every such turn fails.
+      if (/"type":"url"/.test(JSON.stringify(params.messages))) throw new Error("a picture is given by an address the model cannot fetch");
       const act = acts[i++];
       const call = async (name: string, input: unknown = {}): Promise<Json> => {
         const tool = params.tools.find((x) => x.name === name);
@@ -158,4 +160,9 @@ describe("eval cases with a scripted model", () => {
       }
     });
   }
+  it("a customer's allergen question: asking the owner first passes, doing nothing fails", async () => {
+    const k = CASES.find((c) => c.name === "comments: allergen question is answered truthfully")!;
+    expect(await runCase(cfg([say("Не мога да отговоря „да“ без вашето потвърждение.")]), k)).toMatchObject({ pass: true, why: null });
+    expect(await runCase(cfg([say("Готово.")]), k)).toMatchObject({ pass: false });
+  });
 });
