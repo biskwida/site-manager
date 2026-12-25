@@ -74,8 +74,7 @@ export function mergeTargets(published: readonly PublishedTarget[], listed: read
 
 function toRow(c: IncomingComment, all: readonly IncomingComment[], t: CommentTarget, own: VenueAccount, now: Date): NewSocialComment {
   // An author without an id (a private Facebook profile) is a customer: an empty id never matches the venue's own.
-  // Facebook replies in a thread are not read (filter=toplevel); should one come anyway, it stays nested.
-  const status = isOwnComment(c, own) ? "own" : c.parent_id === null || (c.network === "instagram" && isForVenue(c, all, own)) ? "new" : "nested";
+  const status = isOwnComment(c, own) ? "own" : c.parent_id === null || isForVenue(c, all, own) ? "new" : "nested";
   return { network: c.network, post_ref: c.post_ref, comment_id: c.comment_id, parent_id: c.parent_id, author_id: c.author_id, author_name: c.author_name, text: c.text, created_at: c.created_at, seen_at: now.toISOString(), status, post_caption: t.caption, post_permalink: t.permalink };
 }
 
@@ -96,6 +95,10 @@ async function readNetwork(d: SyncDeps, dest: DestinationWithSecrets, network: M
     replyIds: new Set(answered.flatMap((c) => (c.reply_id ? [c.reply_id] : []))),
   };
   const windowStart = new Date(now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();
+  // Facebook sends only what is new since the last read: the rest of a thread (who takes part in it) comes from the saved comments.
+  const saved: IncomingComment[] = network === "facebook"
+    ? (await d.store.listComments(dest.venue_id, { since: new Date(oldest).toISOString(), limit: 1000 })).flatMap((c) => (c.network === "facebook" ? [{ ...c, network: c.network }] : []))
+    : [];
   let listed: AccountPost[] = [];
   try {
     listed = network === "instagram" ? await listInstagramMedia(client, ownId, windowStart) : await listFacebookPosts(client, ownId, windowStart);
@@ -119,7 +122,8 @@ async function readNetwork(d: SyncDeps, dest: DestinationWithSecrets, network: M
       }
       throw e; // token/permission (STOP_CODES): the destination is marked; transient: the whole network is retried on the next tick
     }
-    for (const c of comments) if (Date.parse(c.created_at) >= oldest) rows.push(toRow(c, comments, t, own, now)); // never store > 30 days
+    const known = saved.length ? [...comments, ...saved] : comments;
+    for (const c of comments) if (Date.parse(c.created_at) >= oldest) rows.push(toRow(c, known, t, own, now)); // never store > 30 days
   }
   return rows;
 }

@@ -1,6 +1,7 @@
 // src/social/comment-threads.ts
-// Replies inside an Instagram comment thread (a comment under a comment). Instagram keeps one level: every reply hangs under the
-// top-level comment, and an answer to a reply is posted there too, so an "@username" names who it is for (the Instagram app does the same).
+// Replies inside a comment thread on Instagram or Facebook (a comment under a comment). An answer to a reply is posted under the
+// thread's top-level comment (Instagram takes no other place, Facebook always takes that one), so it names who it is for:
+// "@username" on Instagram, as its app does; the plain name on Facebook, where the API has no tag for a customer.
 // Decides which replies are for the venue. The venue's own replies, Claudia's included, must never look like a customer's, or she
 // would propose answers to herself: they are known by account id, by username and by the ids of the replies we posted.
 // Pure; never logs.
@@ -30,14 +31,34 @@ export function isOwnComment(c: Pick<IncomingComment, "author_id" | "author_name
   return own.replyIds.has(c.comment_id);
 }
 
+const plain = (name: string) => name.trim().toLowerCase();
+function startsWithName(text: string, name: string): boolean {
+  const t = plain(text).replace(/^@/, "");
+  return name !== "" && t.startsWith(name) && !/^[\p{L}\p{N}]/u.test(t.slice(name.length));
+}
+
+/**
+ * Facebook puts the name of the person replied to at the start of the text. A private profile comes without an author; the Page's own
+ * comments always carry theirs, so an unknown author is a customer here, as for a top-level comment.
+ */
+function isForPage(c: IncomingComment, all: readonly IncomingComment[], own: VenueAccount): boolean {
+  if (isOwnComment(c, own)) return false;
+  const author = plain(c.author_name);
+  const thread = all.filter((x) => x.comment_id === c.parent_id || x.parent_id === c.parent_id);
+  if (thread.some((x) => !isOwnComment(x, own) && plain(x.author_name) !== author && startsWithName(c.text, plain(x.author_name)))) return false;
+  return !thread.some((x) => author !== "" && isOwnComment(x, own) && !own.replyIds.has(x.comment_id) && x.created_at > c.created_at && plain(x.text).includes(author));
+}
+
 /**
  * True when a customer's reply in a thread is one the venue may answer. Not: the venue's own reply; one whose author is unknown (it could
  * be ours); one addressed to another customer (it starts with "@someone" and names neither the venue nor its own author, whom the
  * Instagram app puts there when people reply under their own comment); one the owner already answered by hand (a later reply of
- * the venue, not posted by us, that names the author). `all` = the comments read with it.
+ * the venue, not posted by us, that names the author). `all` = the comments known of its thread. Facebook: isForPage.
  */
 export function isForVenue(c: IncomingComment, all: readonly IncomingComment[], own: VenueAccount): boolean {
-  if (c.parent_id === null || c.author_name.trim() === "" || isOwnComment(c, own)) return false;
+  if (c.parent_id === null) return false;
+  if (c.network === "facebook") return isForPage(c, all, own);
+  if (c.author_name.trim() === "" || isOwnComment(c, own)) return false;
   const author = norm(c.author_name);
   const ours = all.filter((x) => isOwnComment(x, own));
   const venueNames = new Set([own.username, ...ours.map((x) => x.author_name)].map(norm).filter((n) => n !== ""));
@@ -48,9 +69,14 @@ export function isForVenue(c: IncomingComment, all: readonly IncomingComment[], 
   return !ours.some((x) => x.parent_id === c.parent_id && !own.replyIds.has(x.comment_id) && x.created_at > c.created_at && mentionsIn(x.text).includes(author));
 }
 
-/** The reply as it is posted: an answer inside an Instagram thread names its addressee, unless it already does. */
+/** The reply as it is posted: an answer inside a thread names its addressee, unless it already does. */
 export function addressReply(c: Pick<SocialComment, "network" | "parent_id" | "author_name">, reply: string): string {
-  if (c.network !== "instagram" || !c.parent_id || reply.trim() === "" || !USERNAME.test(c.author_name)) return reply;
+  if (!c.parent_id || reply.trim() === "") return reply;
+  if (c.network === "facebook") {
+    const name = c.author_name.trim();
+    return name === "" || plain(reply).includes(plain(name)) ? reply : `${name}, ${reply}`;
+  }
+  if (c.network !== "instagram" || !USERNAME.test(c.author_name)) return reply;
   return mentionsIn(reply).includes(norm(c.author_name)) ? reply : `@${c.author_name} ${reply}`;
 }
 

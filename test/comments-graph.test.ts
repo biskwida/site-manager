@@ -58,12 +58,12 @@ describe("fetchInstagramComments", () => {
 });
 
 describe("fetchFacebookComments", () => {
-  it("asks for top-level comments newest first, with since as unix seconds, and tolerates a missing from", async () => {
+  it("asks for the comments of every level newest first, with since as unix seconds, and tolerates a missing from", async () => {
     const { f, calls } = scripted(FB_PAYLOAD);
     const out = await fetchFacebookComments(new GraphClient(FB_GRAPH, "PAGETOKEN", f), "123", "2026-10-01T00:00:00.000Z");
     const url = new URL(calls[0].url);
     expect(url.pathname).toBe("/v25.0/123/comments");
-    expect(url.searchParams.get("filter")).toBe("toplevel");
+    expect(url.searchParams.get("filter")).toBe("stream");
     expect(url.searchParams.get("order")).toBe("reverse_chronological");
     expect(url.searchParams.get("fields")).toBe("id,message,from,created_time,parent");
     expect(url.searchParams.get("limit")).toBe("50");
@@ -187,10 +187,10 @@ describe("replies and moderation against the fake Meta server", () => {
     const postId = await fbPost(meta, page);
     const mediaId = await igMedia(meta, ig);
     const c1 = meta.addFacebookComment(postId, { message: "Great place!", from_id: "77", from_name: "Ivan Petrov" });
-    meta.addFacebookComment(postId, { message: "nested", parent_id: c1.id });
+    const deep = meta.addFacebookComment(postId, { message: "nested", from_id: "78", from_name: "Maria", parent_id: c1.id });
     const c2 = meta.addInstagramComment(mediaId, { text: "Имате ли безглутенови?", from_id: "1784", username: "maria.k" });
     const fbList = await fetchFacebookComments(fb, postId);
-    expect(fbList.map((c) => [c.comment_id, c.parent_id, c.author_name])).toEqual([[c1.id, null, "Ivan Petrov"]]); // toplevel only
+    expect(fbList.map((c) => [c.comment_id, c.parent_id, c.author_name])).toEqual(expect.arrayContaining([[c1.id, null, "Ivan Petrov"], [deep.id, c1.id, "Maria"]]));
     const igList = await fetchInstagramComments(igc, mediaId);
     expect(igList.map((c) => [c.comment_id, c.parent_id])).toEqual([[c2.id, null]]);
 

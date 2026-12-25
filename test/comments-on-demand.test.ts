@@ -71,7 +71,7 @@ describe("list_comments: the live read", () => {
     expect((r.comments as { author: string }[]).map((c) => c.author).sort()).toEqual(["Ivan", "maria.k"]);
     const byStatus = Object.fromEntries((await t.store.listComments(t.venue.id)).map((c) => [c.text, c.status]));
     expect(byStatus).toMatchObject({ "@maria.k и аз питам": "nested", "Елате!": "own", "Кога отваряте?": "new", Super: "new" });
-    expect(byStatus).not.toHaveProperty("Thanks!"); // Facebook's top-level filter leaves the nested reply unread
+    expect(byStatus["Thanks!"]).toBe("own");
   });
 
   it("a second call within 60 seconds does not read Meta again; after 60 seconds it does", async () => {

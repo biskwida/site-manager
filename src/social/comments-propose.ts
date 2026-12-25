@@ -94,7 +94,7 @@ export function commentChanges(items: CommentSetItem[]): Change[] {
     }
     // permalink is stored as null when Meta gave none (the row keeps a fixed shape for the adapter and the dashboard).
     const row: Omit<SocialReplyRow, "permalink"> & { permalink: string | null } = { network: c.network, comment_id: c.comment_id, post_ref: c.post_ref, author_name: c.author_name, comment_text: c.text, reply_text: it.reply_text ?? "", permalink: c.post_permalink };
-    if (c.network === "instagram" && c.parent_id) row.parent_id = c.parent_id;
+    if (c.parent_id) row.parent_id = c.parent_id;
     if (isReview(c) && typeof c.rating === "number") row.rating = c.rating;
     return { position, op: "social_reply", entity: "social_reply", entity_id: c.comment_id, before: null, after: row as unknown as Change["after"] };
   });

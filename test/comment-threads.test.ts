@@ -131,6 +131,72 @@ describe("a conversation under an Instagram post", () => {
   });
 });
 
+describe("a conversation under a Facebook post", () => {
+  async function page() {
+    const v = await connectedVenue({ instagram: false });
+    const { fbPostId } = await v.publishPost(["facebook_post"]);
+    const deps = { store: v.store, messenger: v.messenger, now: () => T0, draft: async () => ({ reply: "Да, елате!", kind: "question" as const, fallback: false }) };
+    const say = (message: string, ms: number, from_name = "Мария Иванова", parent_id?: string) => v.meta.addFacebookComment(fbPostId!, { message, from_id: from_name ? `id-${from_name}` : "", from_name, parent_id, created: at(ms) });
+    const poll = async (now: Date) => pollVenueComments(v.d, await v.store.getVenue(v.venue.id), now);
+    const propose = async () => (await proposeForComments(deps, await v.store.getVenue(v.venue.id), await v.store.listComments(v.venue.id, { status: ["new"] }), { mode: "each" })).sets;
+    const status = async (id: string) => (await v.store.findComment(v.venue.id, id))?.status;
+    const posted = () => [...v.meta.comments.values()].filter((x) => x.from_id === v.page.id && !x.deleted).map((x) => [x.parent_id, x.text]);
+    return { ...v, say, poll, propose, status, posted };
+  }
+
+  it("answers a reply, also one under another reply, below the top comment and by name; never her own", async () => {
+    const t = await page();
+    const top = t.say("Имате ли супа?", -20 * MIN);
+    await t.poll(T0);
+    await t.store.applyChangeSet((await t.propose())[0].id, T0.toISOString());
+    expect(t.posted()).toEqual([[top.id, "Да, елате!"]]);
+    const ours = [...t.meta.comments.values()].find((x) => x.from_id === t.page.id)!;
+    // Only what is new since the last read comes back: the reply hangs under ours.
+    const deep = t.say("А в събота?", 21 * MIN, "Мария Иванова", ours.id);
+    await t.poll(at(40 * MIN));
+    expect(await t.status(ours.id)).toBe("own");
+    const sets = await t.propose();
+    expect(sets.map((s) => s.changes[0].entity_id)).toEqual([deep.id]);
+    expect(t.posted()).toHaveLength(1);
+    await t.store.applyChangeSet(sets[0].id, at(41 * MIN).toISOString());
+    expect(t.posted()[1]).toEqual([top.id, "Мария Иванова, Да, елате!"]);
+    for (const m of [60, 80]) {
+      await t.poll(at(m * MIN));
+      expect(await t.propose()).toEqual([]);
+    }
+  });
+
+  it("leaves replies between customers, takes one from a private profile", async () => {
+    const t = await page();
+    const top = t.say("Имате ли супа?", -20 * MIN);
+    await t.poll(T0);
+    const between = t.say("Мария Иванова да отидем заедно", 16 * MIN, "Петър Петров", top.id);
+    const hidden = t.say("А десерти?", 17 * MIN, "", top.id);
+    await t.poll(at(20 * MIN));
+    expect([await t.status(between.id), await t.status(hidden.id)]).toEqual(["nested", "new"]);
+  });
+
+  it("posts nothing for a deleted reply, and does not post twice after a lost answer", async () => {
+    const t = await page();
+    const top = t.say("Имате ли супа?", -20 * MIN);
+    const gone = t.say("А десерти?", -10 * MIN, "Петър Петров", top.id);
+    const kept = t.say("А в събота?", -9 * MIN, "Анна Донева", top.id);
+    await t.poll(T0);
+    const sets = await t.propose();
+    const setOf = (id: string) => sets.find((s) => s.changes[0].entity_id === id)!.id;
+    t.meta.comments.get(gone.id)!.deleted = true;
+    await t.store.applyChangeSet(setOf(gone.id), T0.toISOString());
+    expect([t.posted(), await t.status(gone.id)]).toEqual([[], "expired"]);
+    t.meta.dropResponse = (call) => call.method === "POST" && call.path.endsWith("/comments");
+    await t.store.applyChangeSet(setOf(kept.id), T0.toISOString());
+    t.meta.dropResponse = null;
+    t.meta.comments.get(kept.id)!.deleted = true; // and the customer deletes it meanwhile: our reply is still found
+    await runPendingSyncs(t.d, { now: at(60 * MIN) });
+    expect(t.posted()).toHaveLength(1);
+    expect(await t.status(kept.id)).toBe("replied");
+  });
+});
+
 it("the drafting prompt carries the thread and marks the comment to answer", async () => {
   let sent = { system: "", user: "" };
   const client = { beta: { messages: { create: async (p: { system: string; messages: { content: { text: string }[] }[] }) => ((sent = { system: p.system, user: p.messages[0].content[0].text }), { stop_reason: "end_turn", content: [{ type: "text", text: '{"reply":"От 9.","kind":"question"}' }] }) } } };

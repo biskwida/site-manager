@@ -8,7 +8,7 @@
 // Google reviews (the Google adapter) take their own branch: a reply is a PUT on the review, which replaces any earlier reply,
 // so a retry simply PUTs again; an undo DELETEs it; there is no moderation.
 import type { CommentNetwork, ModerateAction } from "../domain/types";
-import { checkInstagramComment, deleteReply, findOwnReply, moderateFacebook, moderateInstagram, replyFacebook, replyInstagram } from "../social/comments-graph";
+import { checkInstagramComment, deleteReply, facebookThreadRoot, findOwnReply, moderateFacebook, moderateInstagram, replyFacebook, replyInstagram } from "../social/comments-graph";
 import { deleteReviewReply, GoogleApiError, GoogleClient, putReviewReply } from "./google-api";
 import { GraphClient, MetaApiError } from "./meta-graph";
 import { commentNetworkOf, commentResultIn, type CommentResult } from "./social-common";
@@ -50,10 +50,20 @@ export async function pushCommentChanges(ctx: PushContext, network: CommentNetwo
       if (c.after) {
         if (done.replied.has(id)) continue;
         const text = typeof c.after.reply_text === "string" ? c.after.reply_text : "";
-        // An answer to a reply in an Instagram thread goes under the thread's top-level comment.
-        const threadId = network === "instagram" && typeof c.after.parent_id === "string" && c.after.parent_id ? c.after.parent_id : null;
-        const under = threadId ?? id;
+        // An answer to a reply in a thread goes under the thread's top-level comment.
+        const threadId = typeof c.after.parent_id === "string" && c.after.parent_id ? c.after.parent_id : null;
+        let under = threadId ?? id;
         try {
+          let goneNow: unknown = null;
+          if (threadId && network === "facebook") {
+            try {
+              under = await facebookThreadRoot(client, id);
+            } catch (e) {
+              // Deleted since an attempt whose answer was lost: our reply may still be there, so look for it below, but post nothing.
+              if (!isGone(e) || !done.attempted.has(id)) throw e;
+              goneNow = e;
+            }
+          }
           if (done.attempted.has(id)) {
             // An earlier attempt sent this reply without a confirmed id: look before replying again.
             const found = await findOwnReply(client, network, under, ownId, text);
@@ -62,14 +72,15 @@ export async function pushCommentChanges(ctx: PushContext, network: CommentNetwo
               await save();
               continue;
             }
+            if (goneNow) throw goneNow;
           } else {
             acc.attempted.push(id);
             done.attempted.add(id);
             await save();
           }
           // The top-level comment can still be there when the reply itself was deleted: nobody is answered then.
-          if (threadId) await checkInstagramComment(client, id);
-          markReplied(id, network === "instagram" ? await replyInstagram(client, under, text) : await replyFacebook(client, id, text));
+          if (threadId && network === "instagram") await checkInstagramComment(client, id);
+          markReplied(id, network === "instagram" ? await replyInstagram(client, under, text) : await replyFacebook(client, under, text));
         } catch (e) {
           if (!isGone(e)) throw e;
           markGone(id);
