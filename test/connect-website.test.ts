@@ -110,6 +110,13 @@ describe("connect_website → WordPress one-tap approve", () => {
     const decision = await handleDecision({ store, messenger, now: () => T0 }, "tg:1001", "apply", String(edit.change_set_id));
     expect(decision.edit?.full).toContain("WordPress: обновено ✅");
     expect(wp.pages.get(2)!.content).toBe("<!-- wp:paragraph --><p>We bake banitsa and kozunak every morning.</p><!-- /wp:paragraph -->");
+    // A shop price is proposed in the shop's own currency.
+    wp.currency = "USD";
+    const price = await call(wpTools, "wp_edit_product", { summary_bg: "x", summary_en: "x", product_id: 18, patch: { regular_price: "14.50" } });
+    expect(String(price.preview)).toContain("12.00 USD");
+    expect(String(price.shop_currency)).toMatch(/^USD/);
+    await handleDecision({ store, messenger, now: () => T0 }, "tg:1001", "cancel", String(price.change_set_id));
+    wp.currency = null;
     // An Elementor page whose data the site hides: the owner hears about the plugin.
     const el = await call(wpTools, "wp_edit_page", { summary_bg: "x", summary_en: "x", page_id: 5, replacements: [{ find: "jazz", replace: "blues" }] });
     expect(el.error).toMatch(/Elementor/);

@@ -33,7 +33,7 @@ function pageTitle(b: Row, a: Row, id: string): string {
 }
 
 const MARKUP = /<[a-z!/]|\{\{sm_media_/i;
-const urls = (s: string): string[] => [...s.matchAll(/\b(?:href|src)="([^"]+)"/gi)].map((m) => m[1]).filter((u) => !u.startsWith("{{"));
+const attrs = (s: string, name: "href" | "src"): string[] => [...s.matchAll(new RegExp(`\\b${name}="([^"]+)"`, "gi"))].map((m) => m[1]);
 
 /** What a replacement changes for a visitor, without page code: the text, the photos and the links it adds. */
 function replacementLines(find: string, replace: string, lang: Lang, q: (s: string) => string): string[] {
@@ -43,9 +43,10 @@ function replacementLines(find: string, replace: string, lang: Lang, q: (s: stri
   const [from, to] = [visible(find), visible(replace)];
   const lines: string[] = [];
   if (from !== to) lines.push(!from ? `  ${tr(lang, "добавя", "adds")}: ${q(to)}` : !to ? `  ${tr(lang, "премахва", "removes")}: ${q(from)}` : `  ${q(from)} → ${q(to)}`);
-  if (/\{\{sm_media_url:/.test(replace)) lines.push(from && to ? `  ${tr(lang, "добавя снимка до", "adds a photo next to")} ${q(from)}` : `  ${tr(lang, "добавя снимка", "adds a photo")}`);
-  const known = urls(find);
-  for (const u of urls(replace)) if (!known.includes(u)) lines.push(`  ${tr(lang, "нов адрес", "new address")}: ${clip(u, 100)}`);
+  const added = (name: "href" | "src") => attrs(replace, name).filter((u) => !attrs(find, name).includes(u));
+  // A photo just sent, or one that is already on the site.
+  if (added("src").length > 0) lines.push(from && to ? `  ${tr(lang, "добавя снимка до", "adds a photo next to")} ${q(from)}` : `  ${tr(lang, "добавя снимка", "adds a photo")}`);
+  for (const u of added("href")) lines.push(`  ${tr(lang, "нов адрес", "new address")}: ${clip(u, 100)}`);
   return lines.length ? lines : [`  ${tr(lang, "променя оформлението, не текста", "changes the layout, not the text")}`];
 }
 
@@ -98,8 +99,9 @@ export function wpPreviewLines(c: Change, lang: Lang): string[] {
       const name = str(a.product_name) || str(b.product_name) || `#${c.entity_id}`;
       const lines = [`• WordPress: ${tr(lang, "продукт", "product")} ${named(name)}`];
       for (const k of Object.keys(a)) {
-        if (k === "product_name" || str(a[k]) === str(b[k])) continue;
-        lines.push(`  ${PRODUCT_FIELD[k]?.[lang] ?? k}: ${q(str(b[k]))} → ${q(str(a[k]))}`);
+        if (k === "product_name" || k === "currency" || str(a[k]) === str(b[k])) continue;
+        const price = (v: unknown) => q(k.endsWith("_price") && str(v) && str(a.currency) ? `${str(v)} ${str(a.currency)}` : str(v));
+        lines.push(`  ${PRODUCT_FIELD[k]?.[lang] ?? k}: ${price(b[k])} → ${price(a[k])}`);
       }
       return lines;
     }

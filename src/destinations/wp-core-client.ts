@@ -156,9 +156,9 @@ export class WpCoreClient implements WpApi {
     const [products, currency] = woocommerce
       ? await Promise.all([
           this.optional(() => this.call<Json[]>("GET", "/wc/v3/products", { query: { per_page: 50 } }), [] as Json[]),
-          this.optional(() => this.call<Json>("GET", "/wc/v3/data/currencies/current"), {} as Json),
+          this.currency(),
         ])
-      : [[] as Json[], {} as Json];
+      : [[] as Json[], undefined];
     const menuCounts = await Promise.all(menus.map((m) => this.optional(() => this.call<Json[]>("GET", "/wp/v2/menu-items", { query: { menus: Number(m.id), per_page: 100, context: "edit" } }).then((r) => r.length), 0)));
     const frontId = settings.show_on_front === "page" ? Number(settings.page_on_front) || 0 : 0;
     const theme = themes[0];
@@ -175,7 +175,7 @@ export class WpCoreClient implements WpApi {
       menus: menus.map((m, i) => ({ id: Number(m.id), name: String(m.name ?? ""), locations: Array.isArray(m.locations) ? (m.locations as string[]) : [], count: menuCounts[i] })),
       options: this.optionsFrom(settings),
       woocommerce,
-      ...(typeof currency.code === "string" ? { currency: currency.code } : {}),
+      ...(currency ? { currency } : {}),
       products: products.map((p) => { const x = this.productFrom(p); return { id: x.id, name: x.name, regular_price: x.regular_price, sale_price: x.sale_price, stock_status: x.stock_status }; }),
       connected_user: me ? { id: me.id, login: me.login } : null,
     };
@@ -373,8 +373,14 @@ export class WpCoreClient implements WpApi {
     };
   }
 
+  private async currency(): Promise<string | undefined> {
+    const c = await this.optional(() => this.call<Json>("GET", "/wc/v3/data/currencies/current"), {} as Json);
+    return typeof c.code === "string" ? c.code : undefined;
+  }
+
   async product(id: number): Promise<WpProduct> {
-    return this.productFrom(await this.call<Json>("GET", `/wc/v3/products/${id}`));
+    const [p, currency] = await Promise.all([this.call<Json>("GET", `/wc/v3/products/${id}`), this.currency()]);
+    return { ...this.productFrom(p), ...(currency ? { currency } : {}) };
   }
 
   async setProduct(id: number, patch: WpProductPatch): Promise<{ id: number; before: WpProduct; after: WpProduct }> {

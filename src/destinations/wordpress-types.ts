@@ -14,7 +14,7 @@ export type WpOptionKey = keyof WpOptions;
 export interface WpMenuItem { id: number; title: string; url: string; parent_index: number | null; position: number; type: "custom" | "post_type"; object_id: number | null; /** Core REST only: the linked object type ("page", "post", "category"). */ object?: string }
 export interface WpMenuItemInput { title: string; url: string; parent_index?: number | null; type?: "custom" | "post_type"; object_id?: number | null; object?: string }
 export interface WpMenu { id: number; name: string; locations: string[]; items: WpMenuItem[] }
-export interface WpProduct { id: number; name: string; regular_price: string; sale_price: string; stock_status: "instock" | "outofstock" | "onbackorder"; description: string; short_description: string; url: string }
+export interface WpProduct { id: number; name: string; regular_price: string; sale_price: string; stock_status: "instock" | "outofstock" | "onbackorder"; description: string; short_description: string; url: string; /** The shop's currency code; core REST only, absent when unknown. */ currency?: string }
 export type WpProductPatch = Partial<Pick<WpProduct, "name" | "regular_price" | "sale_price" | "stock_status" | "description" | "short_description">>;
 export interface WpSiteInfo {
   name: string; description: string; url: string; home_url: string; wp_version: string; plugin_version: string; locale: string; timezone: string;

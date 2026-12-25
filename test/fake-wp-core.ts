@@ -126,6 +126,7 @@ export class FakeWpCore {
       return new Response("", { status: 200 });
     }
     if (this.currency && route === "/wc/v3/products") return json([{ id: 18, name: "Beans", regular_price: "12.00" }]);
+    if (this.currency && route === "/wc/v3/products/18") return json({ id: 18, name: "Beans", regular_price: "12.00" });
     if (this.currency && route === "/wc/v3/data/currencies/current") return json({ code: this.currency });
     if (route === "/wp/v2/themes") return json([{ name: { raw: "Twenty" }, stylesheet: "twenty" }]);
     return json({ code: "rest_no_route", message: "No route was found." }, 404);
