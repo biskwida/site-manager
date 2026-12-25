@@ -10,7 +10,7 @@ import { baseLang } from "../domain/format";
 import type { Lang, Venue } from "../domain/types";
 import { localDate, localTime } from "../time";
 import { COMMENT_POST_WINDOW_MS } from "./comments-poll";
-import { proposeForComments, reachableOwners, type ProposeDeps } from "./comments-propose";
+import { needsNoReply, proposeForComments, reachableOwners, type ProposeDeps } from "./comments-propose";
 
 export function digestDue(venue: Pick<Venue, "comment_mode" | "comment_digest_hour" | "last_comment_digest_at" | "tz">, now: Date): boolean {
   if (venue.comment_mode !== "digest") return false;
@@ -50,7 +50,7 @@ export async function runCommentDigests(d: ProposeDeps, o: { venueId?: string; n
     }
     try {
       const since = new Date(o.now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();
-      const fresh = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => c.network !== "google");
+      const fresh = (await d.store.listComments(venue.id, { status: ["new"], since })).filter((c) => c.network !== "google" && !needsNoReply(c));
       if (fresh.length === 0) {
         out.skipped.push(venue.id); // nothing today yet: the day stays open
         continue;

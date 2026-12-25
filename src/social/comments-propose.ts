@@ -308,18 +308,45 @@ export async function createCommentSet(d: CommentSetDeps, venue: Venue, raw: Com
   return { set: await d.store.getChangeSet(cs.id), sent: Object.keys(refs), deferred: false, limited: false };
 }
 
+/** Drafted already, as one that needs no answer: it stays `new` on the dashboard and in list_comments, and is not proposed again. */
+export const needsNoReply = (c: Pick<SocialComment, "draft_kind" | "draft_text">) => c.draft_kind === "none" && !c.draft_text?.trim();
+
+const QUIET_LISTED = 5;
+export function noReplyNeededText(comments: SocialComment[], lang: Lang): string {
+  const lines = comments.slice(0, QUIET_LISTED).map((c) => `• ${author(c, lang)} (${networkName(c)}): ${quote(keep(excerpt(c.text, BATCH_COMMENT_MAX)), lang)}`);
+  const rest = comments.length - QUIET_LISTED;
+  if (rest > 0) lines.push(tr(lang, `• и още ${rest}`, `• and ${rest} more`));
+  const one = comments.length === 1;
+  return [
+    tr(lang, one ? "💬 Нов коментар, който според мен не се нуждае от отговор:" : "💬 Нови коментари, които според мен не се нуждаят от отговор:", one ? "💬 A new comment that I think needs no reply:" : "💬 New comments that I think need no reply:"),
+    ...lines,
+    "",
+    tr(lang, "Ако искате да отговоря, напишете ми какво.", "If you want me to reply, tell me what to say."),
+  ].join("\n");
+}
+
+/** One message, once, to the owners who can be reached now; the comments wait on the dashboard either way. Never throws. */
+async function tellNoReplyNeeded(d: ProposeDeps, venue: Venue, comments: SocialComment[], now: Date): Promise<void> {
+  try {
+    for (const m of (await reachableOwners(d.store, venue.id, now)).reachable) await d.messenger.send(m.chat_ref, noReplyNeededText(comments, baseLang(m.lang)), { proactive: true });
+  } catch (e) {
+    log(d, `[comments] venue ${venue.id}: no-reply note failed: ${e instanceof Error ? e.name : "error"}`);
+  }
+}
+
 /**
  * Drafts a reply for every new comment, replies in a thread included (a stored draft is reused: a held comment is not drafted twice) and proposes.
  * `batch` makes batch sets for all (the digest, "answer the unanswered comments"), split by splitCommentItems. `each` makes one
  * set per comment, except that comments held earlier (deferred) that become sendable together go out as batch sets (a single
  * held one as its own set). Comments that gave up after HOLD_MAX_ATTEMPTS failed sends are skipped until an owner writes.
+ * A comment that needs no answer (kind "none") is only told to the owners, once.
  * Spam or abuse becomes a hide proposal (by the draft's kind, never by an empty reply). When the comment limit is reached a
  * batch tells the reachable owners once; `each` only logs.
  * A Google review always gets a set of its own (held or not, in either mode), is drafted with its stars and, after an edit,
  * the earlier reply (draft_text while draft_kind is null), and is never moderated: whatever the kind, it gets a reply.
  */
 export async function proposeForComments(d: ProposeDeps, venue: Venue, comments: SocialComment[], o: { mode: "each" | "batch" }): Promise<{ sets: ChangeSet[]; deferred: number; limited: boolean }> {
-  const candidates = comments.filter((c) => c.status === "new");
+  const candidates = comments.filter((c) => c.status === "new" && !needsNoReply(c));
   if (candidates.length === 0) return { sets: [], deferred: 0, limited: false };
   // A comment whose proposal reached nobody HOLD_MAX_ATTEMPTS times waits until an owner writes (a message after the last
   // failed send) or the dashboard decides it: no more sets nobody can tap, tick after tick.
@@ -350,19 +377,24 @@ export async function proposeForComments(d: ProposeDeps, venue: Venue, comments:
     ? await d.store.listComments(venue.id, { since: new Date(now.getTime() - THREAD_LOOKBACK_MS).toISOString(), limit: 1000 })
     : [];
   const items: CommentSetItem[] = [];
+  const quiet: SocialComment[] = [];
   for (const c of fresh) {
     const review = isReview(c);
     let kind = (c.draft_kind ?? null) as DraftKind | null;
     let reply = c.draft_text;
     if (kind === null) {
       const r = await d.draft(review
-        ? draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: "" }, { rating: c.rating ?? null, previous_reply: c.draft_text })
-        : draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: c.post_caption, thread: threadBefore(c, stored) }));
+        ? draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: "" }, { rating: c.rating ?? null, previous_reply: c.draft_text }, now)
+        : draftContextOf(site, { author_name: c.author_name, text: c.text, post_caption: c.post_caption, thread: threadBefore(c, stored) }, undefined, now));
       // A review cannot be hidden: an empty (spam or abuse) draft gets the neutral line, stored as kind "other".
       const fellBack = review && !r.reply.trim();
       kind = fellBack ? "other" : r.kind;
       reply = fellBack ? fallbackReply(venue, venue.default_lang) : r.reply;
-      await d.store.updateComment(c.id, { draft_text: !review && (kind === "spam" || kind === "abuse") ? null : reply, draft_kind: kind });
+      await d.store.updateComment(c.id, { draft_text: !review && (kind === "spam" || kind === "abuse" || kind === "none") ? null : reply, draft_kind: kind });
+    }
+    if (kind === "none" && !reply?.trim()) {
+      quiet.push(c);
+      continue;
     }
     if (review) {
       items.push({ comment: c, reply_text: reply?.trim() ? reply : fallbackReply(venue, venue.default_lang), moderate: null, kind });
@@ -371,6 +403,7 @@ export async function proposeForComments(d: ProposeDeps, venue: Venue, comments:
     const moderate = kind === "spam" || kind === "abuse";
     items.push({ comment: c, reply_text: moderate ? null : reply ?? "", moderate: moderate ? "hide" : null, kind });
   }
+  if (quiet.length > 0) await tellNoReplyNeeded(d, venue, quiet, now);
   const groups: { items: CommentSetItem[]; batch: boolean }[] = [];
   const extra = previewLength(site, venue.tz);
   const metaItems = items.filter((x) => !isReview(x.comment));

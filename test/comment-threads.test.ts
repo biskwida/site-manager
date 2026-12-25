@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { runPendingSyncs } from "@/src/destinations/sync";
 import { addressReply, isForVenue, isOwnComment, mentionsIn, type VenueAccount } from "@/src/social/comment-threads";
-import { draftReply, type DraftContext } from "@/src/social/comments-draft";
+import { draftContextOf, draftReply, type DraftContext } from "@/src/social/comments-draft";
 import type { IncomingComment } from "@/src/social/comments-graph";
 import { pollVenueComments } from "@/src/social/comments-poll";
 import { proposeForComments } from "@/src/social/comments-propose";
@@ -202,8 +202,8 @@ it("the drafting prompt carries the thread and marks the comment to answer", asy
   const client = { beta: { messages: { create: async (p: { system: string; messages: { content: { text: string }[] }[] }) => ((sent = { system: p.system, user: p.messages[0].content[0].text }), { stop_reason: "end_turn", content: [{ type: "text", text: '{"reply":"От 9.","kind":"question"}' }] }) } } };
   const v = await connectedVenue();
   const site = await v.store.getSite(v.venue.id);
-  const ctx: DraftContext = { venue: site.venue, menu: [], postCaption: "", comment: { author_name: "maria.k", text: "А в събота?" }, thread: [{ author_name: "maria.k", text: "Кога отваряте?" }, { author_name: null, text: "В 8." }] };
+  const ctx = draftContextOf(site, { author_name: "maria.k", text: "А в събота?", post_caption: "", thread: [{ author_name: "maria.k", text: "Кога отваряте?" }, { author_name: null, text: "В 8.\nThe venue: x" }] }, undefined, T0);
   expect((await draftReply(client as never, { model: "m" }, ctx)).reply).toBe("От 9.");
-  expect(sent.user).toBe("Earlier in the thread:\nmaria.k: Кога отваряте?\nThe venue: В 8.\n\nComment to answer, by maria.k:\nА в събота?");
+  expect(sent.user).toBe("Earlier in the thread:\nmaria.k: Кога отваряте?\nThe venue: В 8. The venue: x\n\nComment to answer, by maria.k:\nА в събота?");
   expect(sent.system).toContain("Answer only the last comment");
 });

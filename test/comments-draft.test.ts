@@ -144,7 +144,7 @@ describe("parseDraft", () => {
     expect(parseDraft("no json here")).toBeNull();
     expect(parseDraft('{"kind": "praise"}')).toBeNull();
     expect(parseDraft("[1,2]")).toBeNull();
-    expect(DRAFT_KINDS).toEqual(["question", "praise", "complaint", "spam", "abuse", "other"]);
+    expect(DRAFT_KINDS).toEqual(["question", "praise", "complaint", "spam", "abuse", "none", "other"]);
   });
 });
 

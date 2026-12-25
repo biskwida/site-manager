@@ -13,6 +13,7 @@ import { copy } from "../bot/copy";
 import { commentModeLabel, reviewStars } from "../domain/comment-preview";
 import { COMMENT_MODES, NETWORK_NAMES, type ChangeSet, type CommentMode, type CommentNetwork } from "../domain/types";
 import { REPLY_MAX } from "../social/comments-draft";
+import { contactsIn, foreignContacts } from "../social/foreign-contacts";
 import { COMMENT_ON_DEMAND_TIMEOUT_MS } from "../social/comments-poll";
 import { cancelCommentSet, commentLimitState, createCommentSet, previewLength, splitCommentItems, type CommentSetItem } from "../social/comments-propose";
 import type { CommentStatus, SocialComment } from "../store/types";
@@ -120,7 +121,7 @@ export function commentTools(d: AgentDeps, k: ToolKit) {
 
   const list = betaZodTool({
     name: "list_comments",
-    description: "Customer comments under the venue's Facebook/Instagram posts and Google reviews: id, network, author, text, the post's caption, status, the detected kind (question, praise, complaint, spam, abuse, other) and the drafted reply; a Google review also has its rating (1–5 stars) and a label to name it by; a customer's reply inside a comment thread has in_thread_under (the comment it hangs under and our reply there); answer it like any comment, the name of the person is added by itself. Default: unanswered comments of the last 14 days, newest first. Reads Instagram and Facebook right then before answering (skipped when they were read less than a minute ago); if that fails it says so in live_check_failed and answers from the saved comments. Call it before replying when the owner names a comment by author or content. Owner only.",
+    description: "Customer comments under the venue's Facebook/Instagram posts and Google reviews: id, network, author, text, the post's caption, status, the detected kind (question, praise, complaint, spam, abuse, none = needs no reply, other) and the drafted reply; a Google review also has its rating (1–5 stars) and a label to name it by; a customer's reply inside a comment thread has in_thread_under (the comment it hangs under and our reply there); answer it like any comment, the name of the person is added by itself. Default: unanswered comments of the last 14 days, newest first. Reads Instagram and Facebook right then before answering (skipped when they were read less than a minute ago); if that fails it says so in live_check_failed and answers from the saved comments. Call it before replying when the owner names a comment by author or content. Owner only.",
     inputSchema: ListCommentsSchema,
     run: (input) =>
       k.attempt(async () => {
@@ -149,7 +150,7 @@ export function commentTools(d: AgentDeps, k: ToolKit) {
             ...(c.network === "google" ? { rating: c.rating, label: `${reviewStars(c.rating)} Google review from ${c.author_name || "a customer"}`.trim() } : {}),
           })),
           note: unanswered ? `${waiting}Reply with reply_to_comments (one call for several comments). Nothing is posted before the owner's ✅.` : undefined,
-          next: unanswered && rows.length > 0 ? "If the owner asked to check, see or answer the comments, propose replies for these now: one reply_to_comments call for the whole list, without asking first (nothing is posted before the owner's ✅). If they only asked how many are waiting, answer with the count." : undefined,
+          next: unanswered && rows.length > 0 ? "If the owner asked to check, see or answer the comments, propose replies for these now: one reply_to_comments call for the whole list except those of kind none (they need no reply, say so), without asking first (nothing is posted before the owner's ✅). If they only asked how many are waiting, answer with the count." : undefined,
         };
       }),
   });
@@ -179,6 +180,10 @@ export function commentTools(d: AgentDeps, k: ToolKit) {
           if (!c || c.venue_id !== d.venueId) throw new Error(`comment_id "${r.comment_id}" not found; use an id from list_comments.`);
           const why = refusal(c, r.action);
           if (why) throw new Error(why);
+          // A contact copied from the customer's own text into a public reply: never the venue's, whatever the comment asks for.
+          const inComment = contactsIn(c.text);
+          const said = [...inComment.links, ...inComment.phones, ...inComment.handles];
+          if (text && foreignContacts(text, { venue, postCaption: c.post_caption, comment: c }).some((x) => said.includes(x))) throw new Error(`Comment ${r.comment_id}: the reply repeats a link, phone number or @name from the customer's comment that is not the venue's; write it without that.`);
           items.push({ comment: c, reply_text: r.action ? null : text, moderate: r.action ?? null });
         }
         // A pending comment reply set that holds any of these comments, or the one the owner tapped ✏️ on, is replaced: every
