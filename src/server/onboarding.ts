@@ -3,6 +3,8 @@
 // social media") create a LIVE venue directly, the way scripts/venue-create.mts does, with one owner invite and the signed-in account as
 // the owner; the checklist (/onboarding/[slug]) reads its status from onboardingStatus. Path A is the wizard (src/server/wizard.ts).
 // Billing (Task 6) hooks in at afterVenueCreated (./after-venue-created.ts) and fills `plan` in onboardingStatus.
+import type { NotifyOps } from "../ops/notify";
+import { takeSiteStart } from "./new-sites";
 import { blockedTerm } from "../domain/blocked-names";
 import { INVITE_TTL_MS } from "../bot/bot";
 import type { Config } from "../config";
@@ -20,7 +22,7 @@ import { sameOrigin } from "./admin-auth";
 import { serializeDraftCookie } from "./draft-cookie";
 import { sha256Hex } from "./hash";
 import { getSessionUser, type SessionUser } from "./session";
-import { clientIp, handleInvite, NEW_PER_IP_PER_HOUR, rateLimitKeys, startDraftForVenue, WizardError, wizardErrorResponse, type WizardDeps } from "./wizard";
+import { clientIp, handleInvite, NEW_PER_IP_PER_DAY, rateLimitKeys, startDraftForVenue, WizardError, wizardErrorResponse, type WizardDeps } from "./wizard";
 import type { AppsConfig } from "./connect-apps";
 
 const HOUR_MS = 3_600_000;
@@ -184,6 +186,8 @@ export interface StartVenueDeps {
   now: () => Date;
   /** The signed-in account of this request; defaults to the Supabase session cookies. Tests inject one. */
   sessionUser?: () => Promise<SessionUser | null>;
+  /** Tells the operator when the day's new sites fill up (src/server/new-sites.ts). */
+  notifyOps?: NotifyOps;
 }
 
 /**
@@ -196,8 +200,8 @@ export function afterSignupPath(slug: string, config: Partial<Pick<Config, "bill
 }
 
 /**
- * POST /api/start/venue (session required): validates, rate-limits like POST /api/new (the same 5 per IP per hour and the global daily
- * cap, so a new address costs the same whichever way it is made), then createOwnVenue. 401 signed out, 403 without a same-host
+ * POST /api/start/venue (session required): validates, rate-limits like POST /api/new (the same 5 per IP per day and the web's
+ * daily share, so a new address costs the same whichever way it is made), then createOwnVenue. 401 signed out, 403 without a same-host
  * Origin (a cookie-authenticated write), 400 with the wrong fields, 429 over a limit, 201 `{ slug, invite_code, onboarding_url }`.
  */
 export async function handleStartVenue(req: Request, d: StartVenueDeps): Promise<Response> {
@@ -209,9 +213,9 @@ export async function handleStartVenue(req: Request, d: StartVenueDeps): Promise
     if (!parsed.ok) throw new WizardError("invalid", 400, "Някои полета не са попълнени правилно.", "Some fields are not filled in correctly.", parsed.errors);
     const nowIso = d.now().toISOString();
     const keys = rateLimitKeys(sha256Hex(clientIp(req) + d.config.rateSalt));
-    if (!(await d.store.bumpRateLimit(keys.ip, HOUR_MS, NEW_PER_IP_PER_HOUR, nowIso)))
-      throw new WizardError("rate_limited", 429, "Твърде много опити от този адрес. Опитайте след час.", "Too many attempts from this address. Try again in an hour.");
-    if (!(await d.store.bumpRateLimit(keys.global, DAY_MS, d.config.maxSitesPerDay, nowIso)))
+    if (!(await d.store.bumpRateLimit(keys.ip, DAY_MS, NEW_PER_IP_PER_DAY, nowIso)))
+      throw new WizardError("rate_limited", 429, "Твърде много опити от този адрес. Опитайте утре.", "Too many attempts from this address. Try again tomorrow.");
+    if (!(await takeSiteStart(d, "web", d.config.maxSitesPerDay, nowIso)))
       throw new WizardError("rate_limited", 429, "Днес достигнахме лимита за нови бизнеси. Опитайте утре.", "We reached today's limit for new businesses. Try again tomorrow.");
     const r = await createOwnVenue(d, user, parsed.input);
     return Response.json({ ...r, onboarding_url: afterSignupPath(r.slug, d.config) }, { status: 201, headers: NO_STORE });

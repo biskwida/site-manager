@@ -252,6 +252,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
               ),
             ),
           maxPerDay: config.maxSitesPerDay,
+          notifyOps: (note) => notifyOps(note),
           askPart: config.chatBuilderAskPart,
           sort: anthropic ? makeSorter(anthropic, config.chatBuilderSortModel) : undefined,
         }
@@ -295,7 +296,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     const social = sync ? await socialConnections(s, r.venueId).catch(() => null) : null;
     try {
       await runTurn(
-        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, shopifyClientId: shopify?.clientId ?? null, shopifyConnect: shopifyAvailability(config, destinationSecretKey), connectLink, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
+        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, shopifyClientId: shopify?.clientId ?? null, shopifyConnect: shopifyAvailability(config, destinationSecretKey), connectLink, moderate, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
         { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, replyTo: r.replyTo },
         { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey || undefined },
         o.client,

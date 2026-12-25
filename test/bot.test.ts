@@ -42,7 +42,7 @@ describe("bot", () => {
     const { bot, api, store, venue } = await setup();
     const code = await store.createInvite(venue.id, "staff", "2026-10-10T00:00:00.000Z");
     await bot.handleUpdate(textUpdate(2001, `/start ${code}`, "en"));
-    expect(api.texts()[0]).toBe("You are linked as staff of Кафене „Ъгъла“. You can mark items sold out and add today's specials.\n\nSite: https://site.example/agala");
+    expect(api.texts()[0]).toBe("You are linked as staff of Кафене „Ъгъла“. I'm Claudia, an AI assistant. You can mark items sold out and add today's specials.\n\nSite: https://site.example/agala");
     expect(api.texts()[0]).not.toContain("/admin/");
     expect(await store.findMember("tg:2001")).toMatchObject({ role: "staff", lang: "en" });
   });

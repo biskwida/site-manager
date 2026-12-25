@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
+import { isPreview } from "@/src/billing/preview";
 import { LangProvider } from "@/src/i18n";
 import { DICTS } from "@/src/i18n/dicts";
 import { connectedApps, connectLinks, enabledApps } from "@/src/server/connect-apps";
@@ -40,7 +41,8 @@ export default async function Page(props: PageProps<"/new/[id]/done">) {
   const code = await doneInviteCode(deps.store, venue.id, one(sp.code), new Date());
   const joined = code === null;
   const adminKey = one(sp.key) || (await deps.store.getAdminToken(venue.id));
-  const hosted = deps.deployer === null;
+  const preview = isPreview(venue); // shown on the hosted page only, never deployed
+  const hosted = deps.deployer === null || preview;
   const deploy = hosted ? null : venue.deploy;
   const initial: DoneStatusResponse = {
     status: venue.status,
@@ -61,7 +63,7 @@ export default async function Page(props: PageProps<"/new/[id]/done">) {
   const loginHref = !user && startedSignedIn && !(await deps.store.hasOwnerAccount(venue.id)) ? `/login?next=${encodeURIComponent(`/new/${id}/done`)}` : undefined;
   return (
     <LangProvider defaultLang={venue.default_lang}>
-      <DoneStatus id={id} slug={venue.slug} code={code} links={code ? connectLinks(deps.config, code) : []} apps={enabledApps(deps.config)} adminKey={adminKey} baseUrl={deps.config.publicBaseUrl} sitesDomain={parseSitesDomain(process.env)} initial={initial} onboardingHref={onboardingHref} loginHref={loginHref} social={Object.values(socialAvailability(deps.config, deps.destinationSecretKey)).some(Boolean)} />
+      <DoneStatus id={id} slug={venue.slug} code={code} links={code ? connectLinks(deps.config, code) : []} apps={enabledApps(deps.config)} adminKey={adminKey} baseUrl={deps.config.publicBaseUrl} sitesDomain={parseSitesDomain(process.env)} initial={initial} onboardingHref={onboardingHref} loginHref={loginHref} preview={preview} social={Object.values(socialAvailability(deps.config, deps.destinationSecretKey)).some(Boolean)} />
     </LangProvider>
   );
 }

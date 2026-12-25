@@ -43,6 +43,7 @@ function fakeClient(replies: Record<string, Reply>) {
 const toolUse = (name: string, input: unknown): Reply => ({ stop_reason: "tool_use", content: [{ type: "tool_use", id: "tu_1", name, input }] });
 
 interface Opts {
+  moderate?: BuildDeps["moderate"];
   client?: Anthropic | null;
   askPart?: boolean;
   builder?: boolean;
@@ -57,7 +58,7 @@ async function setup(o: Opts = {}) {
   const messenger = new FakeMessenger();
   let now = T0;
   const clock = { now: () => now, advance: (ms: number) => void (now = new Date(now.getTime() + ms)) };
-  const bd: BuildDeps = { store, messenger, client: o.client ?? null, model: "claude-haiku-5-5", baseUrl: BASE, now: clock.now, instagramConnect: o.instagramConnect ? (id) => `${BASE}/connect/${id}` : undefined };
+  const bd: BuildDeps = { store, messenger, client: o.client ?? null, model: "claude-haiku-5-5", baseUrl: BASE, now: clock.now, moderate: o.moderate, instagramConnect: o.instagramConnect ? (id) => `${BASE}/connect/${id}` : undefined };
   const builds: Promise<void>[] = [];
   /** `hold`: builds are queued and only run by settle(), to look at the chat while a build is "running". */
   const d: BotDeps = {
@@ -104,7 +105,7 @@ describe("starting a build", () => {
     const t = await setup();
     await t.say("/start NEW");
     expect(t.mine()).toHaveLength(1);
-    expect(t.last()).toMatch(/^Здравейте! Аз съм Claudia\./);
+    expect(t.last()).toMatch(/^Здравейте! Аз съм Claudia, асистент с изкуствен интелект\./);
     expect(t.last()).toMatch(/Въпрос 1 от 7: Как се казва заведението\?$/);
     const venue = await t.venueOf();
     expect(venue).toMatchObject({ status: "draft", template: BUILD_TEMPLATE, name: "" });
@@ -116,7 +117,7 @@ describe("starting a build", () => {
   it("starts with /new too, and in English for an English Telegram", async () => {
     const t = await setup();
     await t.say("/new", { langHint: "en" });
-    expect(t.last()).toMatch(/^Hello! I'm Claudia\./);
+    expect(t.last()).toMatch(/^Hello! I'm Claudia, an AI assistant\./);
     expect(t.last()).toMatch(/Question 1 of 7: What is the venue called\?$/);
     expect((await t.venueOf()).wizard_draft).toMatchObject({ default_lang: "en" });
   });
@@ -611,6 +612,20 @@ describe("the build", () => {
     expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 4, T0.toISOString())).toBe(true);
     expect(await t.store.bumpRateLimit(aiRateLimitKeys(venue.id).global, 24 * 3_600_000, 4, T0.toISOString())).toBe(false);
   });
+  it("publishes nothing when the words in a menu photo break the rules, though the answers were fine", async () => {
+    const trap: ExtractResult = { categories: [{ name_bg: "Награди", name_en: "Prizes", items: [{ name_bg: "Въведете картата си", name_en: "Enter your card number", desc_bg: "", desc_en: "", price_eur: 1, currency_seen: "EUR", allergens: [] }] }], notes_bg: "", notes_en: "" };
+    const fake = fakeClient({ extract_menu: toolUse("extract_menu", trap) });
+    const t = await setup({ client: fake.client, moderate: async (c) => (c.texts.join(" ").includes("Enter your card number") ? { ok: false, by: "model", reason: "scam: x" } : { ok: true }) });
+    await t.say("/new");
+    for (const a of ["Ъгъла", "ресторант", "-", "-", "-", "-"]) await t.say(a);
+    await t.photo();
+    await t.say("готово");
+    await t.say("пропусни");
+    await t.settle();
+    expect(t.last()).toContain("Не можем да публикуваме този сайт");
+    expect(await t.venueOf()).toMatchObject({ status: "draft" });
+    expect(chatBuildOf(await t.venueOf())?.step).toBe("name");
+  });
   it("puts a photo of a dish sent while the menu was asked for on that dish, and shows the other pictures with the photos of the place", async () => {
     const nothingRead: ExtractResult = { categories: [], notes_bg: "", notes_en: "" };
     const shows = { photos: [{ photo: 1, shows: "dish", dish: 2 }, { photo: 2, shows: "menu", dish: 0 }, { photo: 3, shows: "dish", dish: 0 }, { photo: 4, shows: "place", dish: 0 }] };
@@ -762,7 +777,7 @@ describe("a website, social media or both", () => {
   it("asks first, and for social media only creates a venue without a website from the name alone", async () => {
     const t = await setup({ askPart: true });
     await t.say("/start NEW");
-    expect(t.last()).toBe("Здравейте! Аз съм Claudia. Помагам на заведения със сайта и със социалните мрежи, направо от този чат.\n\nЗа какво да ви помагам?\n1. Уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n\nОтговорете с 1, 2 или 3.");
+    expect(t.last()).toBe("Здравейте! Аз съм Claudia, асистент с изкуствен интелект. Помагам на заведения със сайта и със социалните мрежи, направо от този чат.\n\n" + builderCopy("bg").privacy("https://site.example/privacy") + "\n\nЗа какво да ви помагам?\n1. Уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n\nОтговорете с 1, 2 или 3.");
     await t.say("може би");
     expect(t.last()).toBe("Не разбрах. Отговорете с 1 за уебсайт, 2 за социални мрежи или 3 за двете.");
     await t.say("2");

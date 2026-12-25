@@ -20,7 +20,7 @@ export interface DoneStatusResponse {
   site_url: string | null;
   /** An owner has linked a chat (pressed Start in Telegram, or sent the code in another app). */
   owner_joined?: boolean;
-  /** No deployer on this server: the hosted /<slug> is the site (deploy is always null). */
+  /** No deployer on this server, or a preview site: the hosted /<slug> is the site (deploy is always null). */
   hosted?: boolean;
   /** Linked chats per app. */
   connected_apps?: ConnectedApp[];
@@ -56,6 +56,8 @@ interface Props {
   fetcher?: typeof fetch;
   /** This server can connect Facebook/Instagram for posting: show the pointer to the dashboard's card. */
   social?: boolean;
+  /** The site is a preview: say when it goes offline. */
+  preview?: boolean;
   /** `/onboarding/<slug>`, when the signed-in account owns this venue: the "Continue setup" link. */
   onboardingHref?: string;
   /** `/login?next=…`, when this draft was started signed in but published with no session: "Log in to save this business to your account". */
@@ -71,7 +73,7 @@ const isLocalized = (d: unknown): d is { bg: string; en: string } =>
   typeof d === "object" && d !== null && typeof (d as { bg?: unknown }).bg === "string" && typeof (d as { en?: unknown }).en === "string";
 
 /** App hand-off (deep links, raw code, QR), then a status line polled every 5 s until the site is live. */
-export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, sitesDomain = null, initial, fetcher = defaultFetch, social = false, onboardingHref, loginHref }: Props) {
+export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, sitesDomain = null, initial, fetcher = defaultFetch, social = false, preview = false, onboardingHref, loginHref }: Props) {
   const { lang, t } = useLang();
   const [status, setStatus] = useState(initial);
   // "Connect another app": a fresh single-use owner code from POST /invite; cleared once one more chat links with it.
@@ -165,6 +167,7 @@ export function DoneStatus({ id, slug, code, links, apps, adminKey, baseUrl, sit
       </div>
       <h1 className="mt-6 text-3xl font-semibold leading-tight text-balance sm:mt-8 sm:text-4xl">{t("done.title")}</h1>
       <p className="mt-3 max-w-prose text-lg leading-snug text-ink-soft text-pretty">{t(lead)}</p>
+      {preview && <p className="mt-3 max-w-prose rounded-2xl bg-accent-soft px-4 py-3 text-pretty text-ink">{t("done.preview")}</p>}
 
       {code && !joined ? (
         <section aria-labelledby="connect" className="mt-7 rounded-3xl bg-card p-4 ring-1 ring-ink/10 sm:p-6">

@@ -68,8 +68,8 @@ export function LegalLinks({ className = "" }: { className?: string }) {
   );
 }
 
-const DATA_ITEMS = ["privacy.data.1", "privacy.data.2", "privacy.data.3", "privacy.data.4", "privacy.data.5", "privacy.data.6", "privacy.data.7"] as const;
-const THIRD_PARTIES = ["privacy.third.meta", "privacy.third.telegram", "privacy.third.anthropic", "privacy.third.stt", "privacy.third.vercel", "privacy.third.supabase", "privacy.third.stripe", "privacy.third.resend"] as const;
+const DATA_ITEMS = ["privacy.data.1", "privacy.data.2", "privacy.data.3", "privacy.data.4", "privacy.data.5", "privacy.data.6", "privacy.data.7", "privacy.data.8"] as const;
+const THIRD_PARTIES = ["privacy.third.meta", "privacy.third.telegram", "privacy.third.anthropic", "privacy.third.stt", "privacy.third.google", "privacy.third.vercel", "privacy.third.supabase", "privacy.third.stripe", "privacy.third.resend", "privacy.third.osm", "privacy.third.improvmx"] as const;
 const ACCOUNT_ITEMS = ["privacy.accounts.1", "privacy.accounts.2", "privacy.accounts.3", "privacy.accounts.4"] as const;
 
 export function PrivacyPolicy({ contactEmail, address = null }: { contactEmail: string | null; address?: string | null }) {
@@ -86,7 +86,14 @@ export function PrivacyPolicy({ contactEmail, address = null }: { contactEmail: 
         <ul className="list-disc space-y-2 pl-5">{DATA_ITEMS.map((k) => <li key={k}>{t(k)}</li>)}</ul>
       </Section>
       <Section title={t("privacy.why.title")}><p>{t("privacy.why.body")}</p></Section>
+      <Section title={t("privacy.ai.title")}><p>{t("privacy.ai.body")}</p></Section>
+      <Section title={t("privacy.customers.title")}><p>{t("privacy.customers.body")}</p></Section>
       <Section title={t("privacy.meta.title")}><p>{t("privacy.meta.body")}</p></Section>
+      <Section title={t("privacy.google.title")}>
+        <p>{t("privacy.google.body")}</p>
+        <p>{t("privacy.google.limited")}</p>
+        <p><a href="https://developers.google.com/terms/api-services-user-data-policy" className="font-semibold text-accent underline-offset-4 hover:underline">{t("privacy.google.policy")}</a></p>
+      </Section>
       <Section title={t("privacy.where.title")}><p>{t("privacy.where.body")}</p></Section>
       <Section title={t("privacy.third.title")}>
         <ul className="list-disc space-y-2 pl-5">{THIRD_PARTIES.map((k) => <li key={k}>{t(k)}</li>)}</ul>

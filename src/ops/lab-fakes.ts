@@ -8,9 +8,10 @@ import { WordPressApiError } from "../destinations/wordpress-client";
 import type { WpPage } from "../destinations/wordpress-types";
 import type { Media } from "../domain/types";
 import type { Store } from "../store/types";
+import { LAB_PHOTO } from "./lab-photo";
 
-/** A plain 64 × 64 JPEG: a real picture, so the size checks before an Instagram post can read it. */
-export const LAB_JPEG = new Uint8Array(Buffer.from("/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCABAAEADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAL/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAT/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCAEisAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//Z", "base64"));
+/** A real picture: the model sees it, and the size checks before an Instagram post can read it. */
+export const LAB_JPEG = new Uint8Array(Buffer.from(LAB_PHOTO, "base64"));
 
 /** Photos get an https address, as on the hosted site, and the returned fetch serves them: Instagram posts need both. */
 export function hostedPhotos(store: Store): typeof fetch {

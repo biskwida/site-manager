@@ -10,5 +10,5 @@ export async function POST(req: Request) {
   const deps = await getServerDeps((fn) => after(fn));
   // A draft started while signed in remembers it (a second cookie), so a publish that finds no session can offer "Log in to save this business".
   const user = await getSessionUser();
-  return handleNewDraft(req, { store: deps.store, config: deps.config, now: () => new Date() }, { userId: user?.id ?? null });
+  return handleNewDraft(req, { store: deps.store, config: deps.config, now: () => new Date(), notifyOps: deps.notifyOps }, { userId: user?.id ?? null });
 }

@@ -9,10 +9,11 @@ import { builderCopy } from "../builder/copy";
 import { baseLang, countLatinWords, countWords, detectScriptLang, isLatinText, isMarkerlessCyrillic, keep } from "../domain/format";
 import type { ChatLang, Member, Venue } from "../domain/types";
 import { billingUrl } from "../billing/entitlements";
-import { isPreview } from "../billing/preview";
+import { isPreview, PREVIEW_CHANGE_LIMIT, previewDaysLeft, previewOver } from "../billing/preview";
 import { handleDecision, parseCallback } from "./approvals";
 import type { BotDeps } from "./bot";
 import { copy } from "./copy";
+import { goLiveLine } from "./limit";
 import { dashboardLink, publicUrl } from "./links";
 import { imageMediaType, isHeic, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, videoMediaType } from "./media";
 import { memberViews, openInviteViews } from "./members";
@@ -360,6 +361,8 @@ async function welcome(d: BotDeps, member: Member, previous: Member | null) {
     if (venue.site_mode === "none") await d.messenger.send(member.chat_ref, c.welcomeSocial(keep(venue.name), admin, channelOf(member.chat_ref), account));
     else await d.messenger.send(member.chat_ref, c.welcome(keep(venue.name), admin, site, channelOf(member.chat_ref), account));
     if (venue.site_mode === "own" && venue.site_url) await d.messenger.send(member.chat_ref, c.ownSite(venue.site_url));
+    // A preview from the web form (src/billing/preview.ts): the first the owner's chat hears of its end.
+    if (isPreview(venue) && !previewOver(venue, d.now())) await d.messenger.send(member.chat_ref, builderCopy(baseLang(member.lang)).previewNote(previewDaysLeft(venue, d.now()) ?? 0, PREVIEW_CHANGE_LIMIT, goLiveLine(d.store.billingConfig, venue.slug, baseLang(member.lang))));
     if (d.onOwnerJoined) {
       // The first owner join is the human check that publishes the site; startDeploy ignores venues that already have one
       // and venues with their own site or none (nothing to publish, so no "being published" line either).

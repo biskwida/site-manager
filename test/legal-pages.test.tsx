@@ -44,7 +44,7 @@ describe("/privacy", () => {
     process.env.PRIVACY_CONTACT_EMAIL = "privacy@cafe.example";
     const html = await privacy();
     const t = text(html);
-    for (const k of ["privacy.title", "privacy.who.title", "privacy.data.title", "privacy.why.title", "privacy.meta.title", "privacy.where.title", "privacy.third.title", "privacy.retention.title", "privacy.rights.title", "privacy.delete.title"] as const) {
+    for (const k of ["privacy.title", "privacy.who.title", "privacy.data.title", "privacy.why.title", "privacy.meta.title", "privacy.google.title", "privacy.where.title", "privacy.third.title", "privacy.retention.title", "privacy.rights.title", "privacy.delete.title"] as const) {
       expect(t, k).toContain(DICTS.bg[k]);
     }
     expect(html).toContain('href="mailto:privacy@cafe.example"');

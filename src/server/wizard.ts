@@ -1,7 +1,8 @@
 // src/server/wizard.ts
 // Pure functions over Store (tested on the memory store) plus the HTTP handlers the thin app/api/new routes call.
 // Never log the draft token or the cookie.
-import type { SiteContent, Moderator } from "./moderation";
+import { uncheckedLine, type SiteContent, type Moderator } from "./moderation";
+import { takeSiteStart } from "./new-sites";
 import { deleteCommand, type NotifyOps } from "../ops/notify";
 import { adminUrl, INVITE_TTL_MS, publicUrl } from "../bot/bot";
 import { imageMediaType } from "../bot/media";
@@ -9,6 +10,7 @@ import type { Messenger } from "../bot/messenger";
 import type { Config } from "../config";
 import { pollDeployments } from "../deploy/run";
 import type { Deployer } from "../deploy/types";
+import { isPreview } from "../billing/preview";
 import { planChanges } from "../domain/changes";
 import { renderPreview } from "../domain/preview";
 import { TEMPLATE_IDS, type ChangeOp, type Item, type SiteState, type TemplateId, type Venue } from "../domain/types";
@@ -89,8 +91,8 @@ const SLUG_TAKEN = () => new WizardError("slug_taken", 409, "Този адрес
 export const PUBLISH_IN_PROGRESS = () => new WizardError("publish_in_progress", 409, "Сайтът се публикува в момента. Изчакайте малко.", "This site is being published right now. Please wait a moment.");
 export const ALREADY_PUBLISHED = (slug: string) => new WizardError("already_published", 409, "Сайтът вече е създаден.", "This site has already been created.", [], { slug });
 
-export function rateLimitKeys(ipHash: string): { ip: string; global: string } {
-  return { ip: `new:ip:${ipHash}`, global: "new:global" };
+export function rateLimitKeys(ipHash: string): { ip: string } {
+  return { ip: `new:ip:${ipHash}` };
 }
 
 /**
@@ -532,11 +534,13 @@ export interface WizardDeps {
   store: Store;
   config: Pick<Config, "publicBaseUrl" | "rateSalt" | "maxSitesPerDay" | "telegramBotUsername">;
   now: () => Date;
+  /** Tells the operator when the day's new sites fill up (src/server/new-sites.ts). */
+  notifyOps?: NotifyOps;
 }
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
-export const NEW_PER_IP_PER_HOUR = 5;
+const DAY_MS = 24 * 3_600_000;
+/** New drafts and businesses from one internet address per day. */
+export const NEW_PER_IP_PER_DAY = 5;
 /** Uploads per draft (logo, cover, gallery, dish photos): bounds the shared storage one anonymous draft can use (30 × 4 MB). */
 export const MAX_DRAFT_MEDIA = 30;
 /** How many of the venue's `mediaCount` images this draft uploaded: a website add-on starts with the venue's own images (media_base), which do not count. */
@@ -576,9 +580,9 @@ export async function handleNewDraft(req: Request, d: WizardDeps, opts: { userId
     const now = d.now();
     const nowIso = now.toISOString();
     const keys = rateLimitKeys(sha256Hex(clientIp(req) + d.config.rateSalt));
-    if (!(await d.store.bumpRateLimit(keys.ip, HOUR_MS, NEW_PER_IP_PER_HOUR, nowIso)))
-      throw new WizardError("rate_limited", 429, "Твърде много опити от този адрес. Опитайте след час.", "Too many attempts from this address. Try again in an hour.");
-    if (!(await d.store.bumpRateLimit(keys.global, DAY_MS, d.config.maxSitesPerDay, nowIso)))
+    if (!(await d.store.bumpRateLimit(keys.ip, DAY_MS, NEW_PER_IP_PER_DAY, nowIso)))
+      throw new WizardError("rate_limited", 429, "Твърде много опити от този адрес. Опитайте утре.", "Too many attempts from this address. Try again tomorrow.");
+    if (!(await takeSiteStart(d, "web", d.config.maxSitesPerDay, nowIso)))
       throw new WizardError("rate_limited", 429, "Днес достигнахме лимита за нови сайтове. Опитайте утре.", "We reached today's limit for new sites. Try again tomorrow.");
     const { venue, token } = await createDraft(d.store, template, now);
     const secure = d.config.publicBaseUrl.startsWith("https://");
@@ -672,15 +676,16 @@ const REFUSED_SITE = () =>
 
 /**
  * `moderate`: the check before publishing (src/server/moderation.ts); a refused draft stays a draft. `notifyOps`: the operator hears of
- * every new site and every refusal (src/ops/notify.ts). Both absent in tests that do not need them.
+ * every new site and every refusal (src/ops/notify.ts). `preview`: the new site starts as a preview (webPreview, src/config.ts). Both absent in tests that do not need them.
  */
 export async function handlePublish(
   d: WizardDeps,
   venue: Venue,
-  opts: { userId?: string | null; startDeploy?: (venueId: string) => void; moderate?: Moderator; notifyOps?: NotifyOps } = {},
+  opts: { userId?: string | null; startDeploy?: (venueId: string) => void; moderate?: Moderator; notifyOps?: NotifyOps; preview?: boolean } = {},
 ): Promise<Response> {
   try {
     const addon = venue.status !== "draft";
+    let unchecked: string | undefined;
     // An incomplete draft is refused by publishDraft below without a model call.
     if (opts.moderate && venue.wizard_draft && validateForPublish(venue.wizard_draft).ok) {
       const content = draftContent(venue.wizard_draft);
@@ -692,13 +697,14 @@ export async function handlePublish(
           await opts.notifyOps({ subject: `Refused a wizard site: ${content.name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Address asked for: ${content.slug}`, "Nothing was published."] }).catch(() => {});
         throw REFUSED_SITE();
       }
+      unchecked = verdict.unchecked;
     }
-    const r = await publishDraft(d.store, venue, d.now(), { userId: opts.userId ?? null });
+    const r = await publishDraft(d.store, venue, d.now(), { userId: opts.userId ?? null, preview: opts.preview });
     if (addon) opts.startDeploy?.(venue.id);
     const site_url = publicUrl(d.config.publicBaseUrl, r.venue.slug);
     if (opts.notifyOps)
       await opts
-        .notifyOps({ subject: `New ${addon ? "website for" : "site"}: ${r.venue.name}`, lines: [site_url, `Built in the web wizard${opts.userId ? " (signed in)" : ""}.`, "", "To delete it:", deleteCommand(r.venue.slug)] })
+        .notifyOps({ subject: `New ${addon ? "website for" : isPreview(r.venue) ? "preview site" : "site"}: ${r.venue.name}`, lines: [site_url, `Built in the web wizard${opts.userId ? " (signed in)" : ""}.`, ...(unchecked ? [uncheckedLine(unchecked)] : []), "", "To delete it:", deleteCommand(r.venue.slug)] })
         .catch(() => {});
     const bot = d.config.telegramBotUsername;
     return Response.json(
@@ -723,7 +729,7 @@ export interface WizardStatusResponse {
   site_url: string | null;
   /** An owner has pressed Start in Telegram. */
   owner_joined: boolean;
-  /** No deployer on this server: the hosted /<slug> is the site, live as soon as the owner joined. */
+  /** No deployer on this server, or a preview (src/billing/preview.ts): the hosted /<slug> is the site, live as soon as the owner joined. */
   hosted: boolean;
   /** Linked chats per app (empty until the first app connects). */
   connected_apps: ConnectedApp[];
@@ -746,7 +752,7 @@ export async function handleStatus(d: WizardDeps & { deployer: Deployer | null; 
     const site_url = deploy?.status === "ready" && deploy.url ? deploy.url : hostedUrl;
     const members = v.status === "live" ? await d.store.listMembers(v.id) : [];
     const owner_joined = members.some((m) => m.role === "owner");
-    const body: WizardStatusResponse = { status: v.status, deploy, site_url, owner_joined, hosted: !d.deployer, connected_apps: connectedApps(members) };
+    const body: WizardStatusResponse = { status: v.status, deploy, site_url, owner_joined, hosted: !d.deployer || isPreview(v), connected_apps: connectedApps(members) };
     return Response.json(body, { headers: NO_STORE });
   } catch (e) {
     return wizardErrorResponse(e);
