@@ -5,6 +5,7 @@
 // drafts (src/tick.ts, 48 hours) and the normal agent never sees these messages. Called from src/bot/inbound.ts.
 import type { BotDeps } from "../bot/bot";
 import { copy } from "../bot/copy";
+import { privacyUrl } from "../bot/links";
 import type { InboundMessage } from "../bot/inbound";
 import { imageMediaType, MAX_IMAGE_BYTES } from "../bot/media";
 import { audioContentType } from "../bot/voice";
@@ -15,6 +16,7 @@ import { extensionFor } from "../store/types";
 import { CHAT_ANSWER_MAX, CHAT_MENU_MAX, CHAT_PHOTO_NOTE_MAX, CHAT_PHOTO_NOTES_MAX, type ChatBuild, type ChatBuildStep, type WizardDraft } from "../wizard/schema";
 import { cleanName, isBlankAnswer, isDishCaption, isDone, isSkip, looksLikeMenu, parsePart, parsePartChange } from "./answers";
 import { builderCopy, hasExampleContact, isOwnQuestion, notedLine, questionText } from "./copy";
+import { takeSiteStart } from "../server/new-sites";
 import { fileSorted, SORT_MAX_CHARS, type SortedAnswer, type Sorted, type SortField, type SortInput } from "./sort";
 import { cleanTown, namesTown, withTown } from "./town";
 
@@ -30,12 +32,10 @@ export const MAX_PLACE_PHOTOS = 10;
 /** A build that has not finished after this long is taken for dead: the owner's next message starts it again. */
 export const BUILD_STALE_MS = 4 * 60_000;
 /** Builds one chat may start per day (a cancelled or abandoned one counts, so an owner who starts over a few times is not shut out). */
-export const STARTS_PER_CHAT_PER_DAY = 10;
+export const STARTS_PER_CHAT_PER_DAY = 3;
 /** One "got the photo" line per album, not per photo. */
 const PHOTO_ACK_MS = 20_000;
 const DAY_MS = 24 * 3_600_000;
-/** Shared with the web wizard (src/server/wizard.ts rateLimitKeys): one daily cap on new sites, however they are started. */
-const NEW_SITES_KEY = "new:global";
 const STEPS: readonly ChatBuildStep[] = ["name", "type", "address", "hours", "contact", "special", "menu", "photos"];
 /** Messages of one build that are sorted by the model (src/builder/sort.ts); past that they are filed under the open question. */
 export const SORTS_PER_BUILD = 40;
@@ -97,7 +97,7 @@ function sortInput(venue: Venue, chat: ChatBuild, text: string): SortInput {
 
 /**
  * A stranger asked for a new site: a draft venue, this chat as its owner, and the first question. Limited per chat and per day
- * (with the web wizard's daily cap); over a limit the stranger is told and nothing is created.
+ * (the chat's share of the daily cap, src/server/new-sites.ts); over a limit the stranger is told and nothing is created.
  */
 export async function startBuilder(d: BotDeps, m: InboundMessage, uiLang: ChatLang): Promise<void> {
   const b = d.builder;
@@ -110,7 +110,7 @@ export async function startBuilder(d: BotDeps, m: InboundMessage, uiLang: ChatLa
     await d.messenger.send(m.chatRef, c.tooMany);
     return;
   }
-  if (!(await d.store.bumpRateLimit(NEW_SITES_KEY, DAY_MS, b.maxPerDay, nowIso))) {
+  if (!(await takeSiteStart({ store: d.store, notifyOps: b.notifyOps }, "chat", b.maxPerDay, nowIso))) {
     console.error("[builder] the daily cap on new sites is reached");
     await d.messenger.send(m.chatRef, c.busy);
     return;
@@ -125,7 +125,8 @@ export async function startBuilder(d: BotDeps, m: InboundMessage, uiLang: ChatLa
     throw e;
   }
   console.log(`[builder] started for ${maskRef(m.chatRef)}`);
-  await d.messenger.send(m.chatRef, b.askPart ? `${c.introPart}\n\n${c.part}` : `${c.intro} ${c.skipHint}\n\n${question(lang, chat)}`);
+  const privacy = c.privacy(privacyUrl(d.baseUrl, lang));
+  await d.messenger.send(m.chatRef, b.askPart ? `${c.introPart}\n\n${privacy}\n\n${c.part}` : `${c.intro} ${c.skipHint}\n\n${privacy}\n\n${question(lang, chat)}`);
 }
 
 /** The open question again, after a line that says why ("let's carry on", "that works once the site is ready"). */

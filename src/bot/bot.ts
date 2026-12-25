@@ -1,4 +1,5 @@
 // src/bot/bot.ts
+import type { NotifyOps } from "../ops/notify";
 import { Bot, type Context } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { ImageInput } from "../agent/run";
@@ -35,6 +36,8 @@ export interface BuilderHooks {
   startBuild: (venueId: string, chatRef: string) => void;
   /** New sites per day, every chat and the web wizard together (MAX_SITES_PER_DAY). */
   maxPerDay: number;
+  /** Tells the operator when the day's new sites fill up (src/server/new-sites.ts). */
+  notifyOps?: NotifyOps;
   /** Ask "a website, social media or both" before the questions. Off = every build is a website. */
   askPart: boolean;
   /**

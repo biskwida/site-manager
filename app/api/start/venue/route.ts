@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   const deps = await getServerDeps((fn) => after(fn));
-  return handleStartVenue(req, { store: deps.store, config: deps.config, now: () => new Date() });
+  return handleStartVenue(req, { store: deps.store, config: deps.config, now: () => new Date(), notifyOps: deps.notifyOps });
 }

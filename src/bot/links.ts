@@ -18,3 +18,7 @@ export function publicUrl(baseUrl: string, slug: string): string {
 export function dashboardLink(baseUrl: string, venue: { slug: string }, token: string, hasAccount: boolean): string {
   return hasAccount ? `${baseUrl}/dashboard/${venue.slug}` : adminUrl(baseUrl, venue.slug, token);
 }
+/** The privacy policy, in the language of the chat (the page itself starts in Bulgarian). */
+export function privacyUrl(baseUrl: string, lang: "bg" | "en"): string {
+  return `${baseUrl}/privacy${lang === "en" ? "?lang=en" : ""}`;
+}

@@ -47,8 +47,8 @@ describe("draft cookie", () => {
 });
 
 describe("rateLimitKeys", () => {
-  it("builds the ip and global keys", () => {
-    expect(rateLimitKeys("deadbeef")).toEqual({ ip: "new:ip:deadbeef", global: "new:global" });
+  it("builds the ip key", () => {
+    expect(rateLimitKeys("deadbeef")).toEqual({ ip: "new:ip:deadbeef" });
   });
 });
 

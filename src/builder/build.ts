@@ -16,10 +16,10 @@ import type { Messenger } from "../bot/messenger";
 import { channelOf, maskRef } from "../channels/ref";
 import { baseLang, keep } from "../domain/format";
 import type { Lang, Media, Venue } from "../domain/types";
-import type { Moderator } from "../server/moderation";
+import { uncheckedLine, type Moderator, type Verdict } from "../server/moderation";
 import { deleteCommand, type NotifyOps } from "../ops/notify";
 import { pickSlug } from "../server/onboarding";
-import { publishDraft, updateDraft, WizardError } from "../server/wizard";
+import { draftContent, publishDraft, updateDraft, WizardError } from "../server/wizard";
 import { AI_GLOBAL_PER_DAY, aiRateLimitKeys } from "../server/wizard-ai";
 import { SlugTakenError, type Store } from "../store/types";
 import { mergeExtracted } from "../wizard/edit";
@@ -153,6 +153,16 @@ interface Built {
   todos: Todo[];
   /** The dishes that got the owner's own photo, by name in the owner's language (told in the "ready" message). */
   pictured: string[];
+  /** Set when the check of the texts read from photos could not run (src/server/moderation.ts). */
+  unchecked?: string;
+}
+
+type Refusal = Extract<Verdict, { ok: false }>;
+/** The texts read from the menu photos were refused: nothing is published. */
+class RefusedBuild extends Error {
+  constructor(readonly verdict: Refusal) {
+    super("refused");
+  }
 }
 
 async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lang): Promise<Built> {
@@ -220,6 +230,14 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
     categories,
     step: "review",
   };
+  // The answers were checked before anything was built (buildSite); what the menu photos say is only known now.
+  let unchecked: string | undefined;
+  if (d.moderate && loaded.length > 0) {
+    const verdict = await d.moderate(draftContent({ ...draft, ...patch, slug: "" }));
+    if (!verdict.ok) throw new RefusedBuild(verdict);
+    unchecked = verdict.unchecked;
+  }
+
   const lost = new Set<string>();
   let live: Venue | null = null;
   for (let attempt = 0; !live; attempt++) {
@@ -246,7 +264,7 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
   if (!composed.about_bg && !composed.about_en) todos.push("texts");
   // A preview site starts no trial of its own (publishDraft). Its social media part follows billing when that is not free.
   if (isPreview(live) && chat.part === "both" && d.afterCreated) await d.afterCreated(live).catch((e) => console.error(`[builder] afterCreated failed: ${e instanceof Error ? e.message : "error"}`));
-  return { venue: live, todos, pictured };
+  return { venue: live, todos, pictured, unchecked };
 }
 
 /** Social media only: the draft becomes a live venue without a website (site_mode "none"), at an address from its name. */
@@ -283,26 +301,28 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
   const channel = channelOf(chatRef);
   const social = chat.part === "social";
   const name = (venue.wizard_draft as WizardDraft).name.trim();
+  /** Nothing was published: the name question is open again (another name starts another try and another check). */
+  const refuse = async (verdict: Refusal) => {
+    console.log(`[builder] refused for ${maskRef(chatRef)} (${verdict.by}): ${verdict.reason}`);
+    try {
+      await d.store.updateVenue(venueId, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), chat: { ...chat, step: "name", building_at: null } } });
+    } catch (r) {
+      console.error(`[builder] could not reopen the refused build of ${venueId}: ${r instanceof Error ? r.message : String(r)}`);
+    }
+    await d.messenger.send(chatRef, REFUSED[lang](channel));
+    // One note per chat per day: a stranger who keeps trying does not flood the operator's chat.
+    const first = await d.store.bumpRateLimit(`ops:refused:${chatRef}`, DAY_MS, 1, d.now().toISOString()).catch(() => true);
+    if (first && d.notifyOps)
+      await d.notifyOps({ subject: `Refused a chat-built site: ${name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Chat: ${maskRef(chatRef)}`, "Nothing was published. The owner was asked for another name."] }).catch(() => {});
+  };
+  let unchecked: string | undefined;
   if (d.moderate) {
     const verdict = await d.moderate({ name, texts: social ? [] : Object.values(chat.answers) });
-    if (!verdict.ok) {
-      console.log(`[builder] refused for ${maskRef(chatRef)} (${verdict.by}): ${verdict.reason}`);
-      // The name question is open again: another name starts another try (and another check). Nothing was published.
-      try {
-        await d.store.updateVenue(venueId, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), chat: { ...chat, step: "name", building_at: null } } });
-      } catch (r) {
-        console.error(`[builder] could not reopen the refused build of ${venueId}: ${r instanceof Error ? r.message : String(r)}`);
-      }
-      await d.messenger.send(chatRef, REFUSED[lang](channel));
-      // One note per chat per day: a stranger who keeps trying does not flood the operator's chat.
-      const first = await d.store.bumpRateLimit(`ops:refused:${chatRef}`, DAY_MS, 1, d.now().toISOString()).catch(() => true);
-      if (first && d.notifyOps)
-        await d.notifyOps({ subject: `Refused a chat-built site: ${name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Chat: ${maskRef(chatRef)}`, "Nothing was published. The owner was asked for another name."] }).catch(() => {});
-      return;
-    }
+    if (!verdict.ok) return refuse(verdict);
+    unchecked = verdict.unchecked;
   }
   try {
-    const { venue: live, todos, pictured } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
+    const { venue: live, todos, pictured, unchecked: photosUnchecked } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
     const token = await d.store.getAdminToken(live.id);
     const admin = adminUrl(d.baseUrl, live.slug, token);
     const connect = d.instagramConnect?.(live.id) ?? null;
@@ -311,7 +331,7 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
       await d
         .notifyOps({
           subject: `New ${social ? "social media venue" : isPreview(live) ? "preview site" : "site"}: ${live.name}`,
-          lines: [social ? `Address: ${live.slug} (no website)` : publicUrl(d.baseUrl, live.slug), `Built in the chat (${channel}).`, "", "To delete it:", deleteCommand(live.slug)],
+          lines: [social ? `Address: ${live.slug} (no website)` : publicUrl(d.baseUrl, live.slug), `Built in the chat (${channel}).`, ...((unchecked ?? photosUnchecked) ? [uncheckedLine((unchecked ?? photosUnchecked) as string)] : []), "", "To delete it:", deleteCommand(live.slug)],
         })
         .catch(() => {});
     if (social) {
@@ -329,6 +349,7 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
     if (chat.part === "both") parts.push(connect ? c.socialTooLink(connect) : c.socialToo);
     await d.messenger.send(chatRef, parts.join("\n\n"));
   } catch (e) {
+    if (e instanceof RefusedBuild) return refuse(e.verdict);
     console.error(`[builder] build failed for ${venueId}: ${e instanceof WizardError ? `${e.code} ${e.errors.map((x) => x.path).join(",")}` : e instanceof Error ? e.message : String(e)}`);
     // The last question is opened again: "done" (or the name, for social media only) starts another attempt with the same answers.
     try {

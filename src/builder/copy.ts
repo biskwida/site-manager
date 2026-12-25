@@ -13,8 +13,10 @@ export const NUMBERED: readonly ChatBuildStep[] = ["name", "type", "address", "h
 export type Todo = "hours" | "menu" | "menu_photos_unread" | "unpriced" | "photos" | "address" | "phone" | "texts";
 
 const BG = {
-  intro: "Здравейте! Аз съм Claudia. Ще направя сайта на вашето заведение тук, в чата: задавам 7 кратки въпроса и сайтът е готов след минути.",
-  introPart: "Здравейте! Аз съм Claudia. Помагам на заведения със сайта и със социалните мрежи, направо от този чат.",
+  intro: "Здравейте! Аз съм Claudia, асистент с изкуствен интелект. Ще направя сайта на вашето заведение тук, в чата: задавам 7 кратки въпроса и сайтът е готов след минути.",
+  introPart: "Здравейте! Аз съм Claudia, асистент с изкуствен интелект. Помагам на заведения със сайта и със социалните мрежи, направо от този чат.",
+  /** Sent with the first message, before any answer is stored: what the answers become, and where the privacy policy is. */
+  privacy: (url: string) => `Отговорите ви се обработват от изкуствен интелект и отиват на публичния ви сайт или страница, затова не пращайте пароли, данни на карти или чужди лични данни. Повече: ${url}`,
   skipHint: "На всеки въпрос след първия можете да отговорите с „пропусни“.",
   part: "За какво да ви помагам?\n1. Уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n\nОтговорете с 1, 2 или 3.",
   partUnclear: "Не разбрах. Отговорете с 1 за уебсайт, 2 за социални мрежи или 3 за двете.",
@@ -107,8 +109,9 @@ const BG = {
 };
 
 const EN: typeof BG = {
-  intro: "Hello! I'm Claudia. I'll build your venue's website right here in the chat: 7 short questions and the site is ready in minutes.",
-  introPart: "Hello! I'm Claudia. I help venues with their website and their social media, right from this chat.",
+  intro: "Hello! I'm Claudia, an AI assistant. I'll build your venue's website right here in the chat: 7 short questions and the site is ready in minutes.",
+  introPart: "Hello! I'm Claudia, an AI assistant. I help venues with their website and their social media, right from this chat.",
+  privacy: (url) => `Your answers are processed by AI and go on your public site or page, so don't send passwords, card details or other people's personal data. More: ${url}`,
   skipHint: "You can answer any question after the first with “skip”.",
   part: "What would you like help with?\n1. A website\n2. Social media (Instagram and Facebook)\n3. Both\n\nReply with 1, 2 or 3.",
   partUnclear: "I didn't catch that. Reply with 1 for a website, 2 for social media or 3 for both.",

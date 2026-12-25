@@ -195,7 +195,7 @@ describe("POST /api/start/venue", () => {
   });
   it("is limited by the global daily cap", async () => {
     const store = new InMemoryStore();
-    const cfg = { ...config, maxSitesPerDay: 2 };
+    const cfg = { ...config, maxSitesPerDay: 4 }; // the web's half: 2
     for (const ip of ["1.1.1.1", "2.2.2.2"]) expect((await handleStartVenue(post(noneInput, { origin: ORIGIN, "x-forwarded-for": ip }), deps(store, owner, cfg))).status).toBe(201);
     expect((await handleStartVenue(post(noneInput, { origin: ORIGIN, "x-forwarded-for": "3.3.3.3" }), deps(store, owner, cfg))).status).toBe(429);
   });

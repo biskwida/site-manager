@@ -356,7 +356,7 @@ describe("handleInbound: WordPress /connect and venue switching on Meta channels
     await handleInbound(d, { chatRef: "fb:902", kind: "text", text: "", referralCode: code });
     expect(texts(messenger)[0]).toBe("Вече управлявате Бар Нощ.");
     expect(texts(messenger)[1]).toMatch(/^Свързахте се като собственик на Бар Нощ/);
-    expect(messenger.raw.slice(0, 2).map((t) => t.split("\n")[0])).toEqual(["Вече управлявате ⟦Бар Нощ⟧.", "Свързахте се като собственик на ⟦Бар Нощ⟧."]);
+    expect(messenger.raw.slice(0, 2).map((t) => t.split("\n")[0])).toEqual(["Вече управлявате ⟦Бар Нощ⟧.", "Свързахте се като собственик на ⟦Бар Нощ⟧. Аз съм Claudia, асистент с изкуствен интелект."]);
     expect(joined).toEqual([other.id]);
     expect(await store.findMember("fb:902")).toMatchObject({ venue_id: other.id, role: "owner" });
   });

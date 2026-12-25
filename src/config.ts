@@ -76,7 +76,8 @@ export interface Config {
   /**
    * CHAT_BUILDER_PREVIEW (default true): a website built in the chat starts as a PREVIEW (src/billing/preview.ts): a "Preview" bar on
    * the page, hidden from search engines, PREVIEW_CHANGE_LIMIT changes, taken down after PREVIEW_DAYS. It becomes a normal site when the
-   * owner pays, or with `npm run venue:set -- --slug <slug> --preview off`. false = chat-built sites are normal sites from the start.
+   * owner pays, or with `npm run venue:set -- --slug <slug> --preview off`. false = such sites are normal from the start.
+   * Sites from the web wizard follow it too while billing is off (webPreview).
    */
   chatBuilderPreview: boolean;
   /**
@@ -318,4 +319,12 @@ export function loadConfig(env: Env = process.env, opts: { lenient?: boolean } =
     opsEmails: (optional("OPS_EMAILS") ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
     opsTelegramChats: parseOpsChats(optional("OPS_TELEGRAM_CHATS")),
   };
+}
+
+/**
+ * A site published in the web wizard starts as a preview, like one built in the chat, so an unpaid site does not stay up for free. With
+ * billing on the wizard needs an account and starts the trial instead, which has its own end.
+ */
+export function webPreview(config: Pick<Config, "billingEnabled" | "chatBuilderPreview">): boolean {
+  return config.chatBuilderPreview && !config.billingEnabled;
 }

@@ -36,6 +36,7 @@ import type { ConnectLink } from "../connect-link";
 import { connectTools, shopifyConnectTools } from "./connect-tools";
 import { visualTools } from "./visual-tools";
 import type { LiveComments } from "../social/comments-poll";
+import type { Moderator } from "../server/moderation";
 import type { VisualClient } from "../visual/client";
 import { shopifyTools } from "./shopify-tools";
 import { wpTools } from "./wp-tools";
@@ -80,6 +81,8 @@ export interface AgentDeps {
   visual?: VisualClient | null;
   /** Draws a card with words (src/visual/card.tsx) for the campaign posts; absent = the venue has no campaign tools. */
   renderCard?: ((props: CardProps) => Promise<Uint8Array>) | null;
+  /** The check of new texts before they are proposed (src/server/moderation.ts); absent = none (tests, the agent lab). */
+  moderate?: Moderator;
   /** Extra lines for this turn's memory (e.g. the media ids of pictures made), so later messages can refer to them. */
   notes?: string[];
   /** Ids of the change sets this turn created (filled by the tools). One owner message may hold several tasks, so its own proposals never block each other. */
@@ -124,6 +127,18 @@ function canonical(x: string | null): string | null {
 }
 
 /** Replaces "next_opening" / "closing_today" with ISO instants from the venue's hours and normalises explicit instants to UTC. */
+/** The words these changes would put on the page: names, descriptions, notes, announcements and site texts. */
+export function newTexts(ops: ChangeOp[]): string[] {
+  const out: (string | undefined)[] = [];
+  for (const o of ops) {
+    if (o.op === "add_item") out.push(o.item.name_bg, o.item.name_en, o.item.desc_bg, o.item.desc_en);
+    else if (o.op === "update_item") out.push(o.patch.name_bg, o.patch.name_en, o.patch.desc_bg, o.patch.desc_en);
+    else if (o.op === "add_holiday") out.push(o.note_bg, o.note_en);
+    else if (o.op === "add_announcement" || o.op === "set_text") out.push(o.text_bg, o.text_en);
+  }
+  return out.filter((t): t is string => typeof t === "string" && t.trim() !== "");
+}
+
 export function resolveTokens(ops: ProposeInput["changes"], site: SiteState, now: Date): ChangeOp[] {
   const { hours, tz } = site.venue;
   const opening = () => {
@@ -296,6 +311,19 @@ export function makeTools(deps: AgentDeps) {
   /** The venue's Google listing destination, if it has one (any status). */
   const googleDestination = async () => (await d.store.listDestinations(d.venueId)).find((x) => x.kind === "google") ?? null;
 
+  /**
+   * A new site passes a check before it is published; its later texts pass the same one, so nobody can build an ordinary café and then
+   * turn it into a phishing page. Only the new words are read, and only when there are any.
+   */
+  const ensurePublishable = async (name: string, ops: ChangeOp[]) => {
+    const texts = newTexts(ops);
+    if (!d.moderate || texts.length === 0) return;
+    const verdict = await d.moderate({ name, texts });
+    if (verdict.ok) return;
+    console.log(`[agent] text refused for ${d.venueId} (${verdict.by}): ${verdict.reason}`);
+    throw new Error("This text breaks the publishing rules (scams, asking for passwords or card details, posing as a brand, bank or authority, adult content, insults, illegal goods): nothing was proposed. Do not retry, split or rephrase it; tell the owner in one short sentence that you cannot publish this text.");
+  };
+
   /** Shared by propose_changes and schedule_changes. */
   const propose = async (input: ProposeInput, applyAt: string | null) => {
     // The plan and payment gate first: a set made only of set_comment_mode rows is a comments feature, anything else is a site change.
@@ -309,6 +337,7 @@ export function makeTools(deps: AgentDeps) {
     requireRole(d.member, ops);
     const changes = planChanges(s, ops, ctx());
     const p = previews(s, changes);
+    await ensurePublishable(s.venue.name, ops);
     const instant = applyAt === null && ops.every((o) => o.op === "set_sold_out");
     if (!instant) await ensureNoPending();
     const cs = await d.store.createChangeSet({
