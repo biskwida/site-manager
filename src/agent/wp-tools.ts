@@ -213,14 +213,15 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
         const patch = input.patch as WpProductPatch;
         const keys = (Object.keys(patch) as (keyof WpProductPatch)[]).filter((k2) => patch[k2] !== undefined && patch[k2] !== p[k2]);
         if (keys.length === 0) throw new Error("Nothing would change on the product.");
-        const before: Row = { product_name: p.name };
-        const after: Row = { product_name: p.name };
+        const shown: Row = { product_name: p.name, ...(p.currency ? { currency: p.currency } : {}) };
+        const before: Row = { ...shown };
+        const after: Row = { ...shown };
         for (const k2 of keys) {
           before[k2] = p[k2];
           after[k2] = patch[k2] as string;
         }
         const row: Change = { position: 0, op: "wp_edit_product", entity: "wp_product", entity_id: String(p.id), before, after };
-        return propose(input.summary_bg, input.summary_en, [row], { product: clip(p.name, 60) });
+        return propose(input.summary_bg, input.summary_en, [row], { product: clip(p.name, 60), shop_currency: p.currency ? `${p.currency}: write this shop's prices in it, never in another currency` : "unknown: write shop prices without a currency" });
       }),
   });
 

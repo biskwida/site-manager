@@ -62,6 +62,8 @@ describe("wpPreviewLines", () => {
     const lines = (find: string, replace: string) => wpPreviewLines({ ...page, after: { ...page.after, replacements: [{ find, replace }], preview_url: null } }, "en").slice(1);
     const end = "2018 г.</p> <!-- /wp:paragraph -->";
     expect(lines(end, `${end} <!-- wp:image {"id":{{sm_media_id:m-1}}} --><figure><img src="{{sm_media_url:m-1}}" alt="Bread"/></figure><!-- /wp:image -->`)).toEqual(["  adds a photo next to “⟦2018 г.⟧”"]);
+    expect(lines(end, `${end} <figure><img src="https://cafe.example/wp-content/uploads/bread.jpg" alt=""/></figure>`)).toEqual(["  adds a photo next to “⟦2018 г.⟧”"]);
+    expect(lines("</div>", '<img src="https://cafe.example/bread.jpg"/></div>')).toEqual(["  adds a photo"]);
     expect(lines("<p>Old</p>", "<p>New</p>")).toEqual(["  “⟦Old⟧” → “⟦New⟧”"]);
     expect(lines('<a href="/a">Book</a>', '<a href="https://b.example">Book</a>')).toEqual(["  new address: https://b.example"]);
     expect(lines("<p>Old</p>", "<h2>Old</h2>")).toEqual(["  changes the layout, not the text"]);
