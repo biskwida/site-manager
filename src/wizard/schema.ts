@@ -117,6 +117,10 @@ export interface ChatBuild {
    * build which dish a photo shows (src/builder/dish-photos.ts). Absent = no photo came with words.
    */
   photo_notes?: Record<string, string>;
+  /** Set (ISO) while the owner's existing menu is being read from a link, a QR code or a PDF (src/builder/menu-read.ts). */
+  reading_at?: string | null;
+  /** The dishes that were read that way; the build puts them on the site. */
+  imported?: WizardCategory[];
 }
 
 export interface WizardDraft {
@@ -198,6 +202,8 @@ export const ChatBuildSchema = z.object({
     .record(z.string().min(1).max(64), Short(CHAT_PHOTO_NOTE_MAX))
     .refine((o) => Object.keys(o).length <= CHAT_PHOTO_NOTES_MAX, { message: "too many photo notes" })
     .optional(),
+  reading_at: z.string().max(40).nullable().optional(),
+  imported: z.array(WizardCategorySchema).max(40).optional(),
 }) satisfies z.ZodType<ChatBuild>;
 
 export const WizardDraftSchema = z.object({

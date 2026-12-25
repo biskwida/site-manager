@@ -2,7 +2,7 @@
 import { venuePublicUrl } from "./host";
 import { limitReachedLine, usageLine } from "../bot/limit";
 import type { Messenger } from "../bot/messenger";
-import { invertChanges } from "../domain/changes";
+import { undoChanges } from "../domain/changes";
 import { isSoldOut } from "../domain/effective";
 import { baseLang, unkeep, unkeepTexts } from "../domain/format";
 import { renderPreview } from "../domain/preview";
@@ -211,7 +211,7 @@ export async function adminAction(d: AdminDeps, venue: Venue, action: AdminActio
     if (cs.status !== "applied") return { ok: false, error: `Change set is "${cs.status}".` };
     if (cannotUndo(cs.changes)) return { ok: false, error: "An order marked as shipped cannot be undone." };
     const site = await d.store.getSite(venue.id);
-    const changes = invertChanges(cs.changes);
+    const changes = undoChanges(site, cs.changes);
     const undo = await d.store.createChangeSet({
       venue_id: venue.id, chat_ref: cs.chat_ref, summary_bg: `Отмяна: ${cs.summary_bg}`, summary_en: `Undo: ${cs.summary_en}`,
       preview_bg: renderPreview(site, changes, "bg", venue.tz, { restore: true }), preview_en: renderPreview(site, changes, "en", venue.tz, { restore: true }),

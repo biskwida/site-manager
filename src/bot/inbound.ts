@@ -1,7 +1,7 @@
 // src/bot/inbound.ts
 // Channel-agnostic owner messages. Telegram (bot.ts) and the Meta webhook (server/meta.ts) both translate into InboundMessage and call handleInbound.
 import { followsAgentReply, holdPhoto } from "../agent/memory";
-import { PHOTO_NO_CAPTION, VIDEO_NO_CAPTION } from "../agent/prompt";
+import { PDF_ATTACHED, PHOTO_NO_CAPTION, VIDEO_NO_CAPTION } from "../agent/prompt";
 import type { ImageInput } from "../agent/run";
 import { channelOf, isMetaChannel, maskRef, type Channel } from "../channels/ref";
 import { BUILD_CODE, chatBuildOf, handleBuilderMessage, isNewCommand, remindBuilder, startBuilder } from "../builder/flow";
@@ -15,7 +15,8 @@ import type { BotDeps } from "./bot";
 import { copy } from "./copy";
 import { goLiveLine } from "./limit";
 import { dashboardLink, publicUrl } from "./links";
-import { imageMediaType, isHeic, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, videoMediaType } from "./media";
+import { imageMediaType, isHeic, MAX_IMAGE_BYTES, MAX_PDF_BYTES, MAX_VIDEO_BYTES, videoMediaType } from "./media";
+import { sniffFile } from "../menu-import/collect";
 import { memberViews, openInviteViews } from "./members";
 import { audioContentType } from "./voice";
 
@@ -24,8 +25,11 @@ export interface InboundMedia {
 }
 export interface InboundMessage {
   chatRef: string;
-  /** "other": something Claudia cannot open (a PDF, a sticker, a location); the sender is told what works instead. */
-  kind: "text" | "voice" | "photo" | "video" | "button" | "other";
+  /**
+   * "file": a document that may be a PDF (Messenger does not say what a file is before it is downloaded). "other": something Claudia
+   * cannot open (a spreadsheet, a sticker, a location); the sender is told what works instead.
+   */
+  kind: "text" | "voice" | "photo" | "video" | "file" | "button" | "other";
   /** Body, caption, or button data ("cs:apply:<id>"). */
   text?: string;
   /** Telegram's language_code as a conversation language ("pt-BR" → "pt", bot.ts); absent on Meta. */
@@ -256,6 +260,10 @@ export async function handleInbound(d: BotDeps, m: InboundMessage): Promise<void
   }
   if (m.kind === "photo") {
     await handlePhoto(d, member, m);
+    return;
+  }
+  if (m.kind === "file") {
+    await handleFile(d, member, m);
     return;
   }
   if (m.kind === "video") {
@@ -549,6 +557,31 @@ async function handlePhoto(d: BotDeps, stored: Member, m: InboundMessage) {
  * Reel or a video story through social_post. Claude cannot watch it, so the turn carries no image; a video without a caption
  * still starts a turn ("(video, no caption)"), and the agent asks what to do with it.
  */
+/** A PDF, almost always the menu: it goes to the agent with this message only and is stored nowhere. Any other file is refused as before. */
+async function handleFile(d: BotDeps, stored: Member, m: InboundMessage) {
+  const caption = (m.text ?? "").trim();
+  const member = await followWords(d, stored, caption, m);
+  const c = copy(baseLang(member.lang));
+  let bytes: Uint8Array;
+  try {
+    if (!m.media) throw new Error("no media");
+    bytes = (await m.media.download()).bytes;
+    if (bytes.byteLength > MAX_PDF_BYTES) throw new Error(`file too large (${bytes.byteLength} bytes)`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[bot] file download failed: ${msg}`);
+    await d.messenger.send(member.chat_ref, /too large/.test(msg) ? c.fileTooBig : c.fileFailed);
+    return;
+  }
+  const type = sniffFile(bytes);
+  if (type !== "application/pdf") {
+    await d.messenger.send(member.chat_ref, c.unsupported);
+    return;
+  }
+  if (!(await turnAllowed(d, member))) return;
+  d.startRun({ venueId: member.venue_id, chatRef: member.chat_ref, member, text: `${PDF_ATTACHED} ${caption}`.trim(), source: "text", file: { type, bytes }, replyTo: m.messageRef });
+  await d.messenger.typing(member.chat_ref, m.messageRef);
+}
 async function handleVideo(d: BotDeps, stored: Member, m: InboundMessage) {
   const caption = (m.text ?? "").trim();
   const member = await followWords(d, stored, caption, m);

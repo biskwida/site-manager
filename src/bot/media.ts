@@ -5,6 +5,9 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Videos for Reels and stories: Telegram's bots can download at most 20 MB (WhatsApp sends at most 16 MB). */
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 
+/** A menu sent as a PDF. */
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
 /** The URL carries the bot token: it is built here, used once, and never logged or put in an error. */
 export async function downloadTelegramFile(token: string, filePath: string, fetchFn: typeof fetch = fetch, maxBytes = MAX_IMAGE_BYTES): Promise<{ bytes: Uint8Array; contentType: string }> {
   const res = await fetchFn(`https://api.telegram.org/file/bot${token}/${filePath}`, { signal: AbortSignal.timeout(20_000) });
