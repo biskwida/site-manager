@@ -37,11 +37,11 @@ describe("publishedTargets", () => {
 });
 
 describe("pollVenueComments", () => {
-  it("stores new, own and nested comments with the post caption on both networks and marks last_comment_poll_at", async () => {
+  it("stores new and own comments and a customer's reply in a thread with the post caption on both networks and marks last_comment_poll_at", async () => {
     const v = await connectedVenue();
     const { fbPostId, igMediaId } = await v.publishPost(["facebook_post", "instagram_post"], "Днешното предложение");
     const fb1 = v.meta.addFacebookComment(fbPostId!, { message: "Great place!", from_id: "77", from_name: "Ivan Petrov", created: at(-10 * MIN) });
-    v.meta.addFacebookComment(fbPostId!, { message: "Thanks!", from_id: v.page.id, from_name: v.page.name, created: at(-9 * MIN), parent_id: fb1.id });
+    const reply = v.meta.addFacebookComment(fbPostId!, { message: "Thanks!", from_id: v.page.id, from_name: v.page.name, created: at(-9 * MIN), parent_id: fb1.id });
     const own = v.meta.addFacebookComment(fbPostId!, { message: "Елате!", from_id: v.page.id, from_name: v.page.name, created: at(-8 * MIN) });
     const ig1 = v.meta.addInstagramComment(igMediaId!, { text: "Имате ли безглутенови?", from_id: "1784", username: "maria.k", created: at(-5 * MIN) });
     const nested = v.meta.addInstagramComment(igMediaId!, { text: "и аз питам", from_id: "1785", username: "pesho", parent_id: ig1.id, created: at(-4 * MIN) });
@@ -51,12 +51,13 @@ describe("pollVenueComments", () => {
     expect(r.errors).toEqual([]);
     expect(r.inserted.map((c) => [c.network, c.comment_id, c.status, c.author_name, c.post_caption])).toEqual([
       ["instagram", ig1.id, "new", "maria.k", "Днешното предложение"],
-      ["instagram", nested.id, "nested", "pesho", "Днешното предложение"],
+      ["instagram", nested.id, "new", "pesho", "Днешното предложение"],
       ["facebook", own.id, "own", v.page.name, "Днешното предложение"],
+      ["facebook", reply.id, "own", v.page.name, "Днешното предложение"],
       ["facebook", fb1.id, "new", "Ivan Petrov", "Днешното предложение"],
-    ]); // Facebook lists newest first; the nested reply is filtered out by filter=toplevel
+    ]); // Facebook lists newest first, every level
     const stored = await v.store.listComments(v.venue.id);
-    expect(stored).toHaveLength(4);
+    expect(stored).toHaveLength(5);
     expect(stored.find((c) => c.comment_id === ig1.id)).toMatchObject({ post_ref: igMediaId, seen_at: T0.toISOString(), created_at: at(-5 * MIN).toISOString(), post_permalink: expect.stringMatching(/^https:\/\/www\.instagram\.com\//), deferred: false });
     for (const kind of ["facebook", "instagram"] as const) expect((await v.store.getDestination(v.venue.id, kind))?.config.last_comment_poll_at).toBe(T0.toISOString());
     expect(v.logs.join("\n")).not.toContain("Great place!");

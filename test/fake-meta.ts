@@ -6,7 +6,7 @@
 // - graph.instagram.com/v25.0: /me, /{ig}/media (containers with status polling), /{ig}/media_publish, GET /{media}?fields=permalink,
 //   GET /{ig}/media (the account's media, newest first, media_product_type FEED/STORY),
 //   /access_token (ig_exchange_token), /refresh_access_token (ig_refresh_token)
-// - comments (comment replies): Facebook GET /{post}/comments (filter=toplevel, since, limit), POST /{comment}/comments,
+// - comments (comment replies): Facebook GET /{post}/comments (filter=toplevel|stream, since, limit), POST /{comment}/comments,
 //   GET /{comment}/comments (its replies), POST /{comment} {is_hidden}, DELETE /{comment}; Instagram GET /{media}/comments
 //   (top-level with a replies edge), GET /{comment}/replies, POST /{comment}/replies (top-level only), POST /{comment} {hide},
 //   DELETE /{comment}. Seed with addFacebookComment/addInstagramComment; posts made outside Site Manager with
@@ -186,7 +186,7 @@ export class FakeMeta {
   private listComments(network: "facebook" | "instagram", postRef: string, q: URLSearchParams): Json {
     const since = q.get("since") ? Number(q.get("since")) * 1000 : null;
     const all = [...this.comments.values()].filter((c) => c.network === network && c.post_ref === postRef && !c.deleted);
-    const top = q.get("filter") === "toplevel" || network === "instagram" ? all.filter((c) => c.parent_id === null) : all;
+    const top = q.get("filter") !== "stream" || network === "instagram" ? all.filter((c) => c.parent_id === null) : all;
     const rows = top.filter((c) => since === null || Date.parse(c.created_time.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) >= since).sort((a, b) => b.created_time.localeCompare(a.created_time)).slice(0, Number(q.get("limit") ?? 25));
     return { data: rows.map((c) => this.commentJson(c, true)) };
   }
@@ -252,7 +252,10 @@ export class FakeMeta {
       const c = this.comments.get(parts[0])!;
       if (c.deleted) return graphError(400, 100, "Unsupported request. Object does not exist.", { error_subcode: 33 });
       if (this.pageForToken(token)?.id !== c.owner_id) return graphError(400, 190, "Invalid OAuth access token.");
-      if (method === "GET") return Response.json({ id: c.id, message: c.text, is_hidden: c.hidden });
+      if (method === "GET") {
+        const parents = (x: FakeComment): Json => { const p = x.parent_id ? this.comments.get(x.parent_id) : undefined; return p ? { parent: { id: p.id, ...parents(p) } } : {}; };
+        return Response.json({ id: c.id, message: c.text, is_hidden: c.hidden, ...parents(c) });
+      }
       if (method === "POST" && typeof body?.is_hidden === "boolean") {
         c.hidden = body.is_hidden;
         return Response.json({ success: true });

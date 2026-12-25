@@ -2,7 +2,7 @@
 // Server-only. Reads the comments under the venue's posts of the last 14 days: the ones Site Manager published
 // (destination_syncs results) and the account's own recent posts listed from Meta (one more call per network: a reconnect drops
 // the sync rows, and owners also post by hand). Stores the comments not seen before (social_comments) and marks the venue's own
-// comments and nested replies so they are never proposed. Per venue at most every 15 minutes (last_comment_poll_at in the destination config); v1 polls, webhooks come in
+// comments, and the replies in a thread that are not for the venue, so they are never proposed (src/social/comment-threads.ts). Per venue at most every 15 minutes (last_comment_poll_at in the destination config); v1 polls, webhooks come in
 // phase 2 (docs/CHANNELS.md). Instagram tokens are refreshed by tick step 8 (refreshInstagramTokens), which runs before this.
 // Logs carry venue ids, counts and error codes only: never comment text, never tokens.
 import { FB_GRAPH, GraphClient, IG_GRAPH, MetaApiError } from "../destinations/meta-graph";
@@ -13,6 +13,7 @@ import { formatSyncError } from "../destinations/wp-errors";
 import type { CommentNetwork, MetaNetwork, Venue } from "../domain/types";
 import type { DestinationPatch, DestinationWithSecrets, NewSocialComment, SocialComment, Store } from "../store/types";
 import { fetchFacebookComments, fetchInstagramComments, listFacebookPosts, listInstagramMedia, type AccountPost, type IncomingComment } from "./comments-graph";
+import { isForVenue, isOwnComment, type VenueAccount } from "./comment-threads";
 import { pollVenueReviews } from "./reviews-poll";
 
 export const COMMENT_POLL_EVERY_MS = 15 * 60_000;
@@ -24,6 +25,8 @@ export const COMMENT_POST_WINDOW_MS = 14 * 24 * 3_600_000;
 export const COMMENT_RETENTION_MS = 30 * 24 * 3_600_000;
 /** The blanked rows stay this long (the monthly comment count reads replied_at), then they are deleted. */
 export const COMMENT_ROW_RETENTION_MS = 60 * 24 * 3_600_000;
+/** A reply stored as `nested` before replies in a thread were answered (2026-12-25) is still taken up when it is this fresh. */
+const REOPEN_NESTED_MS = 3 * 24 * 3_600_000;
 /** Facebook `since` on a repeat poll: the last poll minus this margin (the unique comment_id makes the overlap harmless). */
 const SINCE_MARGIN_MS = 3_600_000;
 const NETWORKS: readonly MetaNetwork[] = ["instagram", "facebook"];
@@ -69,9 +72,9 @@ export function mergeTargets(published: readonly PublishedTarget[], listed: read
   return out;
 }
 
-function toRow(c: IncomingComment, t: CommentTarget, ownId: string, now: Date): NewSocialComment {
+function toRow(c: IncomingComment, all: readonly IncomingComment[], t: CommentTarget, own: VenueAccount, now: Date): NewSocialComment {
   // An author without an id (a private Facebook profile) is a customer: an empty id never matches the venue's own.
-  const status = c.parent_id !== null ? "nested" : c.author_id !== "" && c.author_id === ownId ? "own" : "new";
+  const status = isOwnComment(c, own) ? "own" : c.parent_id === null || isForVenue(c, all, own) ? "new" : "nested";
   return { network: c.network, post_ref: c.post_ref, comment_id: c.comment_id, parent_id: c.parent_id, author_id: c.author_id, author_name: c.author_name, text: c.text, created_at: c.created_at, seen_at: now.toISOString(), status, post_caption: t.caption, post_permalink: t.permalink };
 }
 
@@ -84,7 +87,18 @@ async function readNetwork(d: SyncDeps, dest: DestinationWithSecrets, network: M
   const last = Date.parse(String(dest.config.last_comment_poll_at ?? ""));
   const since = Number.isFinite(last) ? new Date(last - SINCE_MARGIN_MS).toISOString() : undefined;
   const oldest = now.getTime() - COMMENT_RETENTION_MS;
+  // The replies we posted, so none of them is ever taken for a customer's (a reply reads back like any other comment).
+  const answered = await d.store.listComments(dest.venue_id, { status: ["replied"], since: new Date(oldest).toISOString(), limit: 1000 });
+  const own: VenueAccount = {
+    id: ownId,
+    username: network === "instagram" && typeof dest.config.username === "string" ? dest.config.username : "", // a Page's name is not unique
+    replyIds: new Set(answered.flatMap((c) => (c.reply_id ? [c.reply_id] : []))),
+  };
   const windowStart = new Date(now.getTime() - COMMENT_POST_WINDOW_MS).toISOString();
+  // Facebook sends only what is new since the last read: the rest of a thread (who takes part in it) comes from the saved comments.
+  const saved: IncomingComment[] = network === "facebook"
+    ? (await d.store.listComments(dest.venue_id, { since: new Date(oldest).toISOString(), limit: 1000 })).flatMap((c) => (c.network === "facebook" ? [{ ...c, network: c.network }] : []))
+    : [];
   let listed: AccountPost[] = [];
   try {
     listed = network === "instagram" ? await listInstagramMedia(client, ownId, windowStart) : await listFacebookPosts(client, ownId, windowStart);
@@ -108,9 +122,28 @@ async function readNetwork(d: SyncDeps, dest: DestinationWithSecrets, network: M
       }
       throw e; // token/permission (STOP_CODES): the destination is marked; transient: the whole network is retried on the next tick
     }
-    for (const c of comments) if (Date.parse(c.created_at) >= oldest) rows.push(toRow(c, t, ownId, now)); // never store > 30 days
+    const known = saved.length ? [...comments, ...saved] : comments;
+    for (const c of comments) if (Date.parse(c.created_at) >= oldest) rows.push(toRow(c, known, t, own, now)); // never store > 30 days
   }
   return rows;
+}
+
+/**
+ * The upsert leaves known comments alone, so a fresh reply that an older version stored as `nested` (never answered) is set to `new`
+ * here once. Returns the reopened rows.
+ */
+async function reopenNested(d: SyncDeps, venueId: string, rows: readonly NewSocialComment[], inserted: readonly SocialComment[], now: Date): Promise<SocialComment[]> {
+  const since = new Date(now.getTime() - REOPEN_NESTED_MS).toISOString();
+  const known = new Set(inserted.map((c) => c.comment_id));
+  const wanted = new Set(rows.filter((r) => r.parent_id !== null && r.status === "new" && r.created_at >= since && !known.has(r.comment_id)).map((r) => r.comment_id));
+  if (wanted.size === 0) return [];
+  const out: SocialComment[] = [];
+  for (const c of await d.store.listComments(venueId, { status: ["nested"], since, limit: 1000 })) {
+    if (!wanted.has(c.comment_id)) continue;
+    await d.store.updateComment(c.id, { status: "new" });
+    out.push({ ...c, status: "new" });
+  }
+  return out;
 }
 
 /** Re-reads the destination and writes the patch onto its current config, so a concurrent writer (token refresh) is never reverted. */
@@ -146,6 +179,7 @@ export async function pollVenueComments(d: SyncDeps, venue: Venue, now: Date, o:
       const mine = targets.filter((t) => t.network === network);
       const rows = await readNetwork(d, dest, network, mine, now);
       const inserted = await d.store.upsertComments(venue.id, rows);
+      inserted.push(...(await reopenNested(d, venue.id, rows, inserted, now)));
       report.inserted.push(...inserted);
       report.polled.push(network);
       await markPolled(d, venue.id, network, now);
