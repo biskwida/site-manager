@@ -3,6 +3,7 @@ import { allergenName } from "./allergens";
 import { boostPreviewLines } from "./boost-preview";
 import { colorName, inkFor, INK_LIGHT } from "./color";
 import { commentModeLabel, commentPreviewLines } from "./comment-preview";
+import { bulkMenuLines, inBulk, isBulkMenu } from "./menu-preview";
 import { categoryName, formatPrice, itemName, keep, quote, tr, weekdayLabel } from "./format";
 import { socialPreviewLines } from "./social-preview";
 import { shopifyPreviewLines } from "./shopify-preview";
@@ -136,7 +137,14 @@ export function renderPreview(s: SiteState, changes: Change[], lang: Lang, tz: s
     if (row && "name_bg" in row) return row as unknown as Item;
     throw new Error(`preview: item ${c.entity_id} not found`);
   };
+  // A whole menu at once (an import, or its undo) is shown by section; whatever else is in the set follows line by line.
+  const bulk = isBulkMenu(changes);
+  if (bulk) {
+    lines.push(...bulkMenuLines(s, changes, lang));
+    bothLanguages = changes.some((c) => c.op === "add_item" && c.after !== null);
+  }
   for (const c of [...changes].sort((a, b) => a.position - b.position)) {
+    if (bulk && inBulk(c)) continue;
     const b = c.before ?? {};
     const a = c.after ?? {};
     switch (c.op) {

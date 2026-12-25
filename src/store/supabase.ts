@@ -176,6 +176,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const badVenue = (venueId?: string) => Boolean(venueId) && !UUID.test(venueId as string);
 const TABLE: Record<Exclude<Change["entity"], WpEntity | ShopifyEntity | SocialEntity | BoostEntity>, string> = { venue: "venues", category: "categories", item: "items", holiday: "holidays", announcement: "announcements", media: "media", site_text: "site_texts" };
 
+const isNewItem = (c: Change) => c.entity === "item" && c.before === null && c.after !== null;
+
 export class SupabaseStore implements Store {
   private db: SupabaseClient;
   /** Tests prefix slugs so parallel runs never collide. */
@@ -493,7 +495,15 @@ export class SupabaseStore implements Store {
     const cs = toChangeSet(flipped[0]);
     try {
       if (cs.decided_at === null) await this.updateChangeSet(id, { decided_at: now });
-      for (const c of cs.changes) await this.writeEntity(cs.venue_id, c);
+      for (let i = 0; i < cs.changes.length; ) {
+        // New dishes in a row go in as one write: an imported menu holds a hundred of them, and the owner waits for the answer.
+        let end = i;
+        while (end < cs.changes.length && isNewItem(cs.changes[end])) end++;
+        if (end - i > 1) {
+          await must(this.db.from("items").upsert(cs.changes.slice(i, end).map((c) => ({ ...c.after, id: c.entity_id })), { onConflict: "id" }).select("id"), `insert ${end - i} items`);
+          i = end;
+        } else await this.writeEntity(cs.venue_id, cs.changes[i++]);
+      }
       if (cs.undoes_id) {
         const { error } = await this.db.from("change_sets").update({ status: "reverted", reverted_by: cs.id }).eq("id", cs.undoes_id).eq("status", "applied");
         if (error) throw new Error(`applyChangeSet revert ${cs.undoes_id}: ${error.message}`);

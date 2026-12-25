@@ -321,12 +321,13 @@ export type ChangeOp =
   | { op: "remove_announcement"; announcement_id: string }
   | { op: "set_text"; key: TextKey; text_bg: string; text_en: string }
   | { op: "set_theme"; accent?: string; background?: string | null }
-  | { op: "set_comment_mode"; mode: CommentMode; digest_hour?: number };
+  | { op: "set_comment_mode"; mode: CommentMode; digest_hour?: number }
+  | { op: "add_category"; name_bg: string; name_en: string; id?: string };
 export type OpName = ChangeOp["op"];
 export const OP_NAMES: readonly OpName[] = [
   "set_price", "set_sold_out", "add_item", "update_item", "remove_item", "set_item_image", "set_cover_image", "set_logo_image",
   "add_gallery_image", "remove_gallery_image", "set_hours", "add_holiday", "remove_holiday", "add_announcement", "remove_announcement",
-  "set_text", "set_theme", "set_comment_mode",
+  "set_text", "set_theme", "set_comment_mode", "add_category",
 ];
 
 export type Entity = "venue" | "category" | "item" | "holiday" | "announcement" | "media" | "site_text" | WpEntity | ShopifyEntity | SocialEntity | BoostEntity;

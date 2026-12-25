@@ -43,6 +43,7 @@ export type WizardErrorCode =
   | "refused"
   /** 502: the model call failed or returned nothing usable; try again. */
   | "ai_error"
+  | "menu_unreadable"
   /** 429: this draft's hourly or the server's daily number of AI requests is used up. */
   | "ai_rate_limited"
   /** 503: no INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET on this server; the UI hides the Instagram button (src/server/instagram.ts). */

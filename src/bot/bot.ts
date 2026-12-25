@@ -8,10 +8,11 @@ import { makeRef } from "../channels/ref";
 import { languageName } from "../domain/format";
 import { isChatLang, type ChatLang, type Member, type Venue } from "../domain/types";
 import type { ConnectResult } from "../destinations/connect";
+import type { MenuInput, RawFile } from "../menu-import/reader";
 import type { Store } from "../store/types";
 import { copy, langFromCode } from "./copy";
 import { handleInbound, type InboundMedia } from "./inbound";
-import { MAX_VIDEO_BYTES } from "./media";
+import { MAX_PDF_BYTES, MAX_VIDEO_BYTES } from "./media";
 import type { LangClassifier } from "./lang-classify";
 import type { Messenger } from "./messenger";
 import type { Transcriber } from "./voice";
@@ -24,6 +25,8 @@ export interface RunRequest {
   source: "text" | "voice" | "photo" | "video";
   image?: ImageInput;
   mediaId?: string;
+  /** A PDF that came with the message (the menu, src/agent/menu-import-tools.ts). */
+  file?: RawFile;
   /** The owner's inbound message id, for channels whose typing indicator needs it (WhatsApp). */
   replyTo?: string;
 }
@@ -34,6 +37,13 @@ export interface BuilderHooks {
   createDraft: (now: Date) => Promise<Venue>;
   /** Schedules the build once the answers are in (after() on Vercel, a floating promise in dev-bot). Must not throw. */
   startBuild: (venueId: string, chatRef: string) => void;
+  /**
+   * Reads a menu the owner already has (a link, a QR code, a PDF) while the questions go on, and tells them when it is in
+   * (src/builder/menu-read.ts). Deferred like startBuild; must not throw. Absent (no API key) = such a message is answered as before.
+   */
+  readMenu?: (venueId: string, chatRef: string, input: MenuInput) => void;
+  /** The link in the QR code on a photo, or null; free. Absent like readMenu. */
+  menuLink?: (file: RawFile) => Promise<string | null>;
   /** New sites per day, every chat and the web wizard together (MAX_SITES_PER_DAY). */
   maxPerDay: number;
   /** Tells the operator when the day's new sites fill up (src/server/new-sites.ts). */
@@ -129,8 +139,13 @@ export function createBot(d: BotDeps): Bot {
       await handleInbound(d, { chatRef: ref(ctx), kind: "video", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgVideo(ctx, doc.file_id, doc.file_size) });
       return;
     }
+    if (doc.mime_type === "application/pdf" || /\.pdf$/i.test(doc.file_name ?? "")) {
+      const media: InboundMedia = doc.file_size !== undefined && doc.file_size > MAX_PDF_BYTES ? { download: async () => Promise.reject(new Error(`file too large (${doc.file_size} bytes)`)) } : tgMedia(ctx, doc.file_id, MAX_PDF_BYTES);
+      await handleInbound(d, { chatRef: ref(ctx), kind: "file", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media });
+      return;
+    }
     if (!doc.mime_type?.startsWith("image/")) {
-      await handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }); // a PDF, a spreadsheet: answered, never silence
+      await handleInbound(d, { chatRef: ref(ctx), kind: "other", langHint: hint(ctx) }); // a spreadsheet, a Word file: answered, never silence
       return;
     }
     await handleInbound(d, { chatRef: ref(ctx), kind: "photo", text: ctx.message.caption, langHint: hint(ctx), forwarded: forwarded(ctx), media: tgMedia(ctx, doc.file_id) });

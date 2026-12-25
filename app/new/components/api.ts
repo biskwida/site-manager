@@ -53,6 +53,8 @@ export const api = {
     return call<{ media: Media }>(`/api/new/${id}/media`, { method: "POST", body: form });
   },
   extract: (id: string, files: ExtractFile[]) => call<ExtractResult>(`/api/new/${id}/extract`, json("POST", { files })),
+  /** The menu behind a link (the owner's digital menu). */
+  extractLink: (id: string, url: string) => call<ExtractResult>(`/api/new/${id}/extract`, json("POST", { url })),
   texts: (id: string, facts: string) => call<DraftTexts>(`/api/new/${id}/texts`, json("POST", { facts })),
   publish: (id: string) => call<PublishResponse>(`/api/new/${id}/publish`, { method: "POST" }),
   /** A full-page navigation (Instagram's sign-in), not a fetch. */

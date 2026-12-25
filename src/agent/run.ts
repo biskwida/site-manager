@@ -13,6 +13,7 @@ import { commentsOfSet } from "../social/comments-propose";
 import { isCommentReplySet } from "./comment-tools";
 import { PHOTO_NO_CAPTION, SYSTEM_PROMPT, userMessage, type CorrectionCampaign, type CorrectionComment, type CorrectionIdea } from "./prompt";
 import { makeTools, type AgentDeps } from "./tools";
+import type { RawFile } from "../menu-import/reader";
 
 export interface ImageInput {
   data: string; // base64
@@ -23,6 +24,8 @@ export interface TurnInput {
   source: Extract<ChangeSource, "text" | "voice" | "photo" | "video">;
   image?: ImageInput;
   mediaId?: string;
+  /** A PDF that came with the message, for import_menu; not stored anywhere. */
+  file?: RawFile;
   /** The owner's inbound message id (WhatsApp ties its typing indicator to it). */
   replyTo?: string;
 }
@@ -82,7 +85,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
       return v.bind(target);
     },
   });
-  const tools = makeTools({ ...deps, messenger: counting, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
+  const tools = makeTools({ ...deps, menuFile: input.file ?? null, messenger: counting, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
     const run = t.run as (...args: unknown[]) => ReturnType<typeof t.run>;
     return { ...t, run: ((...args: unknown[]) => { progress.step(t.name); return run(...args); }) as typeof t.run };
   });

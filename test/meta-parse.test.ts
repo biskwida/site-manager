@@ -61,7 +61,7 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
     ]);
     expect(out.map((m) => m.media === undefined)).toEqual([true, true, true, false]);
   });
-  it("answers what it cannot open (a file, a location, a sticker), takes no sticker for a photo, and stays silent for a story mention", () => {
+  it("hands a file on (it may be the menu as a PDF), answers what it cannot open (a location, a sticker), takes no sticker for a photo, and stays silent for a story mention", () => {
     const out = parseMetaWebhook(page([
       { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid: "m1", attachments: [{ type: "file", payload: { url: "https://cdn/menu.pdf" } }] } },
       { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 2, message: { mid: "m2", attachments: [{ type: "location", payload: { coordinates: { lat: 42.69, long: 23.32 } } }] } },
@@ -69,7 +69,7 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
       { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 4, message: { mid: "m4", attachments: [{ type: "story_mention", payload: { url: "https://cdn/story" } }] } },
       { sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 5, message: { mid: "m5", attachments: [{ type: "fallback", payload: null }] } },
     ]), deps);
-    expect(out.map((m) => [m.kind, m.eventId, m.media === undefined])).toEqual([["other", "m1", true], ["other", "m2", true], ["other", "m3", true]]);
+    expect(out.map((m) => [m.kind, m.eventId, m.media === undefined])).toEqual([["file", "m1", false], ["other", "m2", true], ["other", "m3", true]]);
   });
   it("uses the ig: prefix for the instagram object", () => {
     const out = parseMetaWebhook(page([{ sender: { id: "178414" }, recipient: { id: "IG1" }, timestamp: 1, message: { mid: "i1", text: "hi" } }], "instagram"), deps);
