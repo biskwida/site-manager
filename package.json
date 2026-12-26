@@ -31,6 +31,7 @@
     "demo:reset": "tsx --env-file-if-exists=.env.local scripts/demo-reset.mts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.mts",
     "agent:eval": "tsx --env-file-if-exists=.env.local scripts/agent-eval.mts",
+    "cache:check": "tsx --env-file-if-exists=.env.local scripts/cache-check.mts",
     "e2e": "tsx scripts/e2e-offline.mts",
     "cleanup:test-venues": "tsx --env-file-if-exists=.env.local scripts/cleanup-test-venues.mts",
     "wp:lint": "docker run --rm -v \"$PWD/integrations/wordpress:/w\" -w /w php:8.3-cli sh -c 'find site-manager tests -name \"*.php\" -print0 | xargs -0 -n1 php -l | grep -v \"No syntax errors\" || true; find site-manager tests -name \"*.php\" -print0 | xargs -0 -n1 php -l >/dev/null'",
