@@ -40,6 +40,11 @@ export function pickEffort(base: Effort, input: { hasImage: boolean; text: strin
   return HIGH_CUES.test(input.text) ? "high" : base;
 }
 
+/** Token counts of a turn's last model call, no texts. "cached 0" after a turn with tool calls means the prompt cache is not working. */
+function logUsage(u?: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null }): void {
+  if (u) console.log(`[agent] last call tokens: cached ${u.cache_read_input_tokens ?? 0}, written ${u.cache_creation_input_tokens ?? 0}, uncached ${u.input_tokens}, output ${u.output_tokens}`);
+}
+
 /** One owner message → one agent turn. Never throws; tells the owner on refusal/error. Returns the final text, "refused" or "error". */
 export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfig, client?: Anthropic): Promise<string> {
   const now = deps.now();
@@ -113,7 +118,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
     let final: { stop_reason: string | null; content: { type: string; text?: string }[] };
     try {
       const anthropic = client ?? new Anthropic(cfg.apiKey ? { apiKey: cfg.apiKey } : undefined);
-      final = await anthropic.beta.messages.toolRunner({
+      const last = await anthropic.beta.messages.toolRunner({
         model: cfg.model,
         max_tokens: 16000,
         max_iterations: 30,
@@ -122,10 +127,16 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
         tool_choice: { type: "auto", disable_parallel_tool_use: true },
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-        system: SYSTEM_PROMPT,
+        // The tools and SYSTEM_PROMPT are the same at every step (and for every venue with the same tools): cached, they cost a tenth
+        // to read and do not count toward the input-token rate limit. Anything that varies belongs in the user message, never here.
+        system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+        // The rest of the turn so far (the message, the menu the agent read) is cached for the turn's next step.
+        cache_control: { type: "ephemeral" },
         tools,
         messages: [{ role: "user", content }],
       });
+      logUsage(last.usage);
+      final = last;
     } catch (e) {
       console.error("[agent] turn failed:", e instanceof Error ? e.message : e);
       await closeOut(tr(lang, "Възникна грешка. Опитайте отново след малко.", "Something went wrong. Please try again in a moment."), "error");
