@@ -480,6 +480,8 @@ export interface SocialReplyRow {
   network: CommentNetwork;
   comment_id: string;
   post_ref: string;
+  /** A reply inside a thread: the comment it hangs under. The answer is posted under the thread's top-level comment. */
+  parent_id?: string;
   author_name: string;
   comment_text: string;
   reply_text: string;

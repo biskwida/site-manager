@@ -77,6 +77,7 @@ export function CommentsCard({ overview, post, tz }: { overview: CommentsOvervie
       ) : pending ? (
         <div className="mt-3">
           {(c.draft_kind === "spam" || c.draft_kind === "abuse") && <p className="mb-2 text-sm font-semibold text-amber">{t("admin.comments.spam")}</p>}
+          {c.draft_kind === "none" && !c.draft_text && <p className="mb-2 text-sm font-semibold text-ink-soft">{t("admin.comments.noReply")}</p>}
           <textarea value={draftOf(c)} onChange={(e) => setDrafts({ ...drafts, [c.id]: e.target.value })} rows={2} maxLength={500} placeholder={t("admin.comments.replyPlaceholder")} aria-label={t("admin.comments.replyPlaceholder")}
             className="w-full rounded-2xl bg-paper-deep px-4 py-3 text-ink ring-1 ring-ink/10 focus:outline-none focus:ring-2 focus:ring-accent" />
           <div className="mt-2 flex flex-wrap items-center gap-2">

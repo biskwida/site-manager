@@ -10,6 +10,7 @@ import { baseLang, keep, quote, tr } from "../domain/format";
 import { maskRef } from "../channels/ref";
 import { COMMENT_MODES, type ChangeSet, type CommentMode, type CommentNetwork, type Lang, type ModerateAction, type Venue } from "../domain/types";
 import { cancelCommentSet, commentLimitState, commentsOfSet, createCommentSet, previewLength, reachableOwners, splitCommentItems, type CommentSetDeps, type CommentSetItem } from "../social/comments-propose";
+import { addressReply } from "../social/comment-threads";
 import type { DraftKind } from "../social/comments-draft";
 import { COMMENT_RETENTION_MS } from "../social/comments-poll";
 import type { CommentStatus, SocialComment, Store } from "../store/types";
@@ -75,7 +76,7 @@ export async function commentsOverview(store: Store, venue: Venue, now: Date): P
     digest_hour: venue.comment_digest_hour,
     limit: { used: limit.used, limit: limit.limit },
     needs_reconnect: { facebook: stale(fb), instagram: stale(ig) },
-    pending: await Promise.all(pending.filter((c) => c.parent_id === null).map(async (c) => view(c, await isPosting(store, c)))),
+    pending: await Promise.all(pending.map(async (c) => view(c, await isPosting(store, c)))),
     answered: answered.map((c) => view(c)),
   };
 }
@@ -250,10 +251,11 @@ export async function adminCommentAction(d: AdminDeps, venue: Venue, a: AdminCom
     }
     // Like the other dashboard decisions, the owners' chats hear about it (Meta channels within the window).
     const setId = made.set.id;
+    const posted = addressReply(c, a.reply_text);
     await tellOwners(d, venue.id, now, async (lang) => {
       // The customer's name and the reply as published stay as written in any language (kept).
       const who = keep(c.author_name) || tr(lang, "клиент", "a customer");
-      const head = tr(lang, `✅ Отговорено от таблото на ${who}: ${quote(keep(a.reply_text), "bg")}`, `✅ Answered from the dashboard to ${who}: ${quote(keep(a.reply_text), "en")}`);
+      const head = tr(lang, `✅ Отговорено от таблото на ${who}: ${quote(keep(posted), "bg")}`, `✅ Answered from the dashboard to ${who}: ${quote(keep(posted), "en")}`);
       return [head, ...(await syncLines(d.store, setId, lang))].join("\n");
     });
     return { ok: true, status: "applied", change_set_id: setId };

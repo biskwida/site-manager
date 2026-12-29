@@ -2,8 +2,8 @@
 // Server-only. Reads and writes customer comments under the venue's posts through GraphClient (bearer token, never in a URL):
 // Instagram API with Instagram Login (graph.instagram.com) and the Facebook Page token (graph.facebook.com), both v25.0.
 // Facts verified 2026-10-14/15: Instagram lists at most 50 comments per call, newest first, no time filter, replies ride under
-// their parent (`replies` edge); Facebook takes filter=toplevel, order=reverse_chronological and since (unix seconds).
-// Instagram can reply to top-level comments only; both return the new comment id; DELETE /{id} removes our own reply.
+// their parent (`replies` edge); Facebook takes filter=stream (every level, a reply with its `parent`), order=reverse_chronological and since (unix seconds).
+// Instagram can reply to top-level comments only (an answer to a reply goes under the same top-level comment, on Facebook too); both return the new comment id; DELETE /{id} removes our own reply.
 // The account's own recent posts (2026-10-15, so a reconnect, which drops the sync rows, or a post made outside Site Manager
 // still gets its comments read): Instagram GET /{ig-user}/media (no time filter, stories marked media_product_type STORY),
 // Facebook GET /{page}/posts (feed posts by the Page, since in unix seconds). One page of 25 each.
@@ -64,11 +64,11 @@ export async function fetchInstagramComments(client: GraphClient, mediaId: strin
   return out;
 }
 
-/** Top-level comments of one Facebook post, newest first; `since` (ISO) limits to comments created at or after it. */
+/** Comments of one Facebook post and their replies (parent_id set), newest first; `since` (ISO) limits to comments created at or after it. */
 export async function fetchFacebookComments(client: GraphClient, postId: string, since?: string): Promise<IncomingComment[]> {
   const s = since ? Date.parse(since) : NaN;
   const sinceParam = Number.isFinite(s) ? `&since=${Math.floor(s / 1000)}` : ""; // an unreadable since is dropped, never sent as NaN
-  const r = await client.get<{ data?: unknown }>(`/${enc(postId)}/comments?filter=toplevel&order=reverse_chronological&fields=${FB_FIELDS}&limit=${COMMENTS_PER_CALL}${sinceParam}`);
+  const r = await client.get<{ data?: unknown }>(`/${enc(postId)}/comments?filter=stream&order=reverse_chronological&fields=${FB_FIELDS}&limit=${COMMENTS_PER_CALL}${sinceParam}`);
   const out: IncomingComment[] = [];
   for (const raw of rows(r.data)) {
     const id = str(raw.id);
@@ -137,6 +137,23 @@ export async function replyInstagram(client: GraphClient, commentId: string, mes
 /** POST /{comment-id}/comments with the Page token → the new comment's id. */
 export async function replyFacebook(client: GraphClient, commentId: string, message: string): Promise<string> {
   return idOf(await client.post<{ id?: unknown }>(`/${enc(commentId)}/comments`, { message }), "Facebook");
+}
+
+/** Throws (notFound) when the comment is gone. */
+export async function checkInstagramComment(client: GraphClient, commentId: string): Promise<void> {
+  await client.get(`/${enc(commentId)}?fields=id`);
+}
+
+const FB_PARENTS = encodeURIComponent("id,parent{id,parent{id}}");
+/** The top-level comment of a Facebook reply's thread (a reply can hang under another reply). Throws (notFound) when the reply is gone. */
+export async function facebookThreadRoot(client: GraphClient, commentId: string): Promise<string> {
+  let node = await client.get<Raw>(`/${enc(commentId)}?fields=${FB_PARENTS}`);
+  let root = commentId;
+  while (node.parent && typeof node.parent === "object") {
+    node = node.parent as Raw;
+    root = str(node.id) || root;
+  }
+  return root;
 }
 
 const OWN_REPLY_FIELDS = { instagram: encodeURIComponent("id,text,from,username"), facebook: encodeURIComponent("id,message,from") };
