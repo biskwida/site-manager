@@ -4,7 +4,7 @@ import { ALLERGENS, allergenName } from "@/src/domain/allergens";
 import { blankCategory, blankItem, mergeExtracted, moveIndex } from "@/src/wizard/edit";
 import { EXTRACT_MAX_FILES, IMAGE_MEDIA_TYPES, type ExtractFile, type ExtractResult } from "@/src/wizard/extract";
 import type { WizardCategory, WizardItem } from "@/src/wizard/schema";
-import { aiUnavailable, api, EXTRACT_MAX_TOTAL_BYTES, fileToBase64 } from "../api";
+import { aiUnavailable, api, type ApiResult, EXTRACT_MAX_TOTAL_BYTES, fileToBase64 } from "../api";
 import { fieldError } from "../errors";
 import { Button, FileButton, Note, PriceField, Status, TextField } from "../Field";
 import { shrinkImage } from "../image";
@@ -45,6 +45,7 @@ export function Menu({ id, draft, update, aiAvailable, fieldErrors }: StepProps)
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(!aiAvailable);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [link, setLink] = useState("");
   const [review, setReview] = useState<ExtractResult | null>(null);
   const active = cats.find((c) => c.key === activeKey) ?? cats[0] ?? null;
   const setCats = (categories: WizardCategory[]) => update({ categories });
@@ -61,11 +62,23 @@ export function Menu({ id, draft, update, aiAvailable, fieldErrors }: StepProps)
     setBusy(true);
     const prepared = await prepareExtractFiles(files);
     if ("error" in prepared) { setUploadError(t(prepared.error === "pdfTooBig" ? "menu.upload.pdfTooBig" : "menu.upload.tooBig", { mb: EXTRACT_MAX_TOTAL_BYTES / MB })); setBusy(false); return; }
-    const r = await api.extract(id, prepared.files);
+    await read(() => api.extract(id, prepared.files));
+  }
+
+  async function onLink() {
+    const url = link.trim();
+    if (!url || busy) return;
+    setUploadError(null);
+    setBusy(true);
+    await read(() => api.extractLink(id, url));
+  }
+
+  async function read(call: () => Promise<ApiResult<ExtractResult>>) {
+    const r = await call();
     setBusy(false);
     if (!r.ok) {
       if (aiUnavailable(r)) { setUnavailable(true); return; }
-      setUploadError(r.status === 429 || r.status === 400 ? (lang === "bg" ? r.error.bg : r.error.en) : t("menu.upload.failed"));
+      setUploadError(r.status === 429 || r.status === 400 || r.status === 422 ? (lang === "bg" ? r.error.bg : r.error.en) : t("menu.upload.failed"));
       return;
     }
     if (r.data.categories.every((c) => c.items.length === 0)) { setUploadError(t("extract.empty")); return; }
@@ -178,6 +191,10 @@ export function Menu({ id, draft, update, aiAvailable, fieldErrors }: StepProps)
           <>
             <p className="max-w-[60ch] text-sm leading-snug text-fg-soft">{t("menu.upload.hint", { n: EXTRACT_MAX_FILES })}</p>
             <div><FileButton label={busy ? t("menu.upload.working") : t("menu.upload.choose")} accept="image/*,application/pdf" multiple disabled={busy} onFiles={(f) => void onFiles(f)} /></div>
+            <form className="grid max-w-xl gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); void onLink(); }}>
+              <TextField label={t("menu.upload.link")} value={link} maxLength={2048} onChange={setLink} />
+              <Button type="submit" disabled={busy || !link.trim()}>{t("menu.upload.linkRead")}</Button>
+            </form>
             <Status tone={uploadError ? "danger" : "soft"}>{busy ? t("menu.upload.working") : uploadError ?? ""}</Status>
           </>
         )}

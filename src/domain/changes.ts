@@ -4,7 +4,7 @@ import { isValidHours } from "./hours";
 import { PRICE_MAX, PRICE_MIN, round2 } from "./pricing";
 import {
   COMMENT_MODES, isExternalEntity, isRecordOnlyEntity, MONO_TEXT_KEYS, SITE_TEXT_KEYS, VENUE_TEXT_KEYS,
-  type Announcement, type Change, type ChangeOp, type Entity, type Holiday, type Item, type Row, type SiteState, type SiteText, type TextKey,
+  type Announcement, type Category, type Change, type ChangeOp, type Entity, type Holiday, type Item, type Row, type SiteState, type SiteText, type TextKey,
 } from "./types";
 
 export interface PlanContext {
@@ -155,6 +155,8 @@ export function validateChange(s: SiteState, op: ChangeOp, ctx: PlanContext): st
       if (op.digest_hour !== undefined && !(Number.isInteger(op.digest_hour) && op.digest_hour >= 0 && op.digest_hour <= 23)) return "digest_hour must be a whole hour 0–23 in the venue's time zone.";
       return null;
     }
+    case "add_category":
+      return nonEmpty(op.name_bg, "name_bg") ?? nonEmpty(op.name_en, "name_en") ?? newIdError(op.id, s.categories);
     default:
       return `unknown op "${(op as { op: string }).op}".`;
   }
@@ -271,6 +273,11 @@ export function planChange(s: SiteState, op: ChangeOp, ctx: PlanContext, positio
       const after: Row = { comment_mode: op.mode, comment_digest_hour: op.digest_hour ?? v.comment_digest_hour };
       return change(position, op, "venue", v.id, { comment_mode: v.comment_mode, comment_digest_hour: v.comment_digest_hour }, after);
     }
+    case "add_category": {
+      const id = op.id ?? ctx.newId();
+      const row: Category = { id, venue_id: v.id, name_bg: op.name_bg.trim(), name_en: op.name_en.trim(), position: s.categories.length ? Math.max(...s.categories.map((c) => c.position)) + 1 : 0, active: true };
+      return change(position, op, "category", id, null, { ...row });
+    }
   }
 }
 
@@ -385,4 +392,14 @@ export function invertChanges(changes: Change[]): Change[] {
   return [...changes]
     .sort((a, b) => b.position - a.position)
     .map((c, i) => ({ ...invertChange(c), position: i }));
+}
+
+/**
+ * The changes that undo an applied set on the site as it is now. A section the set added stays when it holds dishes that came later:
+ * they are not part of what is undone, and a section cannot go while dishes are in it.
+ */
+export function undoChanges(s: SiteState, changes: Change[]): Change[] {
+  const inverse = invertChanges(changes);
+  const after = applyChanges(s, inverse.filter((c) => !(c.entity === "category" && c.after === null)));
+  return inverse.filter((c) => !(c.entity === "category" && c.after === null && after.items.some((i) => i.category_id === c.entity_id))).map((c, position) => ({ ...c, position }));
 }

@@ -49,6 +49,26 @@ describe("SupabaseStore.applyChangeSet", () => {
   });
 });
 
+describe("SupabaseStore.applyChangeSet with an imported menu", () => {
+  it("writes the new section first and its dishes in one go", async () => {
+    const change = (position: number, entity: string, id: string, before: unknown, after: unknown) => ({ id: `x${position}`, position, op: "add_item", entity, entity_id: id, before, after });
+    const changes = [change(0, "category", "c1", null, { id: "c1", name_bg: "Чай" }), change(1, "item", "i0", { price_eur: 1 }, { price_eur: 2 }), change(2, "item", "i1", null, { id: "i1" }), change(3, "item", "i2", null, { id: "i2" }), change(4, "item", "i3", null, { id: "i3" })];
+    const row = { id: "cs1", venue_id: "v1", chat_ref: "tg:10", source: "text", status: "applied", created_at: "2026-10-09T09:00:00.000Z", changes };
+    const { calls, client } = fakeClient((c) => {
+      if (c.table === "change_sets" && has(c, "maybeSingle")) return { data: { status: "proposed", source: "text", venue_id: "v1" }, error: null };
+      if (c.table === "venues") return { data: { id: "v1", slug: "s", name: "n", change_limit: null, created_at: "2026-10-09T09:00:00.000Z" }, error: null };
+      if (c.table === "change_sets" && has(c, "in")) return { data: [row], error: null };
+      return { data: [{ id: "x" }], error: null };
+    });
+    const store = new SupabaseStore("http://localhost:54321", "test-key");
+    (store as unknown as { db: unknown }).db = client;
+    await store.applyChangeSet("cs1", "2026-10-09T10:00:00.000Z");
+    const writes = calls.filter((c) => c.table === "categories" || c.table === "items");
+    expect(writes.map((c) => c.table)).toEqual(["categories", "items", "items"]);
+    expect(arg(writes[2], "upsert")).toEqual([{ id: "i1" }, { id: "i2" }, { id: "i3" }]);
+  });
+});
+
 describe("SupabaseStore.upsertComments", () => {
   const VENUE = "6f1c2a52-6a0b-4d4e-9d55-2f1c0e5a7b11";
   const base = { post_ref: "p1", parent_id: null, author_id: "a1", author_name: "A", text: "hi", created_at: "2026-11-13T09:00:00.000Z", seen_at: "2026-11-13T09:00:00.000Z", status: "new" as const, post_caption: "" };

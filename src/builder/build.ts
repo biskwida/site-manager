@@ -22,13 +22,13 @@ import { pickSlug } from "../server/onboarding";
 import { draftContent, publishDraft, updateDraft, WizardError } from "../server/wizard";
 import { AI_GLOBAL_PER_DAY, aiRateLimitKeys } from "../server/wizard-ai";
 import { SlugTakenError, type Store } from "../store/types";
-import { mergeExtracted } from "../wizard/edit";
+import { mergeExtracted, withoutKnown } from "../wizard/edit";
 import { EXTRACT_MAX_FILES, EXTRACT_MAX_IMAGE_BYTES, extractMenu, IMAGE_MEDIA_TYPES, type ExtractFile } from "../wizard/extract";
 import { slugError, type ChatBuild, type WizardCategory, type WizardDraft } from "../wizard/schema";
 import { builderCopy, type Todo } from "./copy";
 import { composeSite, dropUnpriced } from "./compose";
 import { placeMenuPhotos, type PhotoPlacement } from "./dish-photos";
-import { chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX } from "./flow";
+import { chatBuildOf, isReading, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX } from "./flow";
 
 export interface BuildDeps {
   store: Store;
@@ -67,6 +67,23 @@ export interface BuildDeps {
   moderate?: Moderator;
   /** A note to the operator (src/ops/notify.ts): every new site, and the first refused build of a chat each day. Must not throw. */
   notifyOps?: NotifyOps;
+  /** Waits between two looks at a menu that is still being read; injected in tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** How long the build waits for a menu that is still being read from a link or a PDF (src/builder/menu-read.ts). */
+const READ_WAIT_MS = 120_000;
+const READ_LOOK_MS = 3_000;
+
+/** The dishes read from the owner's existing menu. The owner may write "done" while it is still being read: then the build waits for it. */
+async function importedMenu(d: BuildDeps, venueId: string, chat: ChatBuild): Promise<WizardCategory[]> {
+  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let cur: ChatBuild = chat;
+  for (let waited = 0; isReading(cur, d.now()) && waited < READ_WAIT_MS; waited += READ_LOOK_MS) {
+    await sleep(READ_LOOK_MS);
+    cur = chatBuildOf(await d.store.getVenue(venueId)) ?? cur;
+  }
+  return cur.imported ?? [];
 }
 
 const DAY_MS = 24 * 3_600_000;
@@ -172,8 +189,9 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
   // 1. Details and texts from the answers.
   const composed = await composeSite((await takeAiQuota(d, venue.id)) ? d.client : null, { model: d.model }, { name, lang, answers: chat.answers });
 
-  // 2. The menu: what the owner typed, then what their menu photos show.
-  let categories = composed.categories;
+  // 2. The menu: what the owner typed (their own word wins), the menu read from their link, QR code or PDF, then what their menu photos show.
+  const imported = await importedMenu(d, venue.id, chat);
+  let categories = mergeExtracted(composed.categories, withoutKnown(composed.categories, { categories: imported }));
   let unpriced = composed.unpriced;
   let unread = false;
   const menuPhotos = await d.store.listMediaByPathPrefix(venue.id, MENU_PREFIX);
@@ -184,7 +202,7 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
     if (r && typeof r !== "string") {
       const priced = dropUnpriced(r);
       unpriced += priced.unpriced;
-      categories = mergeExtracted(categories, priced.result);
+      categories = mergeExtracted(categories, imported.length > 0 ? withoutKnown(categories, priced.result) : priced.result);
     } else unread = true;
   }
   categories = tidyMenu(categories);
@@ -230,9 +248,9 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
     categories,
     step: "review",
   };
-  // The answers were checked before anything was built (buildSite); what the menu photos say is only known now.
+  // The answers were checked before anything was built (buildSite); what the menu photos and the imported menu say is only known now.
   let unchecked: string | undefined;
-  if (d.moderate && loaded.length > 0) {
+  if (d.moderate && (loaded.length > 0 || imported.length > 0)) {
     const verdict = await d.moderate(draftContent({ ...draft, ...patch, slug: "" }));
     if (!verdict.ok) throw new RefusedBuild(verdict);
     unchecked = verdict.unchecked;
@@ -305,7 +323,8 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
   const refuse = async (verdict: Refusal) => {
     console.log(`[builder] refused for ${maskRef(chatRef)} (${verdict.by}): ${verdict.reason}`);
     try {
-      await d.store.updateVenue(venueId, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), chat: { ...chat, step: "name", building_at: null } } });
+      const fresh = await d.store.getVenue(venueId); // a menu may have been read meanwhile
+      await d.store.updateVenue(venueId, { wizard_draft: { ...(fresh.wizard_draft as WizardDraft), chat: { ...(chatBuildOf(fresh) ?? chat), step: "name", building_at: null } } });
     } catch (r) {
       console.error(`[builder] could not reopen the refused build of ${venueId}: ${r instanceof Error ? r.message : String(r)}`);
     }

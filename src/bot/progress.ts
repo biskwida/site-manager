@@ -15,6 +15,7 @@ const LABELS: Record<string, [string, string]> = {
   get_menu: ["📖 Чета менюто…", "📖 Reading the menu…"],
   get_site: SITE,
   list_changes: SITE,
+  import_menu: ["📖 Чета менюто. При дълго меню отнема минута-две…", "📖 Reading your menu. A long one takes a minute or two…"],
   check_allergens: ["🥜 Проверявам алергените…", "🥜 Checking allergens…"],
   propose_changes: PROPOSAL,
   schedule_changes: PROPOSAL,

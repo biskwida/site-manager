@@ -7,7 +7,9 @@ import type { BotDeps } from "../bot/bot";
 import { copy } from "../bot/copy";
 import { privacyUrl } from "../bot/links";
 import type { InboundMessage } from "../bot/inbound";
-import { imageMediaType, MAX_IMAGE_BYTES } from "../bot/media";
+import { isSocialLink, sniffFile } from "../menu-import/collect";
+import type { MenuInput } from "../menu-import/reader";
+import { imageMediaType, MAX_IMAGE_BYTES, MAX_PDF_BYTES } from "../bot/media";
 import { audioContentType } from "../bot/voice";
 import { channelOf, isMetaChannel, maskRef } from "../channels/ref";
 import { baseLang, countWords, detectScriptLang, keep } from "../domain/format";
@@ -200,8 +202,12 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
     await takePhoto(d, m, member, venue, chat);
     return;
   }
-  if (m.kind === "other" || (m.kind === "video" && !text)) {
-    // A PDF of the menu, a video, a location pin: nothing here can open it, and the owner is told what works instead.
+  if (m.kind === "file" && d.builder.readMenu && chat.step !== "part" && chat.part !== "social") {
+    await takeFile(d, m, member, venue, chat);
+    return;
+  }
+  if (m.kind === "file" || m.kind === "other" || (m.kind === "video" && !text)) {
+    // A spreadsheet, a video, a location pin: nothing here can open it, and the owner is told what works instead.
     await remindBuilder(d, member, venue, builderCopy(baseLang(member.lang)).fileUnsupported);
     return;
   }
@@ -402,6 +408,13 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
     return;
   }
 
+  // The link of the menu the owner already has, where the menu or the photos are asked for. Dishes typed with it win.
+  const link = (chat.step === "menu" || chat.step === "photos") && d.builder?.readMenu && !looksLikeMenu(text) ? linkIn(text) : null;
+  if (link && (chat.step === "menu" || !isSocialLink(link))) {
+    await say(await startMenuRead(d, venue, member, { link }));
+    return;
+  }
+
   // Dishes with prices while the menu or the photos are asked for are the menu: nothing to sort.
   if ((chat.step === "menu" || chat.step === "photos") && looksLikeMenu(text)) {
     await saveChat(d, venue, stay({ ...chat.answers, menu: addToMenu(chat.answers.menu) }));
@@ -516,6 +529,60 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
   }
 }
 
+/** The first web address in a message, with or without https:// ("menu.bg/kafe", "www.kafe.bg"); a bare domain needs a path, so "кафе.Бар" is no link. */
+export function linkIn(text: string): string | null {
+  const m = /https?:\/\/[^\s<>"“”„]+/i.exec(text) ?? /(?<![\w@.-])(?:www\.[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:\/[^\s<>"“”„]*)?|(?:[\w-]+\.)+[a-z]{2,}\/[^\s<>"“”„]+)/i.exec(text);
+  return m ? m[0].replace(/[).,;!?]+$/, "") : null;
+}
+
+/** How long a reading may take before it is taken for dead and another may start. */
+export const READ_STALE_MS = 4 * 60_000;
+/** Menus read per site being built and day: each is several paid model calls. */
+export const READS_PER_BUILD_PER_DAY = 5;
+
+/** Starts reading a menu the owner already has (src/builder/menu-read.ts) while the questions go on; answers with what to tell them. */
+async function startMenuRead(d: BotDeps, venue: Venue, member: Member, input: MenuInput): Promise<string> {
+  const c = builderCopy(baseLang(member.lang));
+  const fresh = await d.store.getVenue(venue.id);
+  const chat = chatBuildOf(fresh);
+  if (!chat || !d.builder?.readMenu) return c.fileUnsupported;
+  const now = d.now();
+  if (isReading(chat, now)) return c.menuReadingAlready;
+  if (!(await d.store.bumpRateLimit(`build:menuread:${venue.id}`, DAY_MS, READS_PER_BUILD_PER_DAY, now.toISOString()))) return c.menuReadTooMany;
+  await saveChat(d, fresh, { ...chat, reading_at: now.toISOString() });
+  d.builder.readMenu(venue.id, member.chat_ref, input);
+  return c.menuReading;
+}
+
+export function isReading(chat: ChatBuild, now: Date): boolean {
+  return !!chat.reading_at && now.getTime() - Date.parse(chat.reading_at) < READ_STALE_MS;
+}
+
+/** A file from an owner whose site is being built: a PDF is the menu, whenever it comes; anything else cannot be opened. */
+async function takeFile(d: BotDeps, m: InboundMessage, member: Member, venue: Venue, chat: ChatBuild): Promise<void> {
+  const lang = baseLang(member.lang);
+  const say = (t: string) => d.messenger.send(m.chatRef, t);
+  let bytes: Uint8Array;
+  try {
+    if (!m.media) throw new Error("no media");
+    bytes = (await m.media.download()).bytes;
+    if (bytes.byteLength > MAX_PDF_BYTES) throw new Error(`file too large (${bytes.byteLength} bytes)`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[builder] file download failed: ${msg}`);
+    await say(/too large/.test(msg) ? copy(lang).fileTooBig : copy(lang).fileFailed);
+    return;
+  }
+  const type = sniffFile(bytes);
+  if (type !== "application/pdf") {
+    await remindBuilder(d, member, venue, builderCopy(lang).fileUnsupported);
+    return;
+  }
+  const line = await startMenuRead(d, venue, member, { files: [{ type, bytes }] });
+  // Sent before the menu was asked for: the open question is still open.
+  await say(chat.step === "menu" || chat.step === "photos" ? line : `${line}\n\n${question(lang, chat)}`);
+}
+
 /**
  * A photo from an owner whose site is being built. While the menu is asked for it is a photo for the menu: a written menu to read,
  * or a picture of a dish, which the build puts on that dish (src/builder/dish-photos.ts). While the photos are asked for it is a
@@ -561,6 +628,13 @@ async function takePhoto(d: BotDeps, m: InboundMessage, member: Member, venue: V
     return;
   }
   const saved = await d.store.saveMedia(venue.id, bytes, mediaType, { name: `${prefix}${crypto.randomUUID()}.${extensionFor(mediaType)}` });
+  // A photo of the QR code on the tables: the menu behind it is read. The photo stays, as it may show the printed menu too.
+  const link = menu && d.builder?.menuLink && d.builder.readMenu ? await d.builder.menuLink({ type: mediaType, bytes }).catch(() => null) : null;
+  if (link) {
+    const line = await startMenuRead(d, venue, member, { link });
+    await say(early ? `${line}\n\n${question(lang, chat)}` : line);
+    return;
+  }
   if (early) {
     if (await once()) await say(`${menu ? c.menuPhotoKept : c.photoKept}\n\n${question(lang, chat)}`);
     return;

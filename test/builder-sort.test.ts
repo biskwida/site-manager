@@ -367,7 +367,7 @@ describe("answers out of order", () => {
     await t.say("/new");
     for (const a of ["Urban", "cafe", "12 Shipka St", "9-18", "0885553490"]) await t.say(a);
     await t.say("bagels and specialty coffee, Cappuccino 3.20");
-    expect(t.last()).toBe("Noted: the dishes.\n\nQuestion 7 of 7: The menu. I have the dishes you typed. Send photos of the menu or of the dishes themselves, or type more dishes with prices. When that is all, write “done”.");
+    expect(t.last()).toBe("Noted: the dishes.\n\nQuestion 7 of 7: The menu. I have the dishes you typed. Send photos, a PDF, a link or the QR code of the menu, photos of the dishes themselves, or type more dishes with prices. When that is all, write “done”.");
     await t.say("we close at 7 on Sundays"); // a correction while the menu is open
     expect(t.last()).toMatch(/^Noted: the opening hours\.\n\nQuestion 7 of 7: The menu\./);
     expect(await t.chat()).toMatchObject({ step: "menu", answers: { hours: "9-18, Sundays until 7", menu: "Cappuccino 3.20" } });

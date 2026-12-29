@@ -9,7 +9,7 @@ import { isHoursChange } from "../destinations/google";
 import type { GoogleConfig } from "../destinations/google-api";
 import { formatGooglePeriods } from "../destinations/google-hours";
 import { allergenName, allergenWarnings, suggestAllergens } from "../domain/allergens";
-import { invertChanges, isIso, planChanges, type PlanContext } from "../domain/changes";
+import { isIso, planChanges, undoChanges, type PlanContext } from "../domain/changes";
 import { isSoldOut, visibleItems } from "../domain/effective";
 import { baseLang, categoryName, tr, unkeep } from "../domain/format";
 import { closingToday, nextOpening, todayStatus } from "../domain/hours";
@@ -26,6 +26,8 @@ import { billingUrl, effectiveLimit, entitlement } from "../billing/entitlements
 import type { Feature } from "../billing/plans";
 import { PREVIEW_CHANGE_LIMIT } from "../billing/preview";
 import { BulkSchema, CancelSchema, CheckAllergensSchema, ListSchema, ProposeSchema, ScheduleSchema, UndoSchema, type ChangeInput } from "./tool-schemas";
+import { menuImportTools } from "./menu-import-tools";
+import type { MenuReader, RawFile } from "../menu-import/reader";
 import { campaignTools } from "./campaign-tools";
 import { settleCampaign } from "../campaigns/settle";
 import type { CardProps } from "../visual/card";
@@ -81,6 +83,10 @@ export interface AgentDeps {
   visual?: VisualClient | null;
   /** Draws a card with words (src/visual/card.tsx) for the campaign posts; absent = the venue has no campaign tools. */
   renderCard?: ((props: CardProps) => Promise<Uint8Array>) | null;
+  /** Reads a menu from a link, a QR code, a PDF or photos (src/menu-import); registers import_menu. */
+  menuReader?: MenuReader | null;
+  /** The PDF the owner sent with this message; it is kept for this turn only. */
+  menuFile?: RawFile | null;
   /** The check of new texts before they are proposed (src/server/moderation.ts); absent = none (tests, the agent lab). */
   moderate?: Moderator;
   /** Extra lines for this turn's memory (e.g. the media ids of pictures made), so later messages can refer to them. */
@@ -133,6 +139,7 @@ export function newTexts(ops: ChangeOp[]): string[] {
   for (const o of ops) {
     if (o.op === "add_item") out.push(o.item.name_bg, o.item.name_en, o.item.desc_bg, o.item.desc_en);
     else if (o.op === "update_item") out.push(o.patch.name_bg, o.patch.name_en, o.patch.desc_bg, o.patch.desc_en);
+    else if (o.op === "add_category") out.push(o.name_bg, o.name_en);
     else if (o.op === "add_holiday") out.push(o.note_bg, o.note_en);
     else if (o.op === "add_announcement" || o.op === "set_text") out.push(o.text_bg, o.text_en);
   }
@@ -160,10 +167,15 @@ export function resolveTokens(ops: ProposeInput["changes"], site: SiteState, now
 }
 
 /**
- * What propose takes: propose_changes' input, plus the set_comment_mode op, which only the set_comment_mode tool (src/agent/comment-tools.ts)
- * sends (it is not in ChangeInputSchema, so propose_changes cannot mix it with menu changes).
+ * What propose takes: propose_changes' input, plus two ops that are not in ChangeInputSchema: set_comment_mode, which only the
+ * set_comment_mode tool (src/agent/comment-tools.ts) sends, and add_category, which only import_menu (src/agent/menu-import-tools.ts) sends.
  */
-export type ProposeInput = Omit<z.infer<typeof ProposeSchema>, "changes"> & { changes: (ChangeInput | Extract<ChangeOp, { op: "set_comment_mode" }>)[] };
+export type ProposeInput = Omit<z.infer<typeof ProposeSchema>, "changes"> & { changes: (ChangeInput | Extract<ChangeOp, { op: "set_comment_mode" | "add_category" }>)[] };
+
+export interface ProposeOptions {
+  /** A line for the owner under the preview, made once the set has its id. */
+  extra?: (setId: string) => Promise<string>;
+}
 
 /**
  * Sends a proposal's message with its buttons. A message that could not be sent (a network error, a blocked bot) would leave an
@@ -325,7 +337,7 @@ export function makeTools(deps: AgentDeps) {
   };
 
   /** Shared by propose_changes and schedule_changes. */
-  const propose = async (input: ProposeInput, applyAt: string | null) => {
+  const propose = async (input: ProposeInput, applyAt: string | null, opts: ProposeOptions = {}) => {
     // The plan and payment gate first: a set made only of set_comment_mode rows is a comments feature, anything else is a site change.
     // Marking items sold out is always allowed (paused, trial-limited, overdue, card needed): no feature gate, and only the venue's own change_limit applies.
     const soldOutOnly = isSoldOutOnly(input.changes);
@@ -357,7 +369,8 @@ export function makeTools(deps: AgentDeps) {
     }
     // Hours and holidays also go to a connected Google listing after ✅ (src/destinations/google.ts); the owner sees that here.
     const toGoogle = changes.some(isHoursChange) && (await googleDestination())?.status === "connected";
-    const extra = toGoogle ? tr(lang, "Отива и в: Google профил", "Also goes to: Google listing") : undefined;
+    const google = toGoogle ? tr(lang, "Отива и в: Google профил", "Also goes to: Google listing") : undefined;
+    const extra = [google, await opts.extra?.(cs.id)].filter(Boolean).join("\n\n") || undefined;
     await deliverProposal(d, cs.id, proposalText(mine(p), lang, applyAt, s.venue.tz, { extra }), lang);
     return { change_set_id: cs.id, status: "proposed", preview: mine(p), apply_at: applyAt, next: "The owner decides with the buttons. Reply with at most one short sentence, or nothing." };
   };
@@ -473,7 +486,7 @@ export function makeTools(deps: AgentDeps) {
 
   // Task 11 appends schedule_changes, propose_bulk_price_change, check_allergens, undo here.
   const kit: ToolKit = { attempt, site, ctx, previews, mine, propose, getSet, ensureNoPending, ensureWithinLimit, ensureEntitled, cancelledThisTurn, lang };
-  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...shopifyConnectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit), ...campaignTools(d, kit)];
+  return [getSite, getMenu, proposeChanges, cancelChangeSet, listChanges, ...extraTools(d, kit), ...wpTools(d, kit), ...siteConnectTools(d, kit), ...shopifyTools(d, kit), ...socialTools(d, kit), ...connectTools(d, kit), ...shopifyConnectTools(d, kit), ...commentTools(d, kit), ...visualTools(d, kit), ...boostTools(d, kit), ...campaignTools(d, kit), ...menuImportTools(d, kit)];
 }
 
 /** What the shared helpers of makeTools expose to the second group of tools. */
@@ -483,7 +496,7 @@ export interface ToolKit {
   ctx: () => PlanContext;
   previews: (s: SiteState, changes: ReturnType<typeof planChanges>, restore?: boolean) => { preview_bg: string; preview_en: string };
   mine: (p: { preview_bg: string; preview_en: string }) => string;
-  propose: (input: ProposeInput, applyAt: string | null) => Promise<unknown>;
+  propose: (input: ProposeInput, applyAt: string | null, opts?: ProposeOptions) => Promise<unknown>;
   getSet: (id: string) => Promise<ChangeSet>;
   ensureNoPending: () => Promise<void>;
   /** Throws the owner's limit line when the venue's monthly change limit is reached; call before creating any non-undo set. */
@@ -572,7 +585,7 @@ function extraTools(d: AgentDeps, k: ToolKit) {
         await k.ensureNoPending();
         const s = await k.site();
         // Preview against the current state, so a reverted price reads "3,20 € → 2,90 €".
-        const changes = invertChanges(target.changes);
+        const changes = undoChanges(s, target.changes);
         const p = k.previews(s, changes, true);
         const cs = await d.store.createChangeSet({
           venue_id: d.venueId, chat_ref: d.chatRef, summary_bg: `Отмяна: ${target.summary_bg}`, summary_en: `Undo: ${target.summary_en}`, ...p,

@@ -288,7 +288,7 @@ describe("the questions", () => {
     await t.say("/new");
     await t.say("Ъгъла");
     await handleInbound(t.d, { chatRef: CHAT, kind: "other", langHint: "bg" });
-    expect(t.last()).toBe("Този файл не мога да отворя тук. Пратете го като снимка или го напишете с думи.\n\nВъпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.");
+    expect(t.last()).toBe("Този файл не мога да отворя тук. Пратете го като снимка или PDF, или го напишете с думи.\n\nВъпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.");
     expect(chatBuildOf(await t.venueOf())?.step).toBe("type");
   });
   it("stores menu photos and place photos apart, and answers an album once", async () => {

@@ -1,6 +1,9 @@
 // src/server/deps.ts
 // Server-only: holds the service-role Supabase key and the bot token. Never import from client components.
 import Anthropic from "@anthropic-ai/sdk";
+import { readBuilderMenu } from "../builder/menu-read";
+import { makeMenuReader, type MenuReader } from "../menu-import/reader";
+import { makeOpenLink } from "../menu-import/safe-open";
 import type { Bot } from "grammy";
 import { runTurn } from "../agent/run";
 import { ConsoleMessenger } from "../channels/console";
@@ -105,6 +108,8 @@ export interface ServerDeps {
   notifyOps: NotifyOps;
   /** Shared Anthropic client for the wizard AI routes; null without ANTHROPIC_API_KEY (offline mode). Tests inject `client`. */
   anthropic: Anthropic | null;
+  /** Reads a menu the owner already has (src/menu-import/reader.ts); null without an API key. */
+  menuReader: MenuReader | null;
   /** Outbound HTTP for the wizard's Instagram import (Instagram API and CDN); tests inject a fake. */
   fetch: typeof fetch;
 }
@@ -173,6 +178,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   // Weekly post ideas need the model (no fallback text: a week without a usable answer is skipped) and the social integrations.
   // The renderer (next/og, fonts) is loaded only when the tick draws a card.
   const renderCard = async (p: CardProps) => (await import("../visual/render")).renderCardJpeg(p);
+  const menuReader = anthropic ? makeMenuReader({ client: anthropic, model: config.agentModel, open: makeOpenLink() }) : null;
   const postIdeas = sync && anthropic ? { ideas: ((ctx) => writeIdeas(anthropic, { model: config.postIdeasModel }, ctx)) as IdeasFn, render: renderCard, venues: config.proactiveVenues } : null;
   // Campaigns also run for a venue without Facebook or Instagram (the site part alone).
   const campaigns: TickDeps["campaigns"] = anthropic
@@ -254,6 +260,8 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
           maxPerDay: config.maxSitesPerDay,
           notifyOps: (note) => notifyOps(note),
           askPart: config.chatBuilderAskPart,
+          readMenu: menuReader ? (venueId, chatRef, input) => o.defer(() => readBuilderMenu({ store: store2, messenger, reader: menuReader, now: () => new Date() }, venueId, chatRef, input)) : undefined,
+          menuLink: menuReader ? (file) => menuReader.findLink([file]) : undefined,
           sort: anthropic ? makeSorter(anthropic, config.chatBuilderSortModel) : undefined,
         }
       : undefined,
@@ -296,8 +304,8 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
     const social = sync ? await socialConnections(s, r.venueId).catch(() => null) : null;
     try {
       await runTurn(
-        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, shopifyClientId: shopify?.clientId ?? null, shopifyConnect: shopifyAvailability(config, destinationSecretKey), connectLink, moderate, social, socialConnect: socialAvailability(config, destinationSecretKey), visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
-        { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, replyTo: r.replyTo },
+        { store: store2, venueId: r.venueId, chatRef: r.chatRef, member: r.member, messenger, now: () => new Date(), baseUrl: config.publicBaseUrl, wordpress: wp?.client ?? null, websites, shopify: shop, shopifyClientId: shopify?.clientId ?? null, shopifyConnect: shopifyAvailability(config, destinationSecretKey), connectLink, moderate, social, socialConnect: socialAvailability(config, destinationSecretKey), menuReader, visual, renderCard: campaignsHere ? renderCard : null, liveComments: sync ? makeLiveComments(sync, () => new Date()) : null, instagramInsights: sync ? (venueId) => instagramAccess(sync, venueId) : null },
+        { text: r.text, source: r.source, image: r.image, mediaId: r.mediaId, file: r.file, replyTo: r.replyTo },
         { model: config.agentModel, effort: config.agentEffort, apiKey: config.anthropicApiKey || undefined },
         o.client,
       );
@@ -309,7 +317,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const outbound: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
   const blobs = config.backupS3 ? new S3BlobStore(config.backupS3) : isMemory ? new MemoryBlobStore() : null;
   const backups: BackupDeps | null = blobs ? { store: store2, blobs, keep: config.backupKeep, hour: config.backupHour } : null;
-  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, destinationSecretKey, sync, comments, postIdeas, campaigns, billing, backups, fetch: outbound, moderate, notifyOps };
+  return { config, store: store2, messenger, bot, botDeps, waDownload, fetchUrl, handleRun, isMemory, deployer, startDeploy, watchDeploy, anthropic, menuReader, destinationSecretKey, sync, comments, postIdeas, campaigns, billing, backups, fetch: outbound, moderate, notifyOps };
 }
 
 // On globalThis, not a module variable: `next dev` (HMR, separate route bundles) then shares one in-memory store between pages and API routes.

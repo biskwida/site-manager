@@ -132,7 +132,7 @@ describe("what Claudia cannot open", () => {
     const t = await setup();
     await t.say("/new");
     await t.say("Ъгъла");
-    const told = "Този файл не мога да отворя тук. Пратете го като снимка или го напишете с думи.\n\nВъпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.";
+    const told = "Този файл не мога да отворя тук. Пратете го като снимка или PDF, или го напишете с думи.\n\nВъпрос 2 от 7: Какво е заведението? Например кафене, бар, ресторант или пекарна.";
     for (const update of [documentUpdate("application/pdf", "menu.pdf"), videoUpdate(), stickerUpdate()]) {
       await t.deliver(update);
       expect(t.last()).toBe(told);
@@ -146,7 +146,7 @@ describe("what Claudia cannot open", () => {
   it("answers an owner of a finished site too, and a stranger gets the usual first line", async () => {
     const t = await setup();
     await t.deliver({ ...documentUpdate("application/pdf", "menu.pdf"), message: { ...documentUpdate("application/pdf", "menu.pdf").message!, chat: { id: 1001, type: "private", first_name: "O" }, from: { id: 1001, is_bot: false, first_name: "O", language_code: "bg" } } } as Update);
-    expect(t.messenger.sent.at(-1)).toMatchObject({ chatRef: "tg:1001", text: "Това не мога да отворя. Пратете ми текст, снимка или гласово съобщение." });
+    expect(t.messenger.sent.at(-1)).toMatchObject({ chatRef: "tg:1001", text: "Това не мога да отворя. Пратете ми текст, снимка, PDF или гласово съобщение." });
     await t.deliver(videoUpdate());
     expect(t.last()).toMatch(/Нямате код\? Напишете \/new/);
   });
