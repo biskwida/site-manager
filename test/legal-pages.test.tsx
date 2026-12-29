@@ -132,7 +132,7 @@ describe("/data-deletion", () => {
 
 describe("landing footer and slugs", () => {
   it("links to both pages", () => {
-    const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} />);
+    const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} telegramUrl="https://t.me/claudia_test_bot" />);
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/terms"');
     expect(html).toContain('href="/data-deletion"');

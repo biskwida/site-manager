@@ -26,6 +26,7 @@
     "admin:rotate-key": "tsx --env-file-if-exists=.env.local scripts/admin-rotate-key.mts",
     "bot:dev": "tsx --env-file-if-exists=.env.local scripts/dev-bot.mts",
     "telegram:set-webhook": "tsx --env-file-if-exists=.env.local scripts/set-webhook.mts",
+    "telegram:announce-move": "tsx --env-file-if-exists=.env.local scripts/telegram-announce-move.mts",
     "meta:setup": "tsx --env-file-if-exists=.env.local scripts/meta-setup.mts",
     "meta:sim": "tsx --env-file-if-exists=.env.local scripts/meta-sim.mts",
     "demo:reset": "tsx --env-file-if-exists=.env.local scripts/demo-reset.mts",

@@ -7,7 +7,6 @@ import type { PageLang } from "../auth/page-lang";
 
 export type Lang = PageLang;
 export const COFFIQUE_URL = "https://coffique.vercel.app";
-export const TELEGRAM_URL = "https://t.me/restaurant_site_manager_bot";
 
 /** The four business tiles, each with a photo at /landing/photos/<key>.jpg. */
 export const BUSINESS_KEYS = ["bakery", "bistro", "barber", "flowers"] as const;

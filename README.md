@@ -217,6 +217,7 @@ npm run env:set -- ANTHROPIC_API_KEY   # asks for the value with echo off, write
 | `PREVIEW_AUTO_DELETE` | Default `true`: an unpaid preview that nobody uses is deleted 90 days after it ended, with a warning in the owner's chat 7 days before. `false` = nothing is warned or deleted | No |
 | `CHAT_SOCIAL_FREE` | Default `true`: no free trial is started for the social media part of a venue made in the chat; only matters with `BILLING_ENABLED` | No |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@` (from @BotFather). Builds the `https://t.me/<bot>?start=<code>` link and QR on the wizard's done page | For the done page's Start link; without it only the code is shown |
+| `TELEGRAM_OLD_BOT_TOKEN` | The token of the bot used before (for us `@restaurant_site_manager_bot`). Turns on `/api/telegram-moved`, which answers everyone who writes to the old bot with a button to the new one. See "Moving to a new Telegram bot" | Only while moving bots |
 | `INSTAGRAM_APP_ID` | developers.facebook.com → your Business app → Instagram → API setup with Instagram login → **Instagram app ID** (not the Facebook app id). See [Instagram import](#instagram-import) | No: without it (or the secret) the wizard hides "Import photos from Instagram" |
 | `INSTAGRAM_APP_SECRET` | The same page → **Instagram app secret**. Server-only, never `NEXT_PUBLIC_`; it also signs the OAuth `state` (through a derived key) | With `INSTAGRAM_APP_ID` |
 | `META_APP_SECRET` | Meta app → App settings → Basic → App secret. Verifies webhook signatures ([docs/CHANNELS.md](docs/CHANNELS.md)) | With any Meta token |
@@ -318,6 +319,16 @@ Owner setup (once):
 Without the two keys the button is hidden and `/api/new/<id>/instagram/*` answers 503 `instagram_unavailable`.
 
 The Graph API version is pinned: `IG_GRAPH_URL = "https://graph.instagram.com/v25.0"` in `src/server/instagram.ts` (the version Meta's Instagram Login docs used on 2026-10-11). Meta supports each version for about two years and announces the retirement date in the App Dashboard and its changelog; bump the constant (and re-run one real import) before that date, or when a newer field or behaviour is needed.
+
+## Moving to a new Telegram bot
+
+A bot's @username cannot be changed, so a new name means a new bot from @BotFather and a new token. Linked owners keep their venues: a private chat's id is the person's Telegram user id, the same with every bot, so the member row `tg:<id>` matches the chat with the new bot as soon as they press Start there. Until they do, the new bot cannot write to them. The steps:
+
+1. @BotFather → `/newbot`, pick a username that ends in `bot`. Keep the old bot as it is.
+2. In production set `TELEGRAM_BOT_TOKEN` to the new token, `TELEGRAM_BOT_USERNAME` to the new username, and `TELEGRAM_OLD_BOT_TOKEN` to the old token; deploy.
+3. `npm run telegram:set-webhook -- https://<app domain>` points the new bot at `/api/telegram`; `npm run telegram:set-webhook -- --old https://<app domain>` points the old bot at `/api/telegram-moved` (with the same `TELEGRAM_WEBHOOK_SECRET`). From then on the old bot answers every message with one line in Bulgarian and English and an "Open @<new bot>" button; a `/start <code>` from an old QR keeps its code in the button, so printed wizard and `start=NEW` QR codes still work.
+4. `npm run telegram:announce-move` lists the linked Telegram chats; `-- --send` has the old bot send each of them one note asking them to press Start in the new bot.
+5. Operators in `OPS_TELEGRAM_CHATS` write to the new bot once too, or its notes cannot reach them.
 
 ## Channels: Telegram, Messenger, Instagram, WhatsApp
 

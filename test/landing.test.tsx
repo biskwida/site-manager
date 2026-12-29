@@ -187,12 +187,12 @@ describe("landing links", () => {
   });
 
   it("the footer links the privacy policy and the data deletion page Meta's reviewers follow", () => {
-    const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} />);
+    const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} telegramUrl="https://t.me/claudia_test_bot" />);
     expect(hrefs(html)).toEqual(expect.arrayContaining(["/privacy", "/data-deletion"]));
   });
 
   it("serves its videos and pictures from /landing", () => {
-    const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} />);
+    const html = renderToStaticMarkup(<Landing initialLang="bg" signedIn={false} contactEmail={null} requiresCard={false} telegramUrl="https://t.me/claudia_test_bot" />);
     expect(html).toContain('src="/landing/claudia-demo-bg.mp4"');
     expect(html).toContain('poster="/landing/poster-bg.jpg"');
     expect(html).not.toMatch(/(src|poster)="\/(claudia|poster|frame)/);
@@ -210,7 +210,7 @@ describe("landing metadata", () => {
 
 describe("landing logo", () => {
   it("shows the Claudia logo in the nav as one labelled picture, linked to the top, and the reversed logo on the closing panel", () => {
-    const html = renderToStaticMarkup(<Landing initialLang="en" signedIn={false} contactEmail={null} requiresCard={false} />);
+    const html = renderToStaticMarkup(<Landing initialLang="en" signedIn={false} contactEmail={null} requiresCard={false} telegramUrl="https://t.me/claudia_test_bot" />);
     expect(html).toMatch(/<a href="#top"[^>]*><svg[^>]*role="img"[^>]*aria-label="Claudia"/);
     expect(html.match(/aria-label="Claudia"/g)).toHaveLength(2);
     expect(html).toContain("cl-logo-reversed");
