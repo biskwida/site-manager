@@ -118,7 +118,8 @@ const defaultFactory = (cfg: { apiKey: string; baseURL: string }): SttClient => 
  * - Stored outside that family (bg, en, any other): the note is transcribed again with language "bg" and is Bulgarian, whatever
  *   letters the first transcript had, so a voice note never moves a Bulgarian owner into Russian (many have Telegram in English).
  *   If that second request fails or comes back empty, the first transcript stays.
- * - Stored inside it: the first transcript stands, no second request. The label is their language when the letters also show one of
+ * - Stored inside it, but the first transcript has Bulgarian's own ъ ("съм"): Bulgarian, transcribed again as above.
+ * - Stored inside it otherwise: the first transcript stands, no second request. The label is their language when the letters also show one of
  *   the family (ј љ њ џ are Macedonian letters too, so the label picks), otherwise no language: no switch.
  *
  * Silence is no transcript: an empty first transcript, and one that Whisper made up over a clip with no speech in it (it often invents
@@ -144,8 +145,8 @@ export function makeTranscriber(cfg: { apiKey: string; baseUrl: string; model: s
     const heard = whisperLang(first.language);
     if (!heard) return { text, lang: detectScriptLang(text, stored) };
     if (!BULGARIAN_FAMILY.has(heard)) return { text, lang: heard };
-    if (BULGARIAN_FAMILY.has(stored)) {
-      const letters = detectScriptLang(text, stored);
+    const letters = detectScriptLang(text, stored);
+    if (BULGARIAN_FAMILY.has(stored) && letters !== "bg") {
       return { text, lang: letters !== null && BULGARIAN_FAMILY.has(letters) ? heard : null };
     }
     try {

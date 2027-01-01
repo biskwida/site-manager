@@ -7,6 +7,7 @@ import { channelOf, isMetaChannel, maskRef, type Channel } from "../channels/ref
 import { BUILD_CODE, chatBuildOf, handleBuilderMessage, isNewCommand, remindBuilder, startBuilder } from "../builder/flow";
 import { builderCopy } from "../builder/copy";
 import { baseLang, countLatinWords, countWords, detectScriptLang, isLatinText, isMarkerlessCyrillic, keep } from "../domain/format";
+import { confirmSibling } from "./sibling-lang";
 import type { ChatLang, Member, Venue } from "../domain/types";
 import { billingUrl } from "../billing/entitlements";
 import { isPreview, PREVIEW_CHANGE_LIMIT, previewDaysLeft, previewOver } from "../billing/preview";
@@ -77,11 +78,11 @@ function asksClassifier(prose: string, current: ChatLang): boolean {
  * says so, the classifier names it (one small-model call that reads the first 300 characters, src/bot/lang-classify.ts), English
  * included. Without its answer ("unknown", a failure, a timeout, no classifier) and for everything else the letters decide
  * (detectScriptLang with the stored language: the English word list for Latin text, and marker-less Cyrillic keeps a ru, uk,
- * be, mk or sr member's language). null keeps the stored language. A failing classifier never costs the message.
+ * be, mk or sr member's language; a first switch into one of those five needs the classifier too, confirmSibling). null keeps the stored language. A failing classifier never costs the message.
  */
 async function languageOf(d: BotDeps, text: string, current: ChatLang): Promise<ChatLang | null> {
   const prose = withoutLinks(text).trim();
-  const byLetters = detectScriptLang(prose, current);
+  const byLetters = await confirmSibling(prose, current, detectScriptLang(prose, current), d.classifyLang);
   if (!d.classifyLang || !asksClassifier(prose, current)) return byLetters;
   try {
     return (await d.classifyLang(prose)) ?? byLetters;

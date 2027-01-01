@@ -121,6 +121,11 @@ describe("detectScriptLang", () => {
     expect(detectScriptLang("We zijn morgen open")).toBe("en");
   });
 
+  it("ъ as a vowel is Bulgarian whatever is stored and whatever else is there; the Russian hard sign is not", () => {
+    for (const text of ["Баницата свърши", "ЪГЪЛА", "съм тук, мы"]) for (const current of [null, "bg", "ru", "be"]) expect(detectScriptLang(text, current)).toBe("bg");
+    expect(detectScriptLang("Объявление", "ru")).toBeNull();
+    expect(detectScriptLang("объём", "ru")).toBe("ru");
+  });
   it("keeps the stored language of a Russian, Ukrainian, Belarusian, Macedonian or Serbian speaker for Cyrillic without a marker letter", () => {
     for (const current of ["ru", "uk", "be", "mk", "sr"]) {
       expect(detectScriptLang("Добавь пиццу", current)).toBeNull();

@@ -99,6 +99,14 @@ describe("makeTranscriber", () => {
       expect(calls).toHaveLength(1);
     });
 
+    it("a member stored as ru or be whose transcript has Bulgarian's ъ is Bulgarian: transcribed again as Bulgarian", async () => {
+      for (const stored of ["ru", "be"]) {
+        const { calls, transcribe } = fakeStt({ language: "russian", text: "баницата свърши" }, { language: "bulgarian", text: "Баницата свърши днес." });
+        expect(await transcribe(bytes, stored)).toEqual({ text: "Баницата свърши днес.", lang: "bg" });
+        expect(calls).toHaveLength(2);
+      }
+    });
+
     it("a member stored as uk, label ukrainian, speaking with і: Ukrainian, one call", async () => {
       const { calls, transcribe } = fakeStt({ language: "ukrainian", text: "Додай піцу до меню" });
       expect(await transcribe(bytes, "uk")).toEqual({ text: "Додай піцу до меню", lang: "uk" });

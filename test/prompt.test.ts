@@ -44,8 +44,12 @@ describe("SYSTEM_PROMPT: the language rule", () => {
 
   it("states the rule with its three exceptions and the script rule for picture text", () => {
     expect(SYSTEM_PROMPT).toContain(
-      "Language: write every reply, question and caption in the Owner language; never mix in another language, except quoting the owner, quoting a customer, or a reply drafted for a customer in the customer's language. Picture text is in the Owner language when it uses Latin or Cyrillic letters, otherwise English.",
+      "Language: write every reply, question and caption in the Owner language, even when earlier messages in the recent conversation are in another one; never mix in another language, except quoting the owner, quoting a customer, or a reply drafted for a customer in the customer's language. Picture text is in the Owner language when it uses Latin or Cyrillic letters, otherwise English.",
     );
+  });
+
+  it("says Bulgarian is never Russian or Belarusian", () => {
+    expect(SYSTEM_PROMPT).toContain("never a Russian, Belarusian, Ukrainian, Macedonian or Serbian word, ending or letter");
   });
 
   it("is one more numbered rule, and the numbering stays continuous", () => {
