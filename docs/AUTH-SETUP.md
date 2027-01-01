@@ -41,6 +41,10 @@ account's `user_metadata.lang` (set by `/login` on sign-up, kept current by `/au
 (Bulgarian first) when unknown. `npm run auth:emails` alone writes them to `supabase/templates/` for review or pasting by hand
 (Authentication, Email Templates; subjects in `subjects.json`). Delete the access token in Supabase afterwards.
 
+Done in production on 2027-01-01 without keys: Resend, Settings, Integrations, Connect to Supabase (makes the key and the SMTP
+settings), then the three templates and subjects pasted in Authentication, Emails. After changing a template here, set it in Supabase
+again: a deploy does not do it. Supabase refuses a subject template over 255 characters.
+
 By hand instead: Authentication, SMTP Settings: host `smtp.resend.com`, port 465, user `resend`, password = the Resend API key,
 sender `hello@getclaudia.app`, name `Claudia`; then Rate Limits, emails per hour 30.
 
