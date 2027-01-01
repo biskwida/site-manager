@@ -46,7 +46,7 @@ export function Basics({ draft, update, baseUrl, sitesDomain = null, fieldErrors
         <TextField label={t("basics.address")} value={draft.address} error={err("address")} maxLength={200} autoComplete="street-address" hint={t("basics.addressHint")} onChange={(address) => update({ address })} />
         <TextField label={t("basics.city")} value={draft.city ?? ""} error={err("city")} maxLength={60} autoComplete="address-level2" onChange={(city) => update({ city })} />
         <TextField label={t("basics.phone")} value={draft.phone} error={err("phone")} maxLength={40} type="tel" autoComplete="tel" onChange={(phone) => update({ phone })} />
-        <TextField label={t("basics.instagram")} value={draft.instagram} error={err("instagram")} maxLength={60} autoCapitalize="none" spellCheck={false} hint={t("basics.instagramHint")} onChange={(v) => update({ instagram: instagramName(v) })} />
+        <TextField label={t("basics.instagram")} value={draft.instagram} error={err("instagram")} maxLength={60} autoCapitalize="none" spellCheck={false} onChange={(v) => update({ instagram: instagramName(v) })} />
         <TextField label={t("basics.mapsUrl")} value={draft.maps_url} error={err("maps_url")} maxLength={500} type="url" inputMode="url" hint={t("basics.mapsHint")} onChange={(maps_url) => update({ maps_url })} />
       </div>
     </div>
