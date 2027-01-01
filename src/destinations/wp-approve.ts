@@ -74,6 +74,40 @@ export function wpApproveLink(o: { authorizeUrl: string; baseUrl: string; state:
   return u.toString();
 }
 
+/** The address in the chat: short, on our own domain; it sends the owner on to wpApproveLink (src/server/wp-approved.ts). */
+export const WP_CONNECT_PATH = "/api/wp/connect";
+/** What nearly every WordPress has; a site that differs carries its own addresses in the ticket. */
+const usualRoot = (site: string) => `${site}/wp-json/`;
+const usualAuthorize = (site: string) => `${site}/wp-admin/authorize-application.php`;
+const signTicket = (body: string, secretKey: Buffer) =>
+  createHmac("sha256", createHmac("sha256", secretKey).update("claudia-wp-connect-ticket-v1").digest()).update(body).digest().subarray(0, 16);
+
+/**
+ * The full approve link is close to a thousand characters, most of a phone screen in the chat. This one holds the same facts in a
+ * signed note of a fraction of that. Nothing is stored; it expires with the state it turns into.
+ */
+export function wpConnectLink(o: { state: WpApproveState; authorizeUrl: string; baseUrl: string; secretKey: Buffer }): string {
+  const { v, c, s, r, e } = o.state;
+  const facts: (string | number)[] = [v, c, s, Math.floor(e / 1000)];
+  if (r !== usualRoot(s) || o.authorizeUrl !== usualAuthorize(s)) facts.push(r, o.authorizeUrl);
+  const body = Buffer.from(JSON.stringify(facts)).toString("base64url");
+  return `${o.baseUrl.replace(/\/+$/, "")}${WP_CONNECT_PATH}?t=${body}.${signTicket(body, o.secretKey).toString("base64url")}`;
+}
+
+/** Where a wpConnectLink leads: WordPress's own approve page; null when the note is not ours or has expired. */
+export function openWpConnectTicket(raw: string | null, o: { baseUrl: string; secretKey: Buffer; now: Date }): string | null {
+  const [body, sig, ...rest] = (raw ?? "").split(".");
+  if (!body || !sig || rest.length > 0) return null;
+  const given = Buffer.from(sig, "base64url");
+  const want = signTicket(body, o.secretKey);
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
+  // Signed by us, so the shape is ours.
+  const [v, c, s, seconds, r = usualRoot(s), authorizeUrl = usualAuthorize(s)] = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as [string, string, string, number, string?, string?];
+  const e = seconds * 1000;
+  if (e <= o.now.getTime()) return null;
+  return wpApproveLink({ authorizeUrl, baseUrl: o.baseUrl, state: signWpApproveState({ v, c, s, r, e }, o.secretKey) });
+}
+
 export interface WpApproveDeps {
   store: Store;
   secretKey: Buffer | null;

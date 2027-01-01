@@ -77,6 +77,7 @@ Rules:
 
 const LABEL: Record<ChatBuildStep, string> = {
   part: "whether they want a website, social media or both",
+  link: "the address of the website they already have",
   name: "the name of the place",
   type: "what kind of place it is",
   address: "the address",

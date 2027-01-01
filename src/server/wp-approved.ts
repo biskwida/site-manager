@@ -3,7 +3,7 @@
 // Stores the connection, tells the owner in their chat, and shows a short page asking them to go back to the chat.
 // The query carries the Application Password: it is never logged and the page never repeats it.
 import type { Messenger } from "../bot/messenger";
-import { completeWpApprove, type WpApproveDeps } from "../destinations/wp-approve";
+import { completeWpApprove, openWpConnectTicket, type WpApproveDeps } from "../destinations/wp-approve";
 import { keep } from "../domain/format";
 import { esc, htmlPage } from "./social-connect";
 
@@ -34,6 +34,14 @@ const PAGES = {
   },
 };
 
+/** GET /api/wp/connect?t=: the short link in the chat, sent on to the site's own WordPress approve page. */
+export function handleWpConnect(req: Request, d: { secretKey: Buffer | null; baseUrl: string; now: () => Date }): Response {
+  if (!d.secretKey) return htmlPage(PAGES.failed.title, PAGES.failed.html, 503);
+  const to = openWpConnectTicket(new URL(req.url).searchParams.get("t"), { baseUrl: d.baseUrl, secretKey: d.secretKey, now: d.now() });
+  if (!to) return htmlPage(PAGES.expired.title, PAGES.expired.html, 400);
+  return new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+}
+
 export async function handleWpApproved(req: Request, d: WpApprovedDeps): Promise<Response> {
   const q = new URL(req.url).searchParams;
   const r = await completeWpApprove(d, {
@@ -47,8 +55,8 @@ export async function handleWpApproved(req: Request, d: WpApprovedDeps): Promise
     const member = await d.store.findMember(r.state.c);
     const bg = member?.lang === "bg";
     const line = bg
-      ? `✅ Свързах сайта „${keep(r.siteName)}“ (${r.siteUrl}). Вече мога да променям текстовете и снимките му; всяка промяна първо ще ви покажа за одобрение.`
-      : `✅ Connected the site “${keep(r.siteName)}” (${r.siteUrl}). I can now change its texts and photos; every change is shown to you for approval first.`;
+      ? `✅ Свързах сайта „${keep(r.siteName)}“ (${r.siteUrl}). Вече мога да променям текстовете и снимките му; всяка промяна първо ще ви покажа за одобрение.\n\nОпитайте: „Какво пише на началната ми страница?“`
+      : `✅ Connected the site “${keep(r.siteName)}” (${r.siteUrl}). I can now change its texts and photos; every change is shown to you for approval first.\n\nTry it: “What does my home page say?”`;
     await d.messenger.send(r.state.c, line, { proactive: true }).catch((e) => console.error("[wp-approved] chat message failed:", e instanceof Error ? e.message : e));
     const p = PAGES.ok(r.siteName);
     return htmlPage(p.title, p.html);

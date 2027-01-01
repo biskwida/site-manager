@@ -77,10 +77,10 @@ export interface WizardCategory {
   active?: boolean;
 }
 /** The questions of a site built in the chat (src/builder), in the order they are asked. "building" = the answers are in and the site is being made. */
-export const CHAT_BUILD_STEPS = ["part", "name", "type", "address", "hours", "contact", "special", "menu", "photos", "building"] as const;
+export const CHAT_BUILD_STEPS = ["part", "link", "name", "type", "address", "hours", "contact", "special", "menu", "photos", "building"] as const;
 export type ChatBuildStep = (typeof CHAT_BUILD_STEPS)[number];
-/** What the owner wants Claudia for: a website, their social media, or both. */
-export const CHAT_BUILD_PARTS = ["site", "social", "both"] as const;
+/** What the owner wants Claudia for: a new website, their social media, both, or the website they already have ("own": connected, nothing is built). */
+export const CHAT_BUILD_PARTS = ["site", "social", "both", "own"] as const;
 export type ChatBuildPart = (typeof CHAT_BUILD_PARTS)[number];
 /** Longest answer kept per question (a typed menu may be longer than the rest). */
 export const CHAT_ANSWER_MAX = 1200;
@@ -117,6 +117,8 @@ export interface ChatBuild {
    * build which dish a photo shows (src/builder/dish-photos.ts). Absent = no photo came with words.
    */
   photo_notes?: Record<string, string>;
+  /** Part "own": the address of the website the owner already has (https). Absent = not given yet. */
+  site_url?: string;
 }
 
 export interface WizardDraft {
@@ -198,6 +200,7 @@ export const ChatBuildSchema = z.object({
     .record(z.string().min(1).max(64), Short(CHAT_PHOTO_NOTE_MAX))
     .refine((o) => Object.keys(o).length <= CHAT_PHOTO_NOTES_MAX, { message: "too many photo notes" })
     .optional(),
+  site_url: z.url({ protocol: /^https$/ }).max(300).optional(),
 }) satisfies z.ZodType<ChatBuild>;
 
 export const WizardDraftSchema = z.object({

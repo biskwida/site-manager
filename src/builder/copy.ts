@@ -18,8 +18,21 @@ const BG = {
   /** Sent with the first message, before any answer is stored: what the answers become, and where the privacy policy is. */
   privacy: (url: string) => `Отговорите ви се обработват от изкуствен интелект и отиват на публичния ви сайт или страница, затова не пращайте пароли, данни на карти или чужди лични данни. Повече: ${url}`,
   skipHint: "На всеки въпрос след първия можете да отговорите с „пропусни“.",
-  part: "За какво да ви помагам?\n1. Уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n\nОтговорете с 1, 2 или 3.",
-  partUnclear: "Не разбрах. Отговорете с 1 за уебсайт, 2 за социални мрежи или 3 за двете.",
+  part: "За какво да ви помагам?\n1. Нов уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n4. Вече имам сайт (например WordPress) и искам да го свържа\n\nОтговорете с 1, 2, 3 или 4.",
+  partUnclear: "Не разбрах. Отговорете с 1 за нов уебсайт, 2 за социални мрежи, 3 за двете или 4, за да свържете сайта, който вече имате.",
+  /** Part "own": the website the owner already has (src/builder/own-site.ts). */
+  link: "Какъв е адресът на сайта ви? Например „moeto-kafene.bg“.",
+  linkBad: "Трябва ми адресът на сайта, например „moeto-kafene.bg“. Ако нямате сайт, напишете 1 и ще ви направя нов.",
+  linkGot: (site: string) => `Записах сайта: ${site}`,
+  checkingSite: "Благодаря! Разглеждам сайта ви.",
+  linkFailed: (why: string) => `${why}\n\nПратете ми адреса на сайта още веднъж. Ако искате нов сайт вместо това, напишете 1.`,
+  ownReady: (name: string, adminUrl: string) => `Приятно ми е, ${name}! Остава една стъпка, тя е в следващото съобщение.\n\nТабло (пазете линка, той е вашият ключ): ${adminUrl}`,
+  ownPlugin: (site: string, zip: string) =>
+    `Сайтът ${site} е на WordPress, но свързването с едно докосване е изключено на него. Свързва се с малка добавка:\n1. Изтеглете я: ${zip}\n2. В WordPress: Plugins → Add New → Upload Plugin, изберете файла и натиснете Activate.\n3. Отворете Settings → Claudia и натиснете „Generate code“.\n4. Пратете ми тук реда, който се покаже (започва с /connect).\n\nАко нещо не се получи, пишете ми докъде сте стигнали.`,
+  ownShopify: (site: string) => `${site} е магазин в Shopify. Напишете ми „Свържи магазина ми в Shopify“ и ще ви кажа следващата стъпка.`,
+  ownOther: (site: string) =>
+    `Сайтът ${site} не е на WordPress, затова не мога да променям текстовете му направо. Мога да покажа на него менюто, цените и работното ви време, и те се обновяват сами, когато ми пишете тук.\n\nПърва стъпка: пратете ми снимка на менюто. После напишете „Как да сложа менюто на сайта си?“ и ще ви дам кода и къде да го поставите.`,
+  ownClaudia: (site: string) => `Сайтът ${site} вече показва меню от Claudia. Ако го управлявате от друг чат, пишете ми оттам.`,
   numbered: (n: number, of: number, q: string) => `Въпрос ${n} от ${of}: ${q}`,
   name: "Как се казва заведението?",
   nameSocial: "Как се казва бизнесът ви?",
@@ -46,7 +59,7 @@ const BG = {
   /** The owner sent back the example from the contact question. */
   exampleOnly: "Това беше само моят пример, него не го записвам.",
   /** A change of mind about website / social media, written where the name is asked. */
-  partSet: { site: "Добре, уебсайт.", social: "Добре, само социални мрежи.", both: "Добре, уебсайт и социални мрежи." } satisfies Record<ChatBuildPart, string>,
+  partSet: { site: "Добре, уебсайт.", social: "Добре, само социални мрежи.", both: "Добре, уебсайт и социални мрежи.", own: "Добре, свързваме сайта, който имате." } satisfies Record<ChatBuildPart, string>,
   menuGot: "Записах ястията. Допишете още, пратете снимки на менюто или на ястията, или напишете „готово“.",
   /** A photo sent before the photos were asked for: it is kept. */
   photoKept: "Запазих снимката за сайта.",
@@ -72,7 +85,7 @@ const BG = {
   tooMany: "Днес от този чат вече са започнати няколко сайта. Опитайте пак утре.",
   busy: "В момента не мога да започна нов сайт. Опитайте пак утре.",
   alreadyLinked: (name: string) => `Този чат вече управлява ${name}. Нов сайт се започва от друг профил.`,
-  startHint: "Нямате код? Напишете /new и ще направим сайта на вашето заведение тук, в чата.",
+  startHint: "Нямате код? Напишете /new: ще направим сайт на вашето заведение тук, в чата, или ще свържем сайта, който вече имате.",
   ready: (name: string, url: string) => `Готово! Сайтът на ${name} е тук:\n${url}`,
   /** After `ready`: the dishes that got the owner's own photo (sent while the menu was asked for). */
   dishPhotos: (dishes: string[]) => (dishes.length === 1 ? `Сложих снимката ви на „${dishes[0]}“.` : `Сложих снимките ви на: ${dishes.join(", ")}.`),
@@ -113,8 +126,20 @@ const EN: typeof BG = {
   introPart: "Hello! I'm Claudia, an AI assistant. I help venues with their website and their social media, right from this chat.",
   privacy: (url) => `Your answers are processed by AI and go on your public site or page, so don't send passwords, card details or other people's personal data. More: ${url}`,
   skipHint: "You can answer any question after the first with “skip”.",
-  part: "What would you like help with?\n1. A website\n2. Social media (Instagram and Facebook)\n3. Both\n\nReply with 1, 2 or 3.",
-  partUnclear: "I didn't catch that. Reply with 1 for a website, 2 for social media or 3 for both.",
+  part: "What would you like help with?\n1. A new website\n2. Social media (Instagram and Facebook)\n3. Both\n4. I already have a website (for example WordPress) and want to connect it\n\nReply with 1, 2, 3 or 4.",
+  partUnclear: "I didn't catch that. Reply with 1 for a new website, 2 for social media, 3 for both, or 4 to connect the website you already have.",
+  link: "What is the address of your website? For example “my-cafe.com”.",
+  linkBad: "I need the address of the website, for example “my-cafe.com”. If you don't have one, write 1 and I'll build you a new site.",
+  linkGot: (site) => `Noted your website: ${site}`,
+  checkingSite: "Thank you! I'm looking at your website.",
+  linkFailed: (why) => `${why}\n\nSend me the address of the website once more. If you'd rather have a new website, write 1.`,
+  ownReady: (name, adminUrl) => `Nice to meet you, ${name}! One step left: it's in the next message.\n\nDashboard (keep this link, it is your key): ${adminUrl}`,
+  ownPlugin: (site, zip) =>
+    `${site} is a WordPress site, but one-tap connecting is turned off on it. A small plugin connects it instead:\n1. Download it: ${zip}\n2. In WordPress: Plugins → Add New → Upload Plugin, choose the file and press Activate.\n3. Open Settings → Claudia and press “Generate code”.\n4. Send me the line it shows here (it starts with /connect).\n\nIf you get stuck, tell me how far you got.`,
+  ownShopify: (site) => `${site} is a Shopify store. Write “Connect my Shopify store” and I'll tell you the next step.`,
+  ownOther: (site) =>
+    `${site} isn't a WordPress site, so I can't change its texts directly. I can show your menu, prices and opening hours on it, and they update by themselves when you write to me here.\n\nFirst step: send me a photo of your menu. Then write “How do I put the menu on my website?” and I'll give you the code and where to paste it.`,
+  ownClaudia: (site) => `${site} already shows a menu from Claudia. If you manage it from another chat, write to me there.`,
   numbered: (n, of, q) => `Question ${n} of ${of}: ${q}`,
   name: "What is the venue called?",
   nameSocial: "What is your business called?",
@@ -135,7 +160,7 @@ const EN: typeof BG = {
   unclear: "I couldn't find an answer in that message.",
   askLater: "I can answer questions once the site is ready; for now I'm only collecting the answers for it. If you have no answer, write “skip”.",
   exampleOnly: "That was only my example, so I'm not saving it.",
-  partSet: { site: "OK, a website.", social: "OK, social media only.", both: "OK, a website and social media." },
+  partSet: { site: "OK, a website.", social: "OK, social media only.", both: "OK, a website and social media.", own: "OK, we'll connect the website you have." },
   menuGot: "Noted the dishes. Type more, send photos of the menu or of the dishes, or write “done”.",
   photoKept: "I saved the photo for the site.",
   menuPhotoKept: "I saved the menu photo.",
@@ -159,7 +184,7 @@ const EN: typeof BG = {
   tooMany: "Several sites have already been started from this chat today. Please try again tomorrow.",
   busy: "I can't start a new site right now. Please try again tomorrow.",
   alreadyLinked: (name) => `This chat already manages ${name}. A new site is started from another account.`,
-  startHint: "No code? Write /new and we will build your venue's website right here in the chat.",
+  startHint: "No code? Write /new: we'll build your venue's website right here in the chat, or connect the one you already have.",
   ready: (name, url) => `Done! The website of ${name} is here:\n${url}`,
   dishPhotos: (dishes) => (dishes.length === 1 ? `I put your photo on “${dishes[0]}”.` : `I put your photos on: ${dishes.join(", ")}.`),
   previewNote: (days, changes, how) => `For now this is a preview: anyone with the link can open it, it carries a "Preview" bar, and Google does not show it yet. It stays for ${days} days and you can make up to ${changes} changes. ${how}`,
@@ -198,11 +223,12 @@ export function builderCopy(lang: Lang): typeof BG {
 
 /**
  * The text of a question as it is sent: numbered ("Въпрос 3 от 7: …") for the seven questions, plain for the others. `social`: the
- * owner wants social media only, so the name is the only question. `hasMenu`: dishes were typed at an earlier question already.
+ * owner wants social media only, or has a website to connect, so the name is the only question. `hasMenu`: dishes were typed at an earlier question already.
  */
 export function questionText(lang: Lang, step: ChatBuildStep, social = false, hasMenu = false): string {
   const c = builderCopy(lang);
   if (step === "part") return c.part;
+  if (step === "link") return c.link;
   if (step === "photos") return c.photos;
   if (step === "building") return c.stillBuilding;
   if (social) return c.nameSocial;
@@ -228,7 +254,7 @@ export function hasExampleContact(text: string): boolean {
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const QUESTIONS: readonly string[] = [BG, EN].flatMap((c) => [c.name, c.nameSocial, c.type, c.address, c.whichTown, c.hours, c.contact, c.special, c.menu, c.menuMore, c.photos, c.part]).map(squash);
+const QUESTIONS: readonly string[] = [BG, EN].flatMap((c) => [c.name, c.nameSocial, c.type, c.address, c.whichTown, c.hours, c.contact, c.special, c.menu, c.menuMore, c.photos, c.part, c.link]).map(squash);
 
 /** Whether a message is one of Claudia's own questions sent back (copied, quoted or forwarded): never an answer. */
 export function isOwnQuestion(text: string): boolean {
