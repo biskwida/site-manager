@@ -11,6 +11,8 @@ export interface CityDeps {
   fetch?: typeof fetch;
   /** Asked before each Nominatim request: its policy allows one a second from all of us together. False skips the request. */
   mayAsk?: () => Promise<boolean>;
+  /** The pause before the second try; tests shorten it. */
+  retryMs?: number;
 }
 
 const NOTHING: FoundPlace = { address: null, city: null };
@@ -21,7 +23,15 @@ const MAX_HOPS = 4;
 type OsmAddress = Partial<Record<"city" | "town" | "village" | "hamlet" | "road" | "pedestrian" | "house_number", string>>;
 const cityOf = (a: OsmAddress | undefined): string | null => (a?.city ?? a?.town ?? a?.village ?? a?.hamlet)?.trim() || null;
 
-async function nominatim(d: CityDeps, path: "search" | "reverse", params: Record<string, string>, lang: Lang): Promise<unknown> {
+/** Asks once more after a moment: the free service now and then refuses one request and answers the next. */
+async function nominatim(...a: Parameters<typeof askNominatim>): Promise<unknown> {
+  const first = await askNominatim(...a);
+  if (first !== null) return first;
+  await new Promise((r) => setTimeout(r, a[0].retryMs ?? 1_100));
+  return askNominatim(...a);
+}
+
+async function askNominatim(d: CityDeps, path: "search" | "reverse", params: Record<string, string>, lang: Lang): Promise<unknown> {
   try {
     if (d.mayAsk && !(await d.mayAsk())) return null;
     const url = `${NOMINATIM}/${path}?${new URLSearchParams({ ...params, format: "jsonv2", addressdetails: "1", "accept-language": lang })}`;

@@ -47,10 +47,17 @@ describe("findPlace", () => {
     const f = (async () => json({ address: { road: "Гладстон", city: "Пловдив" } })) as unknown as typeof fetch;
     expect(await findPlace({ fetch: f }, "https://www.google.com/maps/@42.1430,24.7496,17z", "bg")).toEqual({ address: null, city: "Пловдив" });
   });
+  it("tries the map once more when it refuses, and waits its turn", async () => {
+    let n = 0;
+    const f = (async () => (++n === 1 ? new Response("", { status: 503 }) : json({ address: { road: "Шипка", city: "София" } }))) as unknown as typeof fetch;
+    expect(await findPlace({ fetch: f, retryMs: 1 }, LONG, "bg")).toEqual({ address: "Шипка", city: "София" });
+    const turns = [false, true];
+    expect((await findPlace({ fetch: f, retryMs: 1, mayAsk: async () => turns.shift() ?? false }, LONG, "bg")).city).toBe("София");
+  });
   it("a failure is nothing found", async () => {
     const down = (async () => { throw new Error("x"); }) as unknown as typeof fetch;
     expect(await findPlace({ fetch: down }, SHORT, "en")).toEqual({ address: null, city: null });
-    expect(await findPlace({ fetch: down, mayAsk: async () => false }, "ул. Кракра 24", "en")).toEqual({ address: null, city: null });
+    expect(await findPlace({ fetch: down, retryMs: 1 }, LONG, "en")).toEqual({ address: null, city: null });
   });
 });
 
