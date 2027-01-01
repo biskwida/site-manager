@@ -16,8 +16,8 @@ export const WpEditPageSchema = z.object({
   ...Summary,
   page_id: z.number().int().positive().describe("An id from wp_list_site"),
   title: z.string().optional().describe("New page title"),
-  content: z.string().optional().describe("Full new content (Gutenberg block HTML or plain HTML). Prefer replacements for small edits. Not allowed on Elementor pages."),
-  replacements: z.array(z.object({ find: z.string().min(1).describe("Exact text copied from the page (wp_read_page content, or texts on an Elementor page), long enough to occur once"), replace: z.string() })).max(20).optional(),
+  content: z.string().optional().describe("Full new content (Gutenberg block HTML or plain HTML). Prefer replacements for small edits. Not allowed on Elementor, Divi and WPBakery pages."),
+  replacements: z.array(z.object({ find: z.string().min(1).describe("Exact text copied from the page (wp_read_page content, or texts when the page has them), long enough to occur once"), replace: z.string() })).max(20).optional(),
   photos: z.array(WpPhotoSchema).max(10).optional().describe("Photos to upload with this edit; reference them in content as {{sm_media_url:<media_id>}} (img src) and {{sm_media_id:<media_id>}} (Gutenberg image id)"),
 });
 export const WpUploadPhotoSchema = z.object({
@@ -33,10 +33,17 @@ export const WpSetOptionSchema = z.object({
   alt_bg: z.string().optional(),
   alt_en: z.string().optional(),
 });
+export const WpAddLiveBlockSchema = z.object({
+  ...Summary,
+  page_id: z.number().int().positive().describe("An id from wp_list_site"),
+  block: z.enum(["menu", "specials", "hours", "announcements", "photos"]),
+  place: z.enum(["end", "start", "after_text"]).describe("Where on the page"),
+  after_text: z.string().optional().describe("With place after_text: text copied from the page; the block goes right after the paragraph or heading that holds it"),
+});
 export const WpEditMenuSchema = z.object({
   ...Summary,
-  menu_id: z.number().int().positive().describe("An id from wp_list_site"),
-  items: z.array(z.object({ title: z.string().min(1), url: z.string().min(1), parent_index: z.number().int().min(0).nullable().optional().describe("Index of the parent item in this list, or null") })).min(1).max(40).describe("The complete new list of items, in order"),
+  menu_id: z.union([z.number().int().positive(), z.string().regex(/^nav:\d+$/)]).describe("An id from wp_list_site, exactly as shown there (a number, or nav:<number>)"),
+  items: z.array(z.object({ title: z.string().min(1), url: z.string().min(1), parent_index: z.number().int().min(0).nullable().optional().describe("Index of the parent item in this list, or null") })).min(1).max(40).describe("The complete new list of items, in order: the ones from wp_list_site that stay, with their url unchanged, plus what the owner asked for"),
 });
 export const WpEditProductSchema = z.object({
   ...Summary,

@@ -1,7 +1,7 @@
 // src/destinations/wordpress-client.ts
 // Client for the Site Manager WordPress plugin's REST namespace (integrations/wordpress/site-manager).
 // Server-only: it carries the plugin token. Never log the token or full responses.
-import type {
+import type { WpMenuId,
   WpMedia, WpMenu, WpMenuItem, WpMenuItemInput, WpOptionKey, WpOptions, WpPage, WpPageApplied, WpPageEdit, WpPageFields, WpPagePreview, WpProduct, WpProductPatch, WpSiteInfo,
 } from "./wordpress-types";
 
@@ -98,11 +98,12 @@ export class WordPressClient {
   setOption(key: WpOptionKey, value: string | number | null) {
     return this.call<{ key: WpOptionKey; before: string | number | null; after: string | number | null }>("PUT", "/option", { key, value });
   }
-  menu(id: number) {
+  menu(id: WpMenuId) {
     return this.call<WpMenu>("GET", `/menu/${id}`);
   }
-  setMenu(id: number, items: WpMenuItemInput[]) {
-    return this.call<{ id: number; before: WpMenuItem[]; after: WpMenuItem[] }>("PUT", `/menu/${id}`, { items });
+  setMenu(id: WpMenuId, items: WpMenuItemInput[], _stored?: { content?: string }) {
+    void _stored;
+    return this.call<{ id: WpMenuId; before: WpMenuItem[]; after: WpMenuItem[] }>("PUT", `/menu/${id}`, { items });
   }
   product(id: number) {
     return this.call<WpProduct>("GET", `/product/${id}`);
