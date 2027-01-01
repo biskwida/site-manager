@@ -4,6 +4,8 @@
 //     them), a photo of a dish sent with the menu put on its dish (src/builder/dish-photos.ts), the photos of the place (first =
 //     cover, the rest = gallery), an address from the name, then the wizard's own updateDraft and publishDraft, so a chat-built
 //     site is exactly what the web wizard would have published;
+//   - a website the owner already has: a live venue with that address (site_mode "own"), and the way to connect it
+//     (src/builder/own-site.ts);
 //   - social media only: a live venue without a website, like path C of /start (src/server/onboarding.ts).
 // Runs after the webhook answered (ServerDeps wires it to after()). Never throws: when anything fails the owner is told and their
 // last question is opened again, so "done" tries once more with the same answers.
@@ -18,6 +20,7 @@ import { baseLang, keep } from "../domain/format";
 import type { Lang, Media, Venue } from "../domain/types";
 import { uncheckedLine, type Moderator, type Verdict } from "../server/moderation";
 import { deleteCommand, type NotifyOps } from "../ops/notify";
+import type { InspectResult } from "../destinations/site-inspect";
 import { pickSlug } from "../server/onboarding";
 import { draftContent, publishDraft, updateDraft, WizardError } from "../server/wizard";
 import { AI_GLOBAL_PER_DAY, aiRateLimitKeys } from "../server/wizard-ai";
@@ -27,6 +30,8 @@ import { EXTRACT_MAX_FILES, EXTRACT_MAX_IMAGE_BYTES, extractMenu, IMAGE_MEDIA_TY
 import { slugError, type ChatBuild, type WizardCategory, type WizardDraft } from "../wizard/schema";
 import { builderCopy, type Todo } from "./copy";
 import { composeSite, dropUnpriced } from "./compose";
+import type { WebsiteConnector } from "../agent/site-connect-tools";
+import { ownSiteMessages, platformFor } from "./own-site";
 import { placeMenuPhotos, type PhotoPlacement } from "./dish-photos";
 import { chatBuildOf, MAX_PLACE_PHOTOS, MENU_PREFIX, PLACE_PREFIX } from "./flow";
 
@@ -65,6 +70,8 @@ export interface BuildDeps {
    * build is not published; the owner is told and asked for another name. Absent = no check (tests).
    */
   moderate?: Moderator;
+  /** Looks at the website an owner already has and makes the WordPress approve link (the same as the agent's connect_website). Absent = such a build fails and can be tried again. */
+  websites?: WebsiteConnector;
   /** A note to the operator (src/ops/notify.ts): every new site, and the first refused build of a chat each day. Must not throw. */
   notifyOps?: NotifyOps;
 }
@@ -267,15 +274,18 @@ async function createSite(d: BuildDeps, venue: Venue, chat: ChatBuild, lang: Lan
   return { venue: live, todos, pictured, unchecked };
 }
 
-/** Social media only: the draft becomes a live venue without a website (site_mode "none"), at an address from its name. */
-async function createSocial(d: BuildDeps, venue: Venue, lang: Lang): Promise<Built> {
+/**
+ * Social media only: the draft becomes a live venue without a website (site_mode "none"), at an address from its name. With `own`, the
+ * website the owner already has, it becomes a venue with that site (site_mode "own"), like path B of /start.
+ */
+async function createUnbuilt(d: BuildDeps, venue: Venue, lang: Lang, own?: Pick<Venue, "site_url" | "site_platform">): Promise<Built> {
   const name = (venue.wizard_draft as WizardDraft).name.trim();
   const lost = new Set<string>();
   let live: Venue | null = null;
   for (let attempt = 0; !live; attempt++) {
     const slug = await pickSlug(d.store, name, lost);
     try {
-      live = await d.store.updateVenue(venue.id, { slug, name, default_lang: lang, tz: "Europe/Sofia", site_mode: "none", created_via: "chat", status: "live", wizard_draft: null });
+      live = await d.store.updateVenue(venue.id, { slug, name, default_lang: lang, tz: "Europe/Sofia", ...(own ? { site_mode: "own" as const, ...own } : { site_mode: "none" as const }), created_via: "chat", status: "live", wizard_draft: null });
     } catch (e) {
       if (!(e instanceof SlugTakenError) || attempt >= 3) throw e;
       lost.add(slug);
@@ -300,6 +310,7 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
   const c = builderCopy(lang);
   const channel = channelOf(chatRef);
   const social = chat.part === "social";
+  const own = chat.part === "own" ? (chat.site_url ?? "") : null;
   const name = (venue.wizard_draft as WizardDraft).name.trim();
   /** Nothing was published: the name question is open again (another name starts another try and another check). */
   const refuse = async (verdict: Refusal) => {
@@ -315,28 +326,49 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
     if (first && d.notifyOps)
       await d.notifyOps({ subject: `Refused a chat-built site: ${name || "(no name)"}`, lines: [`Why: ${verdict.reason} (${verdict.by})`, `Chat: ${maskRef(chatRef)}`, "Nothing was published. The owner was asked for another name."] }).catch(() => {});
   };
+  // The website is looked at before anything is created: a mistyped address is asked for again.
+  let site: Extract<InspectResult, { ok: true }> | null = null;
+  if (own !== null && d.websites) {
+    const r = await d.websites.inspect(own).catch((e) => {
+      console.error(`[builder] could not look at the owner's website: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    if (r && !r.ok) {
+      const again: ChatBuild = { ...chat, step: "link", building_at: null };
+      delete again.site_url;
+      await d.store.updateVenue(venueId, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), chat: again } });
+      await d.messenger.send(chatRef, c.linkFailed(r.reason[lang]));
+      return;
+    }
+    site = r;
+  }
   let unchecked: string | undefined;
   if (d.moderate) {
-    const verdict = await d.moderate({ name, texts: social ? [] : Object.values(chat.answers) });
+    const verdict = await d.moderate({ name, texts: social ? [] : own !== null ? [own] : Object.values(chat.answers) });
     if (!verdict.ok) return refuse(verdict);
     unchecked = verdict.unchecked;
   }
   try {
-    const { venue: live, todos, pictured, unchecked: photosUnchecked } = social ? await createSocial(d, venue, lang) : await createSite(d, venue, chat, lang);
+    if (own !== null && (!site || !d.websites)) throw new Error("the owner's website was not looked at");
+    const { venue: live, todos, pictured, unchecked: photosUnchecked } = social ? await createUnbuilt(d, venue, lang) : site ? await createUnbuilt(d, venue, lang, { site_url: site.url, site_platform: platformFor(site.platform) }) : await createSite(d, venue, chat, lang);
     const token = await d.store.getAdminToken(live.id);
     const admin = adminUrl(d.baseUrl, live.slug, token);
     const connect = d.instagramConnect?.(live.id) ?? null;
-    console.log(`[builder] ${social ? "venue" : "site"} created for ${maskRef(chatRef)}: ${live.slug}`);
+    console.log(`[builder] ${social || site ? "venue" : "site"} created for ${maskRef(chatRef)}: ${live.slug}`);
     if (d.notifyOps)
       await d
         .notifyOps({
-          subject: `New ${social ? "social media venue" : isPreview(live) ? "preview site" : "site"}: ${live.name}`,
-          lines: [social ? `Address: ${live.slug} (no website)` : publicUrl(d.baseUrl, live.slug), `Built in the chat (${channel}).`, ...((unchecked ?? photosUnchecked) ? [uncheckedLine((unchecked ?? photosUnchecked) as string)] : []), "", "To delete it:", deleteCommand(live.slug)],
+          subject: `New ${social ? "social media venue" : site ? "venue with its own site" : isPreview(live) ? "preview site" : "site"}: ${live.name}`,
+          lines: [social ? `Address: ${live.slug} (no website)` : site ? `Address: ${live.slug} (own site: ${site.url})` : publicUrl(d.baseUrl, live.slug), `Built in the chat (${channel}).`, ...((unchecked ?? photosUnchecked) ? [uncheckedLine((unchecked ?? photosUnchecked) as string)] : []), "", "To delete it:", deleteCommand(live.slug)],
         })
         .catch(() => {});
     if (social) {
       await d.messenger.send(chatRef, copy(lang).welcomeSocial(keep(live.name), admin, channel));
       await d.messenger.send(chatRef, connect ? c.socialNextLink(connect) : c.socialNext);
+      return;
+    }
+    if (site && d.websites) {
+      for (const text of [c.ownReady(keep(live.name), admin), ...ownSiteMessages(d.websites, site, { venueId: live.id, chatRef, baseUrl: d.baseUrl, lang })]) await d.messenger.send(chatRef, text);
       return;
     }
     if (!isPreview(live)) d.startDeploy?.(live.id);
@@ -355,10 +387,10 @@ export async function buildSite(d: BuildDeps, venueId: string, chatRef: string):
     try {
       const fresh = await d.store.getVenue(venueId);
       const open = chatBuildOf(fresh);
-      if (open) await d.store.updateVenue(venueId, { wizard_draft: { ...(fresh.wizard_draft as WizardDraft), chat: { ...open, step: social ? "name" : "photos", building_at: null } } });
+      if (open) await d.store.updateVenue(venueId, { wizard_draft: { ...(fresh.wizard_draft as WizardDraft), chat: { ...open, step: social || own !== null ? "name" : "photos", building_at: null } } });
     } catch (r) {
       console.error(`[builder] could not reopen the build of ${venueId}: ${r instanceof Error ? r.message : String(r)}`);
     }
-    await d.messenger.send(chatRef, social ? c.failedSocial : c.failed);
+    await d.messenger.send(chatRef, social || own !== null ? c.failedSocial : c.failed);
   }
 }

@@ -65,9 +65,67 @@ function partIn(t: string, loose: boolean): ChatBuildPart | null {
   return null;
 }
 
-/** The answer to "website, social media or both": 1 / 2 / 3 or the words; null when it is none of them. */
+const OWN_SITE_ALT = `${SITE_ALT}|wordpress|word press|уърдпрес|уордпрес|wp|wix|squarespace|shopify`;
+/** "свържи", "connect", "link my" …: a request to work with a website that exists. "Link" alone is usually the noun. */
+const CONNECT_ALT = "свърж\\p{L}*|свърз\\p{L}*|закач\\p{L}*|connect(?:ing)?|integrate|hook up|link(?= (?:to |up )?(?:my|our|the)(?![\\p{L}]))";
+const CONNECT = whole(CONNECT_ALT);
+const NOT_CONNECT = whole(`(?:не|no|not|don'?t|without|без)(?: \\p{L}+)? (?:${CONNECT_ALT})`);
+const OWN_SITE_WORD = whole(OWN_SITE_ALT);
+/** "вече имаме сайт", "I have a website", "we've already got our own site". "Нямам сайт" and "I don't have a website" do not match. */
+const HAVE_SITE = new RegExp(
+  `(?<![\\p{L}])(?:(?<!(?:да|ако|не) )имам(?:е)?(?: (?:си|вече|един|мой|наш|собствен|готов|стар|съществуващ|направен))*|(?:i|we)(?:'ve| have)(?: already)?(?: got)?(?: (?:a|an|my|our|own|existing|old|working))*|already (?:have|got)(?: (?:a|an|my|our|own))*)(?: (?:wordpress|wp|wix|shopify|squarespace))? (?:${OWN_SITE_ALT})(?![\\p{L}])`,
+  "iu",
+);
+const EXISTING_SITE = whole(`(?:existing|current|съществуващ\\p{L}*|сегашн\\p{L}*) (?:${OWN_SITE_ALT})`);
+/** "имам сайт, но искам нов": a new website after all. */
+const NEW_SITE = whole("нов|нова|нови|new|another|друг");
+
+/** "my WordPress" is a site that exists; "I want a WordPress website" is one that does not. */
+const PLATFORM = whole("wordpress|word press|уърдпрес|уордпрес|wix|squarespace|shopify");
+const WANTS = whole("искам|искаме|направи\\p{L}*|трябва|нямам|нямаме|want|need|make|build|create|don'?t|no");
+
+/** Addresses that are not a website Claudia can connect: profiles, chats and maps. */
+const NOT_A_SITE = /(^|\.)(instagram\.com|instagr\.am|facebook\.com|fb\.com|fb\.me|m\.me|t\.me|telegram\.me|wa\.me|whatsapp\.com|tiktok\.com|youtube\.com|youtu\.be|goo\.gl|google\.[a-z.]+|linktr\.ee)$/i;
+const ADDRESS = /(?<![\p{L}\p{N}@._-])(?:https?:\/\/)?((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:[a-z]{2,24}|[A-Z]{2,24}|бг|срб|рф)(?![\p{L}\p{N}@-])(?::\d+)?(?:\/[^\s"'„“”«»<>]*)?)/gu;
+
+/** The first website address in a message, as https ("виж moeto-kafene.bg." → "https://moeto-kafene.bg"); null when it has none. An e-mail or a social media profile is not one. */
+export function findSiteUrl(text: string): string | null {
+  for (const m of text.matchAll(ADDRESS)) {
+    let u: URL;
+    try {
+      u = new URL(`https://${m[1].replace(/[.,;:!?)]+$/, "")}`);
+    } catch {
+      continue;
+    }
+    if (NOT_A_SITE.test(u.hostname)) continue;
+    const url = `https://${u.host}${u.pathname.replace(/\/+$/, "")}`;
+    if (url.length <= 300) return url;
+  }
+  return null;
+}
+
+/**
+ * The owner asks, in the middle of the questions, to connect the website they have ("connect my WordPress site: https://…", "свържи
+ * сайта ми"). Needs the word for connecting: an address alone may be part of another answer. `name`: asked while the name is open,
+ * where "we already have a website" or an address alone also says so (neither is a name).
+ */
+export function wantsOwnSite(text: string, name = false): boolean {
+  const t = bare(text);
+  if (CONNECT.test(t) && !NOT_CONNECT.test(t) && (OWN_SITE_WORD.test(t) || findSiteUrl(text) !== null)) return true;
+  if (!name) return false;
+  return t === "4" || (HAVE_SITE.test(t) && !NEW_SITE.test(t)) || (/^(?:https?:\/\/|www\.)\S+$/i.test(text.trim()) && findSiteUrl(text) !== null);
+}
+
+/** "a new website, please", "искам нов сайт": written where the address of the owner's website is asked. */
+export function wantsNewSite(text: string): boolean {
+  const t = bare(text);
+  return NEW_SITE.test(t) && SITE_WORD.test(t) && findSiteUrl(text) === null;
+}
+
+/** The answer to "a new website, social media, both, or the website you have": 1 / 2 / 3 / 4 or the words; null when it is none of them. */
 export function parsePart(text: string): ChatBuildPart | null {
   const t = bare(text);
+  if (/^4(?![\p{L}\p{N}])/u.test(t) || wantsOwnSite(text, true) || (EXISTING_SITE.test(t) && !NEW_SITE.test(t)) || (PLATFORM.test(t) && !WANTS.test(t) && !NEW_SITE.test(t)) || findSiteUrl(text) !== null) return "own";
   if (/^1\b/.test(t)) return "site";
   if (/^2\b/.test(t)) return "social";
   if (/^3\b/.test(t)) return "both";

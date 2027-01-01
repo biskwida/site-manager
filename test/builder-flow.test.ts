@@ -140,7 +140,7 @@ describe("starting a build", () => {
   it("tells a stranger how to start when the builder is on", async () => {
     const t = await setup();
     await t.say("здравейте");
-    expect(t.last()).toBe("Този бот управлява сайта на конкретно заведение. Изпратете /start <код> с кода, който получихте от нас.\n\nНямате код? Напишете /new и ще направим сайта на вашето заведение тук, в чата.");
+    expect(t.last()).toBe("Този бот управлява сайта на конкретно заведение. Изпратете /start <код> с кода, който получихте от нас.\n\nНямате код? Напишете /new: ще направим сайт на вашето заведение тук, в чата, или ще свържем сайта, който вече имате.");
     expect(await t.store.findMember(CHAT)).toBeNull();
   });
   it("does not start a second venue from a chat that already manages one", async () => {
@@ -777,9 +777,9 @@ describe("a website, social media or both", () => {
   it("asks first, and for social media only creates a venue without a website from the name alone", async () => {
     const t = await setup({ askPart: true });
     await t.say("/start NEW");
-    expect(t.last()).toBe("Здравейте! Аз съм Claudia, асистент с изкуствен интелект. Помагам на заведения със сайта и със социалните мрежи, направо от този чат.\n\n" + builderCopy("bg").privacy("https://site.example/privacy") + "\n\nЗа какво да ви помагам?\n1. Уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n\nОтговорете с 1, 2 или 3.");
+    expect(t.last()).toBe("Здравейте! Аз съм Claudia, асистент с изкуствен интелект. Помагам на заведения със сайта и със социалните мрежи, направо от този чат.\n\n" + builderCopy("bg").privacy("https://site.example/privacy") + "\n\nЗа какво да ви помагам?\n1. Нов уебсайт\n2. Социални мрежи (Instagram и Facebook)\n3. И двете\n4. Вече имам сайт (например WordPress) и искам да го свържа\n\nОтговорете с 1, 2, 3 или 4.");
     await t.say("може би");
-    expect(t.last()).toBe("Не разбрах. Отговорете с 1 за уебсайт, 2 за социални мрежи или 3 за двете.");
+    expect(t.last()).toBe("Не разбрах. Отговорете с 1 за нов уебсайт, 2 за социални мрежи, 3 за двете или 4, за да свържете сайта, който вече имате.");
     await t.say("2");
     expect(t.last()).toBe("Как се казва бизнесът ви?");
     await t.say("Студио Мария");

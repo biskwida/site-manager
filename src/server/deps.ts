@@ -243,6 +243,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
                   now: () => new Date(),
                   preview: config.chatBuilderPreview,
                   startDeploy,
+                  websites,
                   instagramConnect: connectLink && socialAvailability(config, destinationSecretKey).instagram ? (venueId) => connectLink({ venueId, kind: "instagram", ttlMs: WELCOME_LINK_MS }) : undefined,
                   // While social media is free (CHAT_SOCIAL_FREE) no trial is started for it; otherwise it follows billing from the start.
                   afterCreated: config.chatSocialFree ? undefined : (venue) => afterVenueCreated(venue, { store: store2, config }),

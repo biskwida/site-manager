@@ -14,7 +14,7 @@ import { baseLang, countWords, detectScriptLang, keep } from "../domain/format";
 import type { ChatLang, Lang, Member, TemplateId, Venue } from "../domain/types";
 import { extensionFor } from "../store/types";
 import { CHAT_ANSWER_MAX, CHAT_MENU_MAX, CHAT_PHOTO_NOTE_MAX, CHAT_PHOTO_NOTES_MAX, type ChatBuild, type ChatBuildStep, type WizardDraft } from "../wizard/schema";
-import { cleanName, isBlankAnswer, isDishCaption, isDone, isSkip, looksLikeMenu, parsePart, parsePartChange } from "./answers";
+import { cleanName, findSiteUrl, isBlankAnswer, isDishCaption, isDone, isSkip, looksLikeMenu, parsePart, parsePartChange, wantsNewSite, wantsOwnSite } from "./answers";
 import { builderCopy, hasExampleContact, isOwnQuestion, notedLine, questionText } from "./copy";
 import { takeSiteStart } from "../server/new-sites";
 import { fileSorted, SORT_MAX_CHARS, type SortedAnswer, type Sorted, type SortField, type SortInput } from "./sort";
@@ -50,13 +50,16 @@ export function isNewCommand(text: string): boolean {
   return /^\/new(?:@\w+)?$/i.test(text.trim());
 }
 
+/** Social media only, or a website the owner already has: nothing is built, and the name is the only question of the list that is asked. */
+const nameOnly = (chat: ChatBuild) => chat.part === "social" || chat.part === "own";
+
 async function saveChat(d: BotDeps, venue: Venue, chat: ChatBuild, patch: Partial<WizardDraft> = {}): Promise<Venue> {
   return d.store.updateVenue(venue.id, { wizard_draft: { ...(venue.wizard_draft as WizardDraft), ...patch, chat } });
 }
 
 function question(lang: Lang, chat: ChatBuild): string {
   if (chat.ask_town === "open") return builderCopy(lang).whichTown;
-  return questionText(lang, chat.step, chat.part === "social", chat.answers.menu.trim() !== "");
+  return questionText(lang, chat.step, nameOnly(chat), chat.answers.menu.trim() !== "");
 }
 
 /**
@@ -65,7 +68,7 @@ function question(lang: Lang, chat: ChatBuild): string {
  */
 function townDue(chat: ChatBuild): boolean {
   const address = chat.answers.address.trim();
-  return chat.part !== "social" && chat.ask_town === undefined && chat.step !== "building" && address !== "" && !namesTown(address);
+  return !nameOnly(chat) && chat.ask_town === undefined && chat.step !== "building" && address !== "" && !namesTown(address);
 }
 
 /**
@@ -183,7 +186,9 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
       return;
     }
     // "/skip" and "/done" are answers; any other command belongs to a finished site.
-    if (cmd && cmd !== "skip" && cmd !== "done") {
+    // "/connect <address>" is how an owner asks for it once there is a venue: here it means the same.
+    const connects = cmd === "connect" && findSiteUrl(text) !== null;
+    if (cmd && cmd !== "skip" && cmd !== "done" && !connects) {
       await remindBuilder(d, member, venue, builderCopy(baseLang(member.lang)).later);
       return;
     }
@@ -234,7 +239,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
 
   // The owner's language follows a real sentence (three words or more), never a name ("The Coffee House" is a Bulgarian café too)
   // and never a list of dishes: an English owner's menu with prices in "лв" is still English.
-  if (chat.step !== "name" && !m.forwarded && countWords(text) >= 3 && !looksLikeMenu(text)) {
+  if (chat.step !== "name" && !m.forwarded && countWords(text.replace(/\S+\.\S+/g, " ")) >= 3 && !looksLikeMenu(text)) {
     const shown = detectScriptLang(text, member.lang);
     if (shown !== null && shown !== member.lang) {
       await d.store.setMemberLang(member.venue_id, member.chat_ref, shown).catch((e) => console.error(`[builder] setMemberLang failed: ${e instanceof Error ? e.message : String(e)}`));
@@ -301,10 +306,48 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
     await say(`${why}\n\n${question(lang, chat)}`);
   };
 
+  /** The website the owner already has: its address first, then the name (when it is not known yet), then it is connected. */
+  const own = async (url: string | null, lead = "") => {
+    const next: ChatBuild = { ...stay(chat.answers), part: "own", ...(url ? { site_url: url } : {}) };
+    delete next.ask_town;
+    if (!next.site_url) {
+      await ask({ ...next, step: "link" }, {}, lead);
+      return;
+    }
+    if ((venue.wizard_draft as WizardDraft).name.trim()) await beginBuild(d, member, venue, next);
+    else await ask({ ...next, step: "name" }, {}, c.linkGot(keep(next.site_url)));
+  };
+  // "Connect my WordPress site: https://…" is heard at every question, not only at the first one.
+  if (chat.step !== "building" && chat.step !== "link" && !isOwnQuestion(text) && wantsOwnSite(text, chat.step === "name")) {
+    await own(findSiteUrl(text), c.partSet.own);
+    return;
+  }
+  if (chat.step === "link") {
+    const url = findSiteUrl(text);
+    if (url) {
+      await own(url);
+      return;
+    }
+    // No website after all ("1", "a new website, please"): the questions of that choice.
+    const part = wantsNewSite(text) ? "site" : parsePartChange(text);
+    if (part && part !== "own") {
+      const named = (venue.wizard_draft as WizardDraft).name.trim() !== "";
+      const next: ChatBuild = { ...stay(chat.answers), part, step: named && part !== "social" ? nextOpen("name", chat.answers) : "name" };
+      delete next.site_url;
+      await ask(next, {}, part === "social" ? c.partSet.social : `${c.partSet[part]} ${c.skipHint}`);
+      return;
+    }
+    await say(c.linkBad);
+    return;
+  }
   if (chat.step === "part") {
     const part = parsePart(text);
     if (!part) {
       await say(c.partUnclear);
+      return;
+    }
+    if (part === "own") {
+      await own(findSiteUrl(text));
       return;
     }
     await ask({ ...chat, part, step: "name" }, {}, part === "social" ? "" : c.skipHint);
@@ -333,9 +376,9 @@ async function answer(d: BotDeps, member: Member, venueAtStart: Venue, chatAtSta
     chat = closed;
   }
 
-  /** The name is in: social media only needs nothing more (the venue is created right away); a website goes on to the next question. */
+  /** The name is in: social media only, or a website to connect, needs nothing more (the venue is created right away); a website goes on to the next question. */
   const named = async (name: string, answers: ChatBuild["answers"], others: SortField[]) => {
-    if (chat.part === "social") {
+    if (nameOnly(chat)) {
       await beginBuild(d, member, await saveChat(d, venue, chat, { name }), chat);
       return;
     }
@@ -527,8 +570,8 @@ async function takePhoto(d: BotDeps, m: InboundMessage, member: Member, venue: V
   const c = builderCopy(lang);
   const say = (t: string) => d.messenger.send(m.chatRef, t);
   const caption = (m.text ?? "").trim();
-  // Before the owner chose website or social media, and for social media alone, there is no site to keep a photo for.
-  if (chat.step === "part" || chat.part === "social") {
+  // Before the owner chose website or social media, and for social media alone or a website to connect, there is no site to keep a photo for.
+  if (chat.step === "part" || nameOnly(chat)) {
     await remindBuilder(d, member, venue);
     return;
   }
@@ -614,6 +657,6 @@ async function beginBuild(d: BotDeps, member: Member, venue: Venue, chat: ChatBu
   await saveChat(d, venue, { ...chat, step: "building", attempt, building_at: nowIso });
   // Start first: a failed acknowledgement must not lose the build.
   b.startBuild(venue.id, member.chat_ref);
-  if (chat.part !== "social") await d.messenger.send(member.chat_ref, c.building);
+  if (chat.part !== "social") await d.messenger.send(member.chat_ref, chat.part === "own" ? c.checkingSite : c.building);
   await d.messenger.typing(member.chat_ref);
 }
