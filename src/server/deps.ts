@@ -37,7 +37,7 @@ import { makeLiveComments } from "../social/comments-poll";
 import { connectWordPress, wordPressClientFor } from "../destinations/connect";
 import { shopifyClientFor } from "../destinations/shopify-connect";
 import { inspectWebsite } from "../destinations/site-inspect";
-import { signWpApproveState, wpApproveLink, WP_APPROVE_TTL_MS } from "../destinations/wp-approve";
+import { WP_APPROVE_TTL_MS, wpConnectLink } from "../destinations/wp-approve";
 import type { WebsiteConnector } from "../agent/site-connect-tools";
 import { instagramAccess } from "../agent/boost-tools";
 import { socialConnections } from "../agent/social-tools";
@@ -280,7 +280,7 @@ export async function makeServerDeps(o: DepsOptions): Promise<ServerDeps> {
   const websites: WebsiteConnector = {
     inspect: (url) => inspectWebsite({ store: s, secretKey: destinationSecretKey, allowLocal: isMemory, fetch: o.fetch }, url),
     approveLink: (state, authorizeUrl) =>
-      destinationSecretKey ? wpApproveLink({ authorizeUrl, baseUrl: config.publicBaseUrl, state: signWpApproveState({ ...state, e: Date.now() + WP_APPROVE_TTL_MS }, destinationSecretKey) }) : null,
+      destinationSecretKey ? wpConnectLink({ authorizeUrl, baseUrl: config.publicBaseUrl, secretKey: destinationSecretKey, state: { ...state, e: Date.now() + WP_APPROVE_TTL_MS } }) : null,
   };
 
   async function handleRun(r: RunRequest): Promise<void> {

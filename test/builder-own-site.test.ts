@@ -7,9 +7,9 @@ import { buildSite, type BuildDeps } from "@/src/builder/build";
 import { BUILD_TEMPLATE, chatBuildOf } from "@/src/builder/flow";
 import { parseSecretKey } from "@/src/destinations/secrets";
 import { inspectWebsite } from "@/src/destinations/site-inspect";
-import { signWpApproveState, wpApproveLink, WP_APPROVE_TTL_MS } from "@/src/destinations/wp-approve";
+import { verifyWpApproveState, WP_APPROVE_TTL_MS, wpConnectLink } from "@/src/destinations/wp-approve";
 import { createDraft } from "@/src/server/wizard";
-import { handleWpApproved } from "@/src/server/wp-approved";
+import { handleWpApproved, handleWpConnect } from "@/src/server/wp-approved";
 import { FakeWpCore } from "./fake-wp-core";
 import { FakeMessenger, makeDemo } from "./helpers";
 
@@ -29,7 +29,7 @@ async function setup(o: { fetch?: typeof fetch; lang?: string; approve?: boolean
     store, messenger, client: null, model: "m", baseUrl: BASE, now: () => T0, moderate: o.moderate,
     websites: {
       inspect: (url) => inspectWebsite({ store, secretKey: KEY, fetch: f, resolve: async () => ["93.184.216.34"] }, url),
-      approveLink: (state, authorizeUrl) => (o.approve === false ? null : wpApproveLink({ authorizeUrl, baseUrl: BASE, state: signWpApproveState({ ...state, e: T0.getTime() + WP_APPROVE_TTL_MS }, KEY) })),
+      approveLink: (state, authorizeUrl) => (o.approve === false ? null : wpConnectLink({ authorizeUrl, baseUrl: BASE, secretKey: KEY, state: { ...state, e: T0.getTime() + WP_APPROVE_TTL_MS } })),
     },
   };
   const d: BotDeps = {
@@ -51,9 +51,16 @@ const html = (body: string): typeof fetch => async (u) => (String(u).includes("j
 async function expectConnectLink(t: Ctx, name: string) {
   const venue = await t.venueOf();
   expect(venue).toMatchObject({ status: "live", name, site_mode: "own", site_url: "https://cafe.example", site_platform: "wordpress", created_via: "chat", preview_since: null, wizard_draft: null });
-  const link = t.last().match(/https:\S+authorize-application\S+/)?.[0];
-  expect(link).toBeTruthy();
-  return { venue, link: new URL(link as string) };
+  const short = t.last().match(/https:\S+\/api\/wp\/connect\S+/)![0];
+  expect(short.length).toBeLessThan(260); // a few lines on a phone, not a screenful
+  const go = (url: string, now = T0) => handleWpConnect(new Request(url), { secretKey: KEY, baseUrl: BASE, now: () => now });
+  expect(go(`${short}x`).status).toBe(400);
+  expect(go(short, new Date(T0.getTime() + WP_APPROVE_TTL_MS)).status).toBe(400);
+  const res = go(short);
+  expect(res.status).toBe(302);
+  const link = new URL(res.headers.get("location")!);
+  expect(link.origin + link.pathname).toBe("https://cafe.example/wp-admin/authorize-application.php");
+  return { venue, link };
 }
 
 describe("an owner who already has a WordPress site", () => {
@@ -167,6 +174,16 @@ describe("when it does not go straight", () => {
     for (const m of ["/new", "4", "cafe.example", "Big Bank"]) await t.say(m);
     expect(seen).toMatchObject([{ name: "Big Bank", texts: ["https://cafe.example"] }]);
     expect((await t.venueOf()).status).toBe("draft");
+  });
+});
+
+describe("the short link", () => {
+  it("carries the addresses of a WordPress in a subfolder", () => {
+    const url = wpConnectLink({ authorizeUrl: "https://cafe.example/blog/wp-admin/authorize-application.php", baseUrl: BASE, secretKey: KEY, state: { v: "v1", c: CHAT, s: "https://cafe.example", r: "https://cafe.example/blog/wp-json/", e: T0.getTime() + 60_000 } });
+    const to = handleWpConnect(new Request(url), { secretKey: KEY, baseUrl: BASE, now: () => T0 }).headers.get("location")!;
+    expect(to).toMatch(/^https:\/\/cafe\.example\/blog\/wp-admin\/authorize-application\.php\?/);
+    const state = new URL(new URL(to).searchParams.get("success_url")!).searchParams.get("state");
+    expect(verifyWpApproveState(state, KEY, T0)).toMatchObject({ r: "https://cafe.example/blog/wp-json/", c: CHAT });
   });
 });
 
