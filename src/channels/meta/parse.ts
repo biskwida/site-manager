@@ -66,7 +66,8 @@ function pageEvent(channel: Channel, ev: J | null, fetchUrl: MediaFetch): Inboun
     const video = att.find((a) => a.type === "video");
     if (video) { const url = str(obj(video.payload)?.url); const m = url ? { download: () => fetchUrl(url, MAX_VIDEO_BYTES) } : null; return m ? { chatRef, kind: "video", text, media: m, messageRef: eventId, eventId } : null; }
     const audio = att.find((a) => a.type === "audio");
-    if (audio) { const m = media(audio); return m ? { chatRef, kind: "voice", media: m, messageRef: eventId, eventId } : null; }
+    // Without a download link it is still a voice note: it goes on with no media, so the person is told it failed instead of met with silence.
+    if (audio) return { chatRef, kind: "voice", media: media(audio) ?? undefined, messageRef: eventId, eventId };
     // The words are the message. A link typed or pasted in Messenger arrives as the text plus a preview card (an attachment of type
     // "fallback"); a shared post or a location can come with words too. Dropping the message for its card lost the owner's answer
     // without a reply (the first Messenger build, 2026-12-21: "it froze" at the question about the phone and Instagram).
@@ -109,7 +110,7 @@ function waMessage(m: J | null, waDownload: MediaFetch): InboundMessage | null {
     case "text": { const body = str(obj(m.text)?.body); return body ? { ...base, kind: "text", text: body } : null; }
     case "image": { const md = media("image"); return md ? { ...base, kind: "photo", text: str(obj(m.image)?.caption) ?? "", media: md } : null; }
     case "video": { const vid = str(obj(m.video)?.id); const md = vid ? { download: () => waDownload(vid, MAX_VIDEO_BYTES) } : null; return md ? { ...base, kind: "video", text: str(obj(m.video)?.caption) ?? "", media: md } : null; }
-    case "audio": { const md = media("audio"); return md ? { ...base, kind: "voice", media: md } : null; }
+    case "audio": return { ...base, kind: "voice", media: media("audio") ?? undefined };
     case "interactive": { const bid = str(obj(obj(m.interactive)?.button_reply)?.id); return bid ? { ...base, kind: "button", text: bid } : null; }
     case "button": { const p = str(obj(m.button)?.payload); return p ? { ...base, kind: "button", text: p } : null; }
     default:

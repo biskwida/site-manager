@@ -71,6 +71,12 @@ describe("parseMetaWebhook: Messenger and Instagram", () => {
     ]), deps);
     expect(out.map((m) => [m.kind, m.eventId, m.media === undefined])).toEqual([["other", "m1", true], ["other", "m2", true], ["other", "m3", true]]);
   });
+  it("keeps a voice note that comes without a download link, so the sender gets an answer", () => {
+    const ev = (payload: unknown) => page([{ sender: { id: "500" }, recipient: { id: "PAGE1" }, timestamp: 1, message: { mid: "m1", attachments: [{ type: "audio", payload }] } }]);
+    for (const payload of [null, {}, { url: "" }]) {
+      expect(parseMetaWebhook(ev(payload), deps)).toEqual([{ chatRef: "fb:500", kind: "voice", media: undefined, messageRef: "m1", eventId: "m1" }]);
+    }
+  });
   it("uses the ig: prefix for the instagram object", () => {
     const out = parseMetaWebhook(page([{ sender: { id: "178414" }, recipient: { id: "IG1" }, timestamp: 1, message: { mid: "i1", text: "hi" } }], "instagram"), deps);
     expect(out[0]).toMatchObject({ chatRef: "ig:178414", kind: "text", text: "hi", eventId: "i1" });
