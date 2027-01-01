@@ -85,6 +85,7 @@ export function labWordPress(pages: { title: string; paragraphs: string[] }[]): 
     options: async () => options,
     menu: async () => menu,
     applyPage: notHere, uploadMedia: notHere, updateMedia: notHere, deleteMedia: notHere, setOption: notHere, setMenu: notHere, product: notHere, setProduct: notHere,
+    posts: async () => ({ posts: [], categories: [{ id: 1, name: "Новини", count: 2 }], news_url: `${url}/news/` }), addPost: notHere, setPostStatus: notHere,
   };
 }
 

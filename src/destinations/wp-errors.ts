@@ -7,6 +7,7 @@ const KNOWN: Record<string, { bg: string; en: string }> = {
   sm_replace_failed: { bg: "текстът на страницата е променен; поискайте промяната отново", en: "the page text has changed; ask for the change again" },
   sm_upload_failed: { bg: "снимката не можа да се качи", en: "the photo could not be uploaded" },
   sm_redirect: { bg: "сайтът пренасочи заявката към друг адрес; свържете го отново с крайния му адрес чрез /connect", en: "the site redirected the request to another address; reconnect it with its final address using /connect" },
+  sm_plugin_old: { bg: "плъгинът на Claudia на сайта е стара версия; изтеглете новата от таблото си и я качете в WordPress", en: "the Claudia plugin on the site is an old version; download the new one from your dashboard and upload it in WordPress" },
   sm_builder_unsupported: { bg: "тази страница е направена с редактор, който не поддържаме", en: "this page uses an editor we do not support" },
 };
 

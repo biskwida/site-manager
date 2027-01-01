@@ -241,6 +241,8 @@ export function renderPreview(s: SiteState, changes: Change[], lang: Lang, tz: s
       case "wp_set_option":
       case "wp_edit_menu":
       case "wp_edit_product":
+      case "wp_add_post":
+      case "wp_remove_post":
         lines.push(...wpPreviewLines(c, lang));
         break;
       case "shopify_edit_product":

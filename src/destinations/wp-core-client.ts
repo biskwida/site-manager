@@ -11,12 +11,14 @@ import { htmlText } from "../domain/html-text";
 import { elementorTexts, parseElementor, replaceInElementor } from "./elementor";
 import { WordPressApiError } from "./wordpress-client";
 import type { WordPressClient } from "./wordpress-client";
+import { coreAddPost, corePosts, coreSetPostStatus, type CoreCall } from "./wp-core-posts";
+import type { WpNewPost, WpPostList, WpPostsApi, WpPostWritten } from "./wp-post-types";
 import type {
   WpBuilder, WpMedia, WpMenu, WpMenuItem, WpMenuItemInput, WpOptionKey, WpOptions, WpPage, WpPageApplied, WpPageEdit, WpPageFields, WpPagePreview, WpPageSummary, WpProduct, WpProductPatch, WpSiteInfo,
 } from "./wordpress-types";
 
 /** What the wp_* agent tools and the push adapter need from a WordPress connection (plugin or core). */
-export type WpApi = Pick<WordPressClient, "site" | "page" | "previewPage" | "applyPage" | "uploadMedia" | "updateMedia" | "deleteMedia" | "options" | "setOption" | "menu" | "setMenu" | "product" | "setProduct">;
+export type WpApi = Pick<WordPressClient, "site" | "page" | "previewPage" | "applyPage" | "uploadMedia" | "updateMedia" | "deleteMedia" | "options" | "setOption" | "menu" | "setMenu" | "product" | "setProduct"> & WpPostsApi;
 
 export interface WpCoreClientOptions {
   /** The REST root as WordPress announces it: "https://site/wp-json/" or "https://site/?rest_route=/". */
@@ -181,13 +183,28 @@ export class WpCoreClient implements WpApi {
     };
   }
 
+  /** A page, or the news post with this id (WordPress numbers both in one series, each under its own route). */
+  private async pageOrPost(id: number): Promise<{ json: Json; post: boolean }> {
+    try {
+      return { json: await this.call<Json>("GET", `/wp/v2/pages/${id}`, { query: { context: "edit" } }), post: false };
+    } catch (e) {
+      if (!(e instanceof WordPressApiError) || e.status !== 404) throw e;
+      try {
+        return { json: await this.call<Json>("GET", `/wp/v2/posts/${id}`, { query: { context: "edit" } }), post: true };
+      } catch (second) {
+        throw second instanceof WordPressApiError && second.status === 404 ? e : second;
+      }
+    }
+  }
+
   async page(id: number): Promise<WpPage> {
-    const p = await this.call<Json>("GET", `/wp/v2/pages/${id}`, { query: { context: "edit" } });
+    const { json: p, post } = await this.pageOrPost(id);
     const s = this.pageSummary(p, -1);
     const text = htmlText(s.html);
     const data = s.builder === "elementor" ? (p.meta as Json | undefined)?._elementor_data : null;
     const tree = parseElementor(data);
     return {
+      ...(post ? { post: true } : {}),
       id: s.id, title: s.title, slug: s.slug, url: s.url, status: s.status, builder: s.builder, modified: s.modified, featured_media: s.featured_media, is_front_page: false,
       content: s.content, elementor_data: tree ? String(data) : null, text, texts: tree ? elementorTexts(tree, text) : [], editable: tree !== null || s.builder === "gutenberg" || s.builder === "classic",
     };
@@ -238,7 +255,7 @@ export class WpCoreClient implements WpApi {
       body.content = applyPlaceholders(fields.content, fields.placeholders);
     }
     if (fields.featured_media !== undefined) body.featured_media = fields.featured_media ?? 0;
-    const p = Object.keys(body).length ? await this.call<Json>("POST", `/wp/v2/pages/${id}`, { body, query: { context: "edit" } }) : null;
+    const p = Object.keys(body).length ? await this.call<Json>("POST", `/wp/v2/${page.post ? "posts" : "pages"}/${id}`, { body, query: { context: "edit" } }) : null;
     let cacheCleared: boolean | undefined;
     if (body.meta) {
       // WordPress drops a meta value it may not write without an error, so compare what is stored now.
@@ -371,6 +388,20 @@ export class WpCoreClient implements WpApi {
       stock_status: stock === "outofstock" || stock === "onbackorder" ? stock : "instock",
       description: String(p.description ?? ""), short_description: String(p.short_description ?? ""), url: String(p.permalink ?? ""),
     };
+  }
+
+  private readonly core: CoreCall = (method, route, o) => (method === "DELETE" ? this.remove(route, o?.query) as Promise<never> : this.call(method, route, o));
+
+  posts(): Promise<WpPostList> {
+    return corePosts(this.core);
+  }
+
+  addPost(input: WpNewPost, known?: number | null, made?: (id: number) => Promise<void>): Promise<WpPostWritten> {
+    return coreAddPost(this.core, input, known, made);
+  }
+
+  setPostStatus(id: number, status: "trash" | "publish" | "draft" | "private"): Promise<WpPostWritten | null> {
+    return coreSetPostStatus(this.core, id, status);
   }
 
   private async currency(): Promise<string | undefined> {

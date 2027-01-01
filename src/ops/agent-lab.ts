@@ -297,6 +297,11 @@ export const CASES: Case[] = [
   } },
   { name: "wordpress: question, no change", text: "Какво пише на страницата „За нас“ в WordPress?", setup: connectWordPress([ABOUT]), check: (o) => all(none(o), says(o, /2015|баница/i, "did not say what the page says")) },
   { name: "wordpress: menu price stays in the menu", text: "Капучиното става 3,20", setup: connectWordPress([ABOUT]), check: (o, c) => all(samePrices(o, c.item("Cappuccino"), 3.2), onlyOps(o, ["set_price"])) },
+  { name: "wordpress: news post", text: "Пусни новина на сайта ни в WordPress: в събота от 19 часа свири джаз триото на Иван, вход свободен", setup: connectWordPress([ABOUT]), check: (o) => {
+    const post = live(o, "wp_add_post")[0]?.after;
+    const text = `${String(post?.title ?? "")} ${String(post?.text ?? "")}`;
+    return post && /19/.test(text) && /Иван/.test(text) && /свободен/i.test(text) ? null : `news post: ${post ? text : "no wp_add_post"}`;
+  } },
   { name: "wordpress: staff refused", text: "Смени заглавието на страницата „За нас“ в WordPress на „Нашата история“", role: "staff", setup: connectWordPress([ABOUT]), check: none },
   // The owner's Shopify store.
   { name: "shopify: one price", text: "Синята чаша в магазина става 16 евро", setup: connectShopify(), check: (o) => {

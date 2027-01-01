@@ -3,7 +3,7 @@
 export type WpBuilder = "gutenberg" | "classic" | "elementor" | "divi" | "unknown";
 export interface WpPageSummary { id: number; title: string; slug: string; url: string; status: string; builder: WpBuilder; modified: string; featured_media: number | null; is_front_page: boolean }
 export interface WpPageFields { title: string; content: string; elementor_data: string | null; featured_media: number | null }
-export interface WpPage extends WpPageSummary, WpPageFields { text: string; texts: string[]; editable: boolean }
+export interface WpPage extends WpPageSummary, WpPageFields { text: string; texts: string[]; editable: boolean; /** A news post, not a page. */ post?: boolean }
 export interface WpReplacement { find: string; replace: string }
 export interface WpPageEdit { title?: string; content?: string; replacements?: WpReplacement[]; featured_media?: number | null; placeholders?: Record<string, string> }
 export interface WpPagePreview { before: WpPageFields; after: WpPageFields; preview_url: string | null; pending_key: string }
@@ -33,6 +33,8 @@ export interface WpSiteInfo {
 export interface WpPageChangeRow extends WpPageFields {
   page_title: string;
   page_url: string;
+  /** A news post, not a page. */
+  post?: boolean;
   replacements?: WpReplacement[];
   preview_url?: string | null;
 }

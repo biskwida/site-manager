@@ -409,9 +409,9 @@ export interface Conversation {
 
 // --- WordPress write channel (integrations track, appended 2026-10-10) ---
 /** Ops produced by the WordPress tools (src/agent/wp-tools.ts) from live WordPress data; never by planChange. */
-export type WpOpName = "wp_edit_page" | "wp_upload_photo" | "wp_set_option" | "wp_edit_menu" | "wp_edit_product";
-export const WP_OP_NAMES: readonly WpOpName[] = ["wp_edit_page", "wp_upload_photo", "wp_set_option", "wp_edit_menu", "wp_edit_product"];
-/** Entities that live on the owner's WordPress site, not in our database: the store applies them as no-ops and the destination push writes them. */
+export type WpOpName = "wp_edit_page" | "wp_upload_photo" | "wp_set_option" | "wp_edit_menu" | "wp_edit_product" | "wp_add_post" | "wp_remove_post";
+export const WP_OP_NAMES: readonly WpOpName[] = ["wp_edit_page", "wp_upload_photo", "wp_set_option", "wp_edit_menu", "wp_edit_product", "wp_add_post", "wp_remove_post"];
+/** Entities that live on the owner's WordPress site, not in our database: the store applies them as no-ops and the destination push writes them. A news post is a wp_page row; one that does not exist yet (wp_add_post) has a local id "new:<uuid>" and its WordPress id is in the push result. */
 export type WpEntity = "wp_page" | "wp_media" | "wp_option" | "wp_menu" | "wp_product";
 export const WP_ENTITIES: readonly WpEntity[] = ["wp_page", "wp_media", "wp_option", "wp_menu", "wp_product"];
 export function isWpEntity(e: string): e is WpEntity {

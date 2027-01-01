@@ -3,6 +3,7 @@
 // Serves /wp-json/site-manager/v1/* and page HTML (permalinks, with ?sm_preview=<key>) through `fetch`.
 import { createHash, randomBytes } from "node:crypto";
 import { WordPressClient } from "@/src/destinations/wordpress-client";
+import type { WpNewPost } from "@/src/destinations/wp-post-types";
 import type { WpBuilder, WpMenuItem, WpMenuItemInput, WpOptions, WpPageFields, WpPageSummary, WpProduct, WpSiteInfo } from "@/src/destinations/wordpress-types";
 
 export interface FakePage extends WpPageFields { id: number; slug: string; status: string; builder: WpBuilder; modified: string; is_front_page: boolean }
@@ -64,6 +65,8 @@ export class FakeWordPress {
   options: WpOptions = { blogname: "Smoke Café", blogdescription: "Just another WordPress site", custom_logo: null, site_icon: null };
   menus = new Map<number, FakeMenu>();
   products = new Map<number, WpProduct>();
+  /** null = a plugin from before 0.2.0, which has no news-post routes. */
+  newsPosts: Map<number, Omit<WpNewPost, "status"> & { id: number; status: string }> | null = new Map();
   revisions = new Map<number, WpPageFields[]>();
   calls: { method: string; path: string; body: unknown; auth: boolean }[] = [];
   failNext: { status: number; code: string; message: string } | null = null;
@@ -278,6 +281,21 @@ export class FakeWordPress {
         return Response.json({ id: menu.id, before, after: menu.items });
       }
     }
+    if (this.newsPosts && path === "/posts" && method === "GET") return Response.json({ posts: [...this.newsPosts.values()].filter((p) => p.status !== "trash").map((p) => ({ id: p.id, title: p.title, url: `${this.siteUrl}/?p=${p.id}`, status: p.status, date: "2026-10-01", excerpt: p.excerpt })), categories: [{ id: 1, name: "News", count: 0 }], news_url: `${this.siteUrl}/news/` });
+    if (this.newsPosts && path === "/post" && method === "POST" && body) {
+      const input = body as unknown as WpNewPost;
+      const old = [...this.newsPosts.values()].find((p) => p.source_id === input.source_id && p.status !== "trash");
+      const p = old ?? { ...input, id: this.nextPage++ };
+      this.newsPosts.set(p.id, p);
+      return Response.json({ id: p.id, url: `${this.siteUrl}/?p=${p.id}`, status: p.status });
+    }
+    if (this.newsPosts && (m = path.match(/^\/post\/(\d+)\/status$/)) && method === "PUT" && body) {
+      const p = this.newsPosts.get(Number(m[1]));
+      if (!p) return err(404, "sm_not_found", "No such post.");
+      p.status = String(body.status);
+      return Response.json({ id: p.id, url: `${this.siteUrl}/?p=${p.id}`, status: p.status });
+    }
+    if (!this.newsPosts && /^\/posts?(\/|$)/.test(path)) return err(404, "rest_no_route", "No route was found.");
     if ((m = path.match(/^\/product\/(\d+)$/))) {
       if (this.products.size === 0) return err(404, "sm_no_woocommerce", "WooCommerce is not active on this site.");
       const p = this.products.get(Number(m[1]));

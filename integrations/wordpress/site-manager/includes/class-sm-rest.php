@@ -38,6 +38,9 @@ final class SM_Rest
         $route('/option', 'PUT', [self::class, 'set_option'], $auth);
         $route('/menu/(?P<id>\d+)', 'GET', [self::class, 'menu'], $auth);
         $route('/menu/(?P<id>\d+)', 'PUT', [self::class, 'set_menu'], $auth);
+        $route('/posts', 'GET', [SM_Posts::class, 'index'], $auth);
+        $route('/post', 'POST', [SM_Posts::class, 'create'], $auth);
+        $route('/post/(?P<id>\d+)/status', 'PUT', [SM_Posts::class, 'set_status'], $auth);
         $route('/product/(?P<id>\d+)', 'GET', [self::class, 'product'], $auth);
         $route('/product/(?P<id>\d+)', 'PUT', [self::class, 'set_product'], $auth);
     }

@@ -4,7 +4,7 @@ Tags: restaurant, cafe, menu, opening hours, telegram
 Requires at least: 6.5
 Tested up to: 6.8
 Requires PHP: 8.1
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,6 +37,9 @@ No. Reading is one way (your site reads Claudia). Writing happens only after you
 Your two settings, a cached copy of the feed, and, once connected, a hash of the connection token (never the token itself) plus a short log of API calls.
 
 == Changelog ==
+
+= 0.2.0 =
+* News posts from the chat: publish with photos, take down and bring back.
 
 = 0.1.0 =
 * First release: read blocks and shortcodes, connect flow, page/media/option/menu/product write channel.

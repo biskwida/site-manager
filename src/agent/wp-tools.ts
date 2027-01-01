@@ -8,6 +8,7 @@ import type { WpMenuItemInput, WpOptionKey, WpPageChangeRow, WpPageFields, WpPro
 import { clip } from "../domain/wp-preview";
 import type { Change, Row } from "../domain/types";
 import { embedSnippet } from "./site-connect-tools";
+import { wpPostTools } from "./wp-post-tools";
 import { deliverProposal, proposalText, type AgentDeps, type ToolKit } from "./tools";
 import { WpEditMenuSchema, WpEditPageSchema, WpEditProductSchema, WpPhotoSchema, WpReadPageSchema, WpSetOptionSchema, WpUploadPhotoSchema } from "./wp-tool-schemas";
 
@@ -23,6 +24,8 @@ export function wpErrorMessage(e: WordPressApiError, baseUrl = ""): string {
     case "sm_builder_unsupported":
       if (e.data.needs_plugin === true) return `This page is built with Elementor and this site does not let the one-tap connection read its texts. Do not try again. Tell the owner that Claudia can edit it once her free plugin is on the site: download ${baseUrl.replace(/\/+$/, "")}/wp/site-manager.zip, upload it in WordPress (Plugins → Add New → Upload), then follow its settings page.`;
       return e.data.builder === "elementor" ? "This page is built with Elementor; send replacements instead of full content." : `This page is built with an unsupported editor (${String(e.data.builder)}); it cannot be edited here. Offer the hosted Claudia page instead.`;
+    case "sm_plugin_old":
+      return `The Claudia plugin on this site is an older version without news posts. Tell the owner to download the new one from ${baseUrl.replace(/\/+$/, "")}/wp/site-manager.zip and upload it in WordPress (Plugins → Add New → Upload → Replace current).`;
     case "sm_unreachable":
       return "The WordPress site did not answer; tell the owner the site seems down and try again later.";
     case "sm_unauthorized":
@@ -137,8 +140,9 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
         const afterFields: WpPageFields = { ...preview.after, title: unresolve(preview.after.title) as string, content: unresolve(preview.after.content) as string, elementor_data: unresolve(preview.after.elementor_data) };
         const pageUnchanged = JSON.stringify(preview.before) === JSON.stringify(afterFields);
         if (!pageUnchanged) {
-          const before: WpPageChangeRow = { ...preview.before, page_title: page.title, page_url: page.url };
-          const after: WpPageChangeRow = { ...afterFields, page_title: page.title, page_url: page.url, replacements: input.replacements ?? [], preview_url: preview.preview_url };
+          const named = { page_title: page.title, page_url: page.url, ...(page.post ? { post: true } : {}) };
+          const before: WpPageChangeRow = { ...preview.before, ...named };
+          const after: WpPageChangeRow = { ...afterFields, ...named, replacements: input.replacements ?? [], preview_url: preview.preview_url };
           rows.push({ position: rows.length, op: "wp_edit_page", entity: "wp_page", entity_id: String(page.id), before: before as unknown as Row, after: after as unknown as Row });
         }
         if (rows.length === 0) throw new Error("Nothing would change on the page; check the replacements or the title.");
@@ -225,5 +229,5 @@ export function wpTools(d: AgentDeps, k: ToolKit) {
       }),
   });
 
-  return [listSite, readPage, editPage, uploadPhoto, setOption, editMenu, editProduct];
+  return [listSite, readPage, editPage, uploadPhoto, setOption, editMenu, editProduct, ...wpPostTools(wp, k, { api, requireOwner, photoRows, propose })];
 }

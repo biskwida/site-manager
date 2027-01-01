@@ -1,5 +1,6 @@
 // src/destinations/sync.ts
 // Server-only. Queues one sync row per (change set, destination) and pushes it; failures retry with backoff from the tick.
+import { publishedPostUrl } from "./wp-post-push";
 import { isShopifyEntity, isWpEntity, type ChangeSet, type Lang } from "../domain/types";
 import { afterSocialPush } from "../social/comments-status";
 import type { DestinationSync, Store } from "../store/types";
@@ -251,6 +252,8 @@ export async function syncLines(store: Store, changeSetId: string, lang: Lang): 
     if (kind === "facebook" || kind === "instagram") return socialSyncLine(kind, s.status, s.result, s.last_error, lang);
     if (kind === "google") return googleSyncLine(s.status, s.result, s.last_error, lang);
     const name = kind === "wordpress" ? "WordPress" : kind === "shopify" ? "Shopify" : kind;
+    const post = kind === "wordpress" && s.status === "done" ? publishedPostUrl(s.result) : null;
+    if (post) return lang === "bg" ? `${name}: публикувано ✅ ${post}` : `${name}: published ✅ ${post}`;
     if (s.status === "done") return lang === "bg" ? `${name}: обновено ✅` : `${name}: updated ✅`;
     if (s.status === "pending") return lang === "bg" ? `${name}: не успях да обновя, ще опитам пак` : `${name}: update failed, will retry`;
     const text = kind === "shopify" ? shopifyErrorText(s.last_error, lang) : wpErrorText(s.last_error, lang);
