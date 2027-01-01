@@ -46,6 +46,17 @@ const CYRILLIC_LANGS: readonly (readonly [RegExp, ChatLang])[] = [
 ];
 /** The Cyrillic languages told apart by letters of their own (CYRILLIC_LANGS): be, ru, uk, mk, sr. */
 const MARKED_CYRILLIC: ReadonlySet<ChatLang> = new Set(CYRILLIC_LANGS.map(([, lang]) => lang));
+/** Whether a language is one of those five, which are easily taken for Bulgarian and Bulgarian for them. */
+export function isBulgarianSibling(lang: ChatLang): boolean {
+  return MARKED_CYRILLIC.has(lang);
+}
+/** Every Cyrillic letter of CYRILLIC_LANGS: none is in the Bulgarian alphabet. */
+export const NON_BULGARIAN_LETTERS = /[ўыэёіїєґѓќѕћђјљњџ]/iu;
+/**
+ * ъ as a vowel ("съм", "търся", "ъгъл"): only Bulgarian writes it so. Russian has ъ only before е ё ю я ("объявление"), the other four
+ * not at all.
+ */
+const BULGARIAN_VOWEL = /ъ(?=[^еёюя\P{L}])/iu;
 /** Scripts that name one language. Kana and Hangul come before Han: Japanese and Korean also write Chinese characters. */
 const SCRIPT_LANGS: readonly (readonly [RegExp, ChatLang])[] = [
   [/\p{Script=Greek}/u, "el"],
@@ -66,7 +77,8 @@ const count = (text: string, re: RegExp): number => text.match(re)?.length ?? 0;
  * letters, Latin text the English words cannot place). The letters are not always the last word: src/bot/inbound.ts asks the
  * classifier first about an owner's Latin text of four words or more and about marker-less Cyrillic of four words or more from a member
  * not stored as Bulgarian, and src/social/comments-draft.ts about a customer's Latin comment of two words or more:
- * 1. Cyrillic: Russian, Ukrainian, Belarusian, Macedonian or Serbian by the letters only they have (CYRILLIC_LANGS), else Bulgarian;
+ * 1. Cyrillic: Bulgarian when a word has ъ as a vowel (BULGARIAN_VOWEL), whatever else is in the text and whatever is stored; otherwise
+ *    Russian, Ukrainian, Belarusian, Macedonian or Serbian by the letters only they have (CYRILLIC_LANGS), else Bulgarian;
  *    but Cyrillic without such a letter is null for a member whose `current` language is one of those five, who keeps it
  *    ("Добавь пиццу" has no Russian-only letter).
  * 2. Greek, Arabic, Hebrew, Japanese, Korean, Chinese, Thai, Georgian, Armenian or Hindi by the script (SCRIPT_LANGS).
@@ -78,6 +90,7 @@ export function detectScriptLang(text: string, current?: ChatLang | null): ChatL
   const latin = count(text, /\p{Script=Latin}/gu);
   if (hasEnglishWords(text) && latin > count(text, /\p{L}/gu) - latin) return "en";
   if (/\p{Script=Cyrillic}/u.test(text)) {
+    if (BULGARIAN_VOWEL.test(text)) return "bg";
     const marked = CYRILLIC_LANGS.find(([re]) => re.test(text))?.[1];
     if (marked) return marked;
     return current && MARKED_CYRILLIC.has(current) ? null : "bg";

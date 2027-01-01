@@ -10,6 +10,7 @@ import { startProgress } from "../bot/progress";
 import { nowText } from "../time";
 import { appendMemory, loadMemory, NO_REPLY } from "./memory";
 import { commentsOfSet } from "../social/comments-propose";
+import { nonBulgarianWords, repairBulgarian } from "./bulgarian";
 import { isCommentReplySet } from "./comment-tools";
 import { PHOTO_NO_CAPTION, SYSTEM_PROMPT, userMessage, type CorrectionCampaign, type CorrectionComment, type CorrectionIdea } from "./prompt";
 import { makeTools, type AgentDeps } from "./tools";
@@ -87,9 +88,29 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
       return v.bind(target);
     },
   });
+  /** What the owner wrote: its words are never a slip of the model's. */
+  const known = input.text;
+  const languageChecked = new Set<string>();
   const tools = makeTools({ ...deps, messenger: counting, correctionFor: memory.correctionFor, source: input.source, turnSets, notes, sentPhotos }).map((t) => {
     const run = t.run as (...args: unknown[]) => ReturnType<typeof t.run>;
-    return { ...t, run: ((...args: unknown[]) => { progress.step(t.name); return run(...args); }) as typeof t.run };
+    return {
+      ...t,
+      run: ((...args: unknown[]) => {
+        progress.step(t.name);
+        // A caption or site text with a Russian or Belarusian word in it goes back to the model once, before the owner sees it. Only
+        // once per tool: a text the owner asked for in such a language, or a name, passes the second time. Replies to customers are in
+        // the customer's language.
+        if (deps.member.lang === "bg" && t.name !== "reply_to_comments" && !languageChecked.has(t.name)) {
+          const slips = nonBulgarianWords(JSON.stringify(args[0] ?? ""), known);
+          if (slips.length > 0) {
+            languageChecked.add(t.name);
+            console.log(`[agent] non-Bulgarian words in ${t.name}: ${slips.length}, sent back`);
+            return `Nothing was done yet. These words have letters Bulgarian does not have: ${slips.slice(0, 10).join(", ")}. If they were meant to be Bulgarian, call ${t.name} again with them in correct Bulgarian. If the owner asked for that language, or they are a name or a quotation, call it again unchanged.`;
+          }
+        }
+        return run(...args);
+      }) as typeof t.run,
+    };
   });
   const tag = input.source === "voice" ? "[voice] " : input.source === "photo" ? `[photo media_id: ${input.mediaId ?? "?"}] ` : input.source === "video" ? `[video media_id: ${input.mediaId ?? "?"}] ` : "";
   const about = held.length ? `[about the photos above: media_id ${held.join(", ")}] ` : "";
@@ -115,9 +136,10 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
   };
 
   try {
+    let anthropic: Anthropic;
     let final: { stop_reason: string | null; content: { type: string; text?: string }[] };
     try {
-      const anthropic = client ?? new Anthropic(cfg.apiKey ? { apiKey: cfg.apiKey } : undefined);
+      anthropic = client ?? new Anthropic(cfg.apiKey ? { apiKey: cfg.apiKey } : undefined);
       const last = await anthropic.beta.messages.toolRunner({
         model: cfg.model,
         max_tokens: 16000,
@@ -147,7 +169,8 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, cfg: AgentConfi
       await closeOut(tr(lang, "Не мога да изпълня това. Опитайте с друга формулировка.", "I can't do that one. Try putting it differently."), "refused");
       return "refused";
     }
-    const reply = final.content.flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n").trim();
+    const written = final.content.flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n").trim();
+    const reply = deps.member.lang === "bg" ? await repairBulgarian(anthropic, cfg.model, written, known) : written;
     await closeOut(reply, await pendingOutcome(deps, turnSets), true);
     return reply;
   } finally {

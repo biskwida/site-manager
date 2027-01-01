@@ -671,12 +671,12 @@ describe("handleInbound: any conversation language", () => {
     for (const text of ["Flat white 4.30", "4.20", "kafeto e 4.20", "Neue Preise heute", "https://my-open-cafe.bg/menu/today/specials"]) await handleInbound(d, { chatRef: "tg:1001", kind: "text", text });
     expect(await langOf(store, "tg:1001")).toBe("bg");
     // Up to three Latin words go by the English words alone; a message with other letters goes by its letters.
-    for (const [text, lang] of [["please change it", "en"], ["Это кофе", "ru"], ["please change the price of Капучино to 4.20", "en"], ["Ο καφές είναι 4,20", "el"], ["Капучиното е 4,20", "bg"]]) {
+    for (const [text, lang] of [["please change it", "en"], ["please change the price of Капучино to 4.20", "en"], ["Ο καφές είναι 4,20", "el"], ["Капучиното е 4,20", "bg"]]) {
       await handleInbound(d, { chatRef: "tg:1001", kind: "text", text });
       expect(await langOf(store, "tg:1001")).toBe(lang);
     }
     expect(asked).toEqual([]);
-    expect(runs.map((r) => r.member.lang)).toEqual(["bg", "bg", "bg", "bg", "bg", "en", "ru", "en", "el", "bg"]);
+    expect(runs.map((r) => r.member.lang)).toEqual(["bg", "bg", "bg", "bg", "bg", "en", "en", "el", "bg"]);
   });
 
   it("the classifier decides Latin text of four words or more, even what the English words would call English", async () => {
@@ -990,10 +990,44 @@ describe("handleInbound: any conversation language", () => {
 
     it("(f) ru member, three words of marker-less Cyrillic: no call, no save", async () => {
       const { d, runs, asked, saves } = await member("ru", "bg");
-      await handleInbound(d, { chatRef: "wa:3601", kind: "text", text: "Баницата свърши днес" });
+      await handleInbound(d, { chatRef: "wa:3601", kind: "text", text: "Добавь пиццу сегодня" });
       expect(asked).toEqual([]);
       expect(saves).toEqual([]);
       expect(runs[0].member.lang).toBe("ru");
+    });
+
+    it("a member stuck in Russian or Belarusian is back in Bulgarian with one short message that has ъ as a vowel, without the classifier", async () => {
+      for (const lang of ["ru", "be"]) {
+        const { d, runs, asked, saves } = await member(lang, "ru");
+        await handleInbound(d, { chatRef: "wa:3601", kind: "text", text: "Баницата свърши днес" });
+        expect(asked).toEqual([]);
+        expect(saves).toEqual(["wa:3601=bg"]);
+        expect(runs[0].member.lang).toBe("bg");
+      }
+    });
+
+    it("a Bulgarian owner is not moved by a slipped letter, a short text, a classifier that says bg or unknown, or a failure", async () => {
+      const cases: [string, string | null | Error, number][] = [
+        ["Это кофе", "ru", 0], // too short to switch
+        ["Смени цената на капучинотo на 3 ы", "bg", 1],
+        ["Смени снимката на салатаэ моля", null, 1],
+        ["Пусни снимката на тортата ў Инстаграм", new Error("timeout"), 1],
+        ["Търся как се пише мы открыты на руски", "ru", 0], // ъ: Bulgarian with a Russian quote
+      ];
+      for (const [text, answer, calls] of cases) {
+        const { d, runs, asked, saves } = await member("bg", answer);
+        await handleInbound(d, { chatRef: "wa:3601", kind: "text", text });
+        expect(asked, text).toHaveLength(calls);
+        expect(saves, text).toEqual([]);
+        expect(runs[0].member.lang).toBe("bg");
+      }
+    });
+
+    it("a real Russian sentence still moves a Bulgarian-stored member, once the classifier agrees", async () => {
+      const { d, asked, saves } = await member("bg", "ru");
+      await handleInbound(d, { chatRef: "wa:3601", kind: "text", text: "Мы открыты сегодня до десяти" });
+      expect(asked).toHaveLength(1);
+      expect(saves).toEqual(["wa:3601=ru"]);
     });
 
     it("(g) a ru member's text with a Russian marker letter: no call", async () => {
