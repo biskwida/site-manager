@@ -35,6 +35,7 @@ export function usePlaceLookup({ lang, city, onFound, onLink }: { lang: "bg" | "
       // offline: the owner types it
     }
     if (asked.current !== text) return; // a newer question is on its way
+    if (p.address) asked.current = p.address; // leaving the field we just filled asks nothing new
     fill(p);
     setState(link && !p.city && !p.address ? "unread" : "idle");
   }
