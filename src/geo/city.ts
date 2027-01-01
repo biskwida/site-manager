@@ -62,14 +62,9 @@ async function cityOfAddress(d: CityDeps, address: string, lang: Lang): Promise<
     const hits = await nominatim(d, "search", { q: address, countrycodes: "bg", limit: "1" }, lang);
     return Array.isArray(hits) ? cityOf((hits[0] as { address?: OsmAddress } | undefined)?.address) : null;
   }
-  // "ул. Шипка 12" is a street of many towns: the city is filled in only when every street of that name is in one. Without the house
-  // number, because the map knows more numbers in big cities and would call theirs the only one.
-  const street = address.split(",")[0].replace(/\s*(?:№|No\.?)?\s*\d.*$/u, "").trim();
-  if ((street.match(/\p{L}/gu) ?? []).length < 5) return null;
-  const hits = await nominatim(d, "search", { q: street, countrycodes: "bg", limit: "40" }, lang);
-  if (!Array.isArray(hits) || hits.length === 0) return null;
-  const cities = new Set(hits.map((h) => cityOf((h as { address?: OsmAddress }).address)));
-  return cities.size === 1 ? [...cities][0] : null;
+  // "ул. Шипка 12" alone is a street of many towns, and the map's first answer is the biggest one ("ул. Раковски 5" → Sofia). A wrong city
+  // on a business's site is worse than an empty field, so the owner types it.
+  return null;
 }
 
 /** What is typed or pasted in an address field → its city, and for a Google Maps link also the street and number. */
@@ -81,6 +76,6 @@ export async function findPlace(d: CityDeps, input: string, lang: Lang): Promise
   const written = place.text ? { address: streetIn(place.text), city: townIn(place.text) } : NOTHING;
   if ((written.address && written.city) || !place.pin) return written;
   const at = (await nominatim(d, "reverse", { lat: String(place.pin.lat), lon: String(place.pin.lng), zoom: "18" }, lang)) as { address?: OsmAddress } | null;
-  const road = at?.address?.road ?? at?.address?.pedestrian;
+  const road = !place.exact ? undefined : at?.address?.road ?? at?.address?.pedestrian;
   return { address: written.address ?? (road ? [road, at?.address?.house_number].filter(Boolean).join(" ") : null), city: cityOf(at?.address) ?? written.city };
 }

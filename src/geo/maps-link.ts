@@ -40,7 +40,9 @@ export function nextMapsHop(location: string, from: string): string | null {
   return mapsLinkIn(u.searchParams.get("continue") ?? "");
 }
 
-export interface MapsPlace { pin: { lat: number; lng: number } | null; text: string | null }
+export interface MapsPlace { pin: { lat: number; lng: number } | null; text: string | null;
+  /** False when the point is only the middle of the map: good for the city, not for a street. */
+  exact: boolean }
 
 const NUM = "(-?\\d{1,3}\\.\\d+)";
 /** The place's own pin (!3d…!4d…), a searched point, or the middle of the map (@…), and the text of the place or search. */
@@ -48,7 +50,8 @@ export function readMapsUrl(raw: string): MapsPlace {
   const u = new URL(raw);
   const q = u.searchParams.get("q") ?? u.searchParams.get("query") ?? u.searchParams.get("destination") ?? "";
   const path = u.pathname;
-  const at = new RegExp(`!3d${NUM}!4d${NUM}`).exec(path) ?? new RegExp(`^\\s*${NUM},\\s*${NUM}\\s*$`).exec(q) ?? new RegExp(`/@${NUM},${NUM}`).exec(path);
+  const own = new RegExp(`!3d${NUM}!4d${NUM}`).exec(path) ?? new RegExp(`^\\s*${NUM},\\s*${NUM}\\s*$`).exec(q);
+  const at = own ?? new RegExp(`/@${NUM},${NUM}`).exec(path);
   const lat = Number(at?.[1]);
   const lng = Number(at?.[2]);
   const pin = at && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
@@ -59,5 +62,5 @@ export function readMapsUrl(raw: string): MapsPlace {
   } catch {
     // a broken escape: the pin is still good
   }
-  return { pin, text: text || null };
+  return { pin, text: text || null, exact: own !== null };
 }

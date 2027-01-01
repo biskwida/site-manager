@@ -38,11 +38,14 @@ describe("findPlace", () => {
     expect(await findPlace({ fetch: f as unknown as typeof fetch }, `https://www.google.com/maps/place/${encodeURIComponent("Coffique, ул. Кракра 24, 1504 София")}/`, "bg")).toEqual({ address: "ул. Кракра 24", city: "София" });
     expect(f).not.toHaveBeenCalled();
   });
-  it("fills the city of a bare street only when all streets of that name are in one", async () => {
-    const at = (...cities: string[]) => ({ fetch: (async () => json(cities.map((city) => ({ address: { city } })))) as unknown as typeof fetch });
-    expect((await findPlace(at("София", "Варна"), "ул. Шипка 12", "bg")).city).toBeNull();
-    expect((await findPlace(at("София", "София"), "ул. Кракра 24", "bg")).city).toBe("София");
-    expect((await findPlace(at(), "ул. Няма такава 1", "bg")).city).toBeNull();
+  it("never guesses the city of a bare street", async () => {
+    const f = vi.fn();
+    expect((await findPlace({ fetch: f as unknown as typeof fetch }, "ул. Раковски 5", "bg")).city).toBeNull();
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("the middle of a map gives the city, not a street", async () => {
+    const f = (async () => json({ address: { road: "Гладстон", city: "Пловдив" } })) as unknown as typeof fetch;
+    expect(await findPlace({ fetch: f }, "https://www.google.com/maps/@42.1430,24.7496,17z", "bg")).toEqual({ address: null, city: "Пловдив" });
   });
   it("a failure is nothing found", async () => {
     const down = (async () => { throw new Error("x"); }) as unknown as typeof fetch;
