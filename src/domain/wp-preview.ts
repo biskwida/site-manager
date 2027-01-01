@@ -32,11 +32,20 @@ function pageTitle(b: Row, a: Row, id: string): string {
   return str(a.page_title) || str(b.page_title) || `#${id}`;
 }
 
+const LIVE_BLOCK: Record<string, { bg: string; en: string }> = {
+  menu: { bg: "добавя живото меню с цените", en: "adds the live menu with prices" },
+  specials: { bg: "добавя днешните предложения", en: "adds today's specials" },
+  hours: { bg: "добавя работното време", en: "adds the opening hours" },
+  announcements: { bg: "добавя съобщенията", en: "adds the announcements" },
+  photos: { bg: "добавя снимките", en: "adds the photos" },
+};
 const MARKUP = /<[a-z!/]|\{\{sm_media_/i;
 const attrs = (s: string, name: "href" | "src"): string[] => [...s.matchAll(new RegExp(`\\b${name}="([^"]+)"`, "gi"))].map((m) => m[1]);
 
 /** What a replacement changes for a visitor, without page code: the text, the photos and the links it adds. */
 function replacementLines(find: string, replace: string, lang: Lang, q: (s: string) => string): string[] {
+  // A photo's address swapped for one just sent (Divi pages).
+  if (/^\{\{sm_media_url:[^}]+\}\}$/.test(replace) && /^https?:\S+$/.test(find)) return [`  ${tr(lang, "сменя снимка", "swaps a photo")}: ${keep(clip(find.split("/").pop() ?? "", 60))}`];
   if (!MARKUP.test(find) && !MARKUP.test(replace)) return [`  ${q(find)} → ${q(replace)}`];
   // An anchor may end in the middle of a tag.
   const visible = (s: string) => htmlText(s.replace(/<[a-z!/][^>]*$/i, ""));
@@ -63,7 +72,9 @@ export function wpPreviewLines(c: Change, lang: Lang): string[] {
       if (a.title !== undefined && str(a.title) !== str(b.title)) lines.push(`  ${tr(lang, "заглавие", "title")}: ${q(str(b.title))} → ${q(str(a.title))}`);
       for (const r of reps) lines.push(...replacementLines(r.find, r.replace, lang, q));
       const contentChanged = str(a.content) !== str(b.content) || str(a.elementor_data) !== str(b.elementor_data);
-      if (reps.length === 0 && contentChanged) lines.push(a.replacements === undefined && a.preview_url === undefined ? `  ${tr(lang, "връща предишния текст", "restores the previous text")}` : `  ${tr(lang, "нов текст на страницата", "new page text")}`);
+      const live = LIVE_BLOCK[str(a.live_block)];
+      if (live) lines.push(`  ${live[lang]}`, `  ${tr(lang, "обновява се само, когато промениш нещо тук", "updates by itself when you change something here")}`);
+      else if (reps.length === 0 && contentChanged) lines.push(a.replacements === undefined && a.preview_url === undefined ? `  ${tr(lang, "връща предишния текст", "restores the previous text")}` : `  ${tr(lang, "нов текст на страницата", "new page text")}`);
       if (a.featured_media !== undefined && a.featured_media !== b.featured_media) lines.push(`  ${tr(lang, "нова водеща снимка", "new featured image")}`);
       if (typeof a.preview_url === "string" && a.preview_url) lines.push(`  ${tr(lang, "Преглед", "Preview")}: ${a.preview_url}`);
       return lines;
@@ -92,6 +103,7 @@ export function wpPreviewLines(c: Change, lang: Lang): string[] {
       const after = Array.isArray(a.items) ? (a.items as Row[]) : [];
       const lines = [`• WordPress: ${tr(lang, "меню", "menu")} ${named(name)}: ${before.length} → ${after.length} ${tr(lang, "елемента", "items")}`];
       for (const it of after.slice(0, 15)) lines.push(`  – ${keep(clip(str(it.title), 40))} → ${clip(str(it.url), 60)}`);
+      if (a.ends_auto_pages === true) lines.push(`  ${tr(lang, "новите страници вече няма да влизат сами в менюто", "new pages will no longer be added to this menu by themselves")}`);
       if (after.length > 15) lines.push(`  … ${after.length - 15} ${tr(lang, "още", "more")}`);
       return lines;
     }

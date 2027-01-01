@@ -4,19 +4,24 @@
 // the owner approved with one tap (src/destinations/wp-approve.ts). Server-only: it carries the password. Never log it.
 //
 // Differences from the plugin: no pending-page preview on the real site (preview_url is null; the chat preview shows the
-// diff), Elementor texts are edited through the `_elementor_data` meta when the site's REST API shows it (other page
-// builders are refused), photos are uploaded from our storage by us, keyed by the slug "claudia-<source_id>" so a
+// diff), Elementor texts are edited through the `_elementor_data` meta when the site's REST API shows it, Divi and
+// WPBakery texts in the stored content (wp-shortcodes.ts), block themes' menus as navigation posts (wp-navigation.ts), photos are uploaded from our storage by us, keyed by the slug "claudia-<source_id>" so a
 // retried upload never duplicates.
 import { htmlText } from "../domain/html-text";
 import { elementorTexts, parseElementor, replaceInElementor } from "./elementor";
 import { WordPressApiError } from "./wordpress-client";
+import { hasPageList, navigationItems, writeNavigation, type NavPage } from "./wp-navigation";
+import { builderPhotos, builderTexts, isDivi5, replaceInBuilder } from "./wp-shortcodes";
 import type { WordPressClient } from "./wordpress-client";
 import type {
-  WpBuilder, WpMedia, WpMenu, WpMenuItem, WpMenuItemInput, WpOptionKey, WpOptions, WpPage, WpPageApplied, WpPageEdit, WpPageFields, WpPagePreview, WpPageSummary, WpProduct, WpProductPatch, WpSiteInfo,
+  WpBuilder, WpMedia, WpMenu, WpMenuId, WpMenuItem, WpMenuItemInput, WpOptionKey, WpOptions, WpPage, WpPageApplied, WpPageEdit, WpPageFields, WpPagePreview, WpPageSummary, WpProduct, WpProductPatch, WpSiteInfo,
 } from "./wordpress-types";
 
 /** What the wp_* agent tools and the push adapter need from a WordPress connection (plugin or core). */
-export type WpApi = Pick<WordPressClient, "site" | "page" | "previewPage" | "applyPage" | "uploadMedia" | "updateMedia" | "deleteMedia" | "options" | "setOption" | "menu" | "setMenu" | "product" | "setProduct">;
+export type WpApi = Pick<WordPressClient, "site" | "page" | "previewPage" | "applyPage" | "uploadMedia" | "updateMedia" | "deleteMedia" | "options" | "setOption" | "menu" | "setMenu" | "product" | "setProduct"> & {
+  /** Core only: may this connection save a <script> in a page? (administrators of a single site) */
+  canAddScripts?: () => Promise<boolean>;
+};
 
 export interface WpCoreClientOptions {
   /** The REST root as WordPress announces it: "https://site/wp-json/" or "https://site/?rest_route=/". */
@@ -35,11 +40,15 @@ type Rendered = { raw?: string; rendered?: string } | string | undefined;
 const raw = (v: Rendered): string => (typeof v === "string" ? v : v?.raw ?? v?.rendered ?? "");
 const rendered = (v: Rendered): string => (typeof v === "string" ? v : v?.rendered ?? v?.raw ?? "");
 
-/** Which editor made the page, from its stored and rendered content. Divi and WPBakery pages are not editable through core. */
+/** Pages whose texts are edited by exact replacement only. */
+const replacementsOnly = (b: WpBuilder): boolean => b === "elementor" || b === "divi" || b === "wpbakery";
+const NAV_ID = /^nav:(\d+)$/;
+
+/** Which editor made the page, from its stored and rendered content. */
 export function detectBuilder(content: string, html: string): WpBuilder {
   if (/class="[^"]*\belementor\b/.test(html) || /data-elementor-type=/.test(html)) return "elementor";
-  if (/\[et_pb_/.test(content)) return "divi";
-  if (/\[vc_row/.test(content)) return "unknown";
+  if (/\[et_pb_/.test(content) || isDivi5(content)) return "divi";
+  if (/\[vc_row/.test(content)) return "wpbakery";
   if (/<!-- wp:/.test(content)) return "gutenberg";
   return "classic";
 }
@@ -143,7 +152,7 @@ export class WpCoreClient implements WpApi {
   }
 
   async site(): Promise<WpSiteInfo> {
-    const [index, settings, pages, menus, me, themes] = await Promise.all([
+    const [index, settings, pages, classicMenus, me, themes] = await Promise.all([
       this.call<Json>("GET", "/"),
       this.optional(() => this.settings(), {} as Json),
       this.call<Json[]>("GET", "/wp/v2/pages", { query: { context: "edit", per_page: 100, status: "publish,draft,private,future", _fields: "id,title,slug,link,status,modified,modified_gmt,featured_media,content" } }),
@@ -159,6 +168,10 @@ export class WpCoreClient implements WpApi {
           this.currency(),
         ])
       : [[] as Json[], undefined];
+    const blockTheme = themes[0]?.is_block_theme === true || (themes[0]?.is_block_theme === undefined && classicMenus.length === 0 && (await this.headerParts()).length > 0);
+    // A block theme ignores classic menus left from an older theme, so only the menus visitors see are listed.
+    const menus = blockTheme ? [] : classicMenus;
+    const navigations = blockTheme ? await this.optional(() => this.navigations(), []) : [];
     const menuCounts = await Promise.all(menus.map((m) => this.optional(() => this.call<Json[]>("GET", "/wp/v2/menu-items", { query: { menus: Number(m.id), per_page: 100, context: "edit" } }).then((r) => r.length), 0)));
     const frontId = settings.show_on_front === "page" ? Number(settings.page_on_front) || 0 : 0;
     const theme = themes[0];
@@ -172,7 +185,8 @@ export class WpCoreClient implements WpApi {
         void _h;
         return s;
       }),
-      menus: menus.map((m, i) => ({ id: Number(m.id), name: String(m.name ?? ""), locations: Array.isArray(m.locations) ? (m.locations as string[]) : [], count: menuCounts[i] })),
+      menus: [...menus.map((m, i) => ({ id: Number(m.id), name: String(m.name ?? ""), locations: Array.isArray(m.locations) ? (m.locations as string[]) : [], count: menuCounts[i] })), ...navigations],
+      block_theme: blockTheme,
       options: this.optionsFrom(settings),
       woocommerce,
       ...(currency ? { currency } : {}),
@@ -189,7 +203,8 @@ export class WpCoreClient implements WpApi {
     const tree = parseElementor(data);
     return {
       id: s.id, title: s.title, slug: s.slug, url: s.url, status: s.status, builder: s.builder, modified: s.modified, featured_media: s.featured_media, is_front_page: false,
-      content: s.content, elementor_data: tree ? String(data) : null, text, texts: tree ? elementorTexts(tree, text) : [], editable: tree !== null || s.builder === "gutenberg" || s.builder === "classic",
+      content: s.content, elementor_data: tree ? String(data) : null, text, texts: tree ? elementorTexts(tree, text) : s.builder === "divi" || s.builder === "wpbakery" ? builderTexts(s.content) : [],
+      editable: tree !== null || (s.builder !== "elementor" && s.builder !== "unknown"), ...(s.builder === "divi" ? { photos: builderPhotos(s.content) } : {}),
     };
   }
 
@@ -202,7 +217,7 @@ export class WpCoreClient implements WpApi {
     const page = await this.page(id);
     if (!page.editable) throw this.unsupported(page);
     const before = this.fieldsOf(page);
-    if (page.builder === "elementor" && edit.content !== undefined) throw new WordPressApiError(422, "sm_builder_unsupported", "Elementor pages take replacements, not full content", { builder: page.builder });
+    if (replacementsOnly(page.builder) && edit.content !== undefined) throw new WordPressApiError(422, "sm_builder_unsupported", "Page builder pages take replacements, not full content", { builder: page.builder });
     let content = edit.content ?? page.content;
     let tree = parseElementor(page.elementor_data);
     for (const r of edit.replacements ?? []) {
@@ -211,6 +226,11 @@ export class WpCoreClient implements WpApi {
         const done = r.find ? replaceInElementor(tree, page.text, r.find, applyPlaceholders(r.replace, edit.placeholders)) : { tree, count: 0 };
         count = done.count;
         tree = done.tree;
+      } else if (page.builder === "divi" || page.builder === "wpbakery") {
+        const done = r.find ? replaceInBuilder(content, r.find, r.replace) : { content, count: 0, broken: false };
+        if (done.broken) throw new WordPressApiError(422, "sm_replace_breaks", "the new text would break the page's layout", { find: r.find });
+        count = done.count;
+        content = done.content;
       } else if (count === 1) content = content.replace(r.find, () => r.replace);
       if (count !== 1) throw new WordPressApiError(422, "sm_replace_failed", "replacement anchor must occur exactly once", { find: r.find, count });
     }
@@ -239,6 +259,12 @@ export class WpCoreClient implements WpApi {
     }
     if (fields.featured_media !== undefined) body.featured_media = fields.featured_media ?? 0;
     const p = Object.keys(body).length ? await this.call<Json>("POST", `/wp/v2/pages/${id}`, { body, query: { context: "edit" } }) : null;
+    const sent = typeof body.content === "string" ? body.content : "";
+    if (p && /<script\b/i.test(sent) && !/<script\b/i.test(raw(p.content as Rendered))) {
+      // WordPress removes scripts a user may not save, without an error: put the page back rather than leave half of it.
+      await this.call<Json>("POST", `/wp/v2/pages/${id}`, { body: { title: before.title, content: before.content, featured_media: before.featured_media ?? 0 } });
+      throw new WordPressApiError(422, "sm_script_refused", "This WordPress user may not add scripts to a page, so the live block was not added; an administrator of the site has to connect.");
+    }
     let cacheCleared: boolean | undefined;
     if (body.meta) {
       // WordPress drops a meta value it may not write without an error, so compare what is stored now.
@@ -342,13 +368,74 @@ export class WpCoreClient implements WpApi {
     }));
   }
 
-  async menu(id: number): Promise<WpMenu> {
-    const [m, items] = await Promise.all([this.call<Json>("GET", `/wp/v2/menus/${id}`, { query: { context: "edit" } }), this.menuItems(id)]);
+  async canAddScripts(): Promise<boolean> {
+    const u = await this.call<Json>("GET", "/wp/v2/users/me", { query: { context: "edit" } });
+    return (u.capabilities as Record<string, boolean> | undefined)?.unfiltered_html === true;
+  }
+
+  /** The stored markup of the theme's header and footer parts (none on a classic theme). */
+  private async templateParts(): Promise<{ area: string; content: string }[]> {
+    const rows = await this.optional(() => this.call<Json[]>("GET", "/wp/v2/template-parts", { query: { context: "edit" } }), [] as Json[]);
+    return rows.map((r) => ({ area: String(r.area ?? ""), content: raw(r.content as Rendered) }));
+  }
+
+  private async headerParts() {
+    return (await this.templateParts()).filter((t) => t.area === "header");
+  }
+
+  /** A block theme's menus. `locations` says where visitors see each: a part that names it, or "default" for every part that names none. */
+  private async navigations(): Promise<WpSiteInfo["menus"]> {
+    // What a header without a menu of its own shows; WordPress makes this menu itself on the first visit, as here.
+    const fallback = await this.optional(() => this.call<Json>("GET", "/wp-block-editor/v1/navigation-fallback"), {} as Json);
+    const [rows, parts, pages, home] = await Promise.all([
+      this.call<Json[]>("GET", "/wp/v2/navigation", { query: { context: "edit", per_page: 20, status: "publish" } }), this.templateParts(), this.navPages(), this.homeUrl(),
+    ]);
+    return rows.map((n) => {
+      const id = Number(n.id);
+      const named = parts.filter((t) => new RegExp(`<!--\\s+wp:navigation\\s+\\{[^>]*"ref":${id}\\b`).test(t.content)).map((t) => t.area);
+      return { id: `nav:${id}`, name: htmlText(raw(n.title as Rendered)), locations: [...new Set([...named, ...(id === Number(fallback.id) ? ["default"] : [])])], count: navigationItems(raw(n.content as Rendered), pages, home)?.length ?? 0 };
+    });
+  }
+
+  private async homeUrl(): Promise<string> {
+    const index = await this.call<Json>("GET", "/", { query: { _fields: "home,url" } });
+    return `${String(index.home ?? index.url ?? "").replace(/\/+$/, "")}/`;
+  }
+
+  private async navPages(): Promise<NavPage[]> {
+    const rows = await this.call<Json[]>("GET", "/wp/v2/pages", { query: { context: "edit", per_page: 100, status: "publish", orderby: "menu_order", order: "asc", _fields: "id,title,link,parent,menu_order" } });
+    const title = (p: Json) => htmlText(raw(p.title as Rendered));
+    return rows.slice().sort((a, b) => Number(a.menu_order ?? 0) - Number(b.menu_order ?? 0) || title(a).localeCompare(title(b))).map((p) => ({ id: Number(p.id), title: title(p), url: String(p.link ?? ""), parent: Number(p.parent) || 0 }));
+  }
+
+  private async navigation(id: string): Promise<{ menu: WpMenu; pages: NavPage[]; home: string }> {
+    const route = `/wp/v2/navigation/${NAV_ID.exec(id)?.[1] ?? 0}`;
+    const [n, pages, home] = await Promise.all([this.call<Json>("GET", route, { query: { context: "edit" } }), this.navPages(), this.homeUrl()]);
+    const content = raw(n.content as Rendered);
+    const items = navigationItems(content, pages, home);
+    if (!items) throw new WordPressApiError(422, "sm_menu_unsupported", "This menu holds blocks that cannot be rewritten safely; it is edited in WordPress under Appearance → Editor → Navigation.");
+    return { menu: { id, name: htmlText(raw(n.title as Rendered)), locations: [], items, content, auto_pages: hasPageList(content) }, pages, home };
+  }
+
+  async menu(id: WpMenuId): Promise<WpMenu> {
+    if (NAV_ID.test(String(id))) return (await this.navigation(String(id))).menu;
+    const [m, items] = await Promise.all([this.call<Json>("GET", `/wp/v2/menus/${id}`, { query: { context: "edit" } }), this.menuItems(Number(id))]);
     return { id: Number(m.id), name: String(m.name ?? ""), locations: Array.isArray(m.locations) ? (m.locations as string[]) : [], items };
   }
 
-  /** Replaces the menu's items wholesale (like the plugin): deletes the old ones, then adds the new ones in order. */
-  async setMenu(id: number, items: WpMenuItemInput[]): Promise<{ id: number; before: WpMenuItem[]; after: WpMenuItem[] }> {
+  /**
+   * Replaces the menu's items wholesale (like the plugin): deletes the old ones, then adds the new ones in order. A block
+   * theme's menu is one write; `stored.content` (undo) is put back exactly as it was.
+   */
+  async setMenu(menuId: WpMenuId, items: WpMenuItemInput[], stored: { content?: string } = {}): Promise<{ id: WpMenuId; before: WpMenuItem[]; after: WpMenuItem[] }> {
+    if (NAV_ID.test(String(menuId))) {
+      const { menu, pages, home } = await this.navigation(String(menuId));
+      const content = stored.content ?? writeNavigation(menu.content ?? "", items, pages, home);
+      if (content === null) throw new WordPressApiError(422, "sm_menu_unsupported", "This menu cannot be rewritten safely.");
+      const saved = await this.call<Json>("POST", `/wp/v2/navigation/${NAV_ID.exec(String(menuId))![1]}`, { body: { content }, query: { context: "edit" } });
+      return { id: menuId, before: menu.items, after: navigationItems(raw(saved.content as Rendered), pages, home) ?? [] };
+    }
+    const id = Number(menuId);
     const before = await this.menuItems(id);
     for (const it of before) await this.remove(`/wp/v2/menu-items/${it.id}`, { force: "true" });
     const created: number[] = [];

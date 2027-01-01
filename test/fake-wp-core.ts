@@ -34,6 +34,10 @@ export class FakeWpCore {
     [11, { id: 11, title: "Home", url: "https://cafe.example/", menu_order: 1, parent: 0, menus: 3, type: "custom", object: "custom", object_id: 0 }],
     [12, { id: 12, title: "About", url: "https://cafe.example/about/", menu_order: 2, parent: 0, menus: 3, type: "post_type", object: "page", object_id: 2 }],
   ]);
+  /** Set to make the theme a block theme: its menus are navigation posts, and the header shows `fallback`. */
+  blockTheme: { navigation: Map<number, { id: number; title: string; content: string }>; fallback: number; header: string } | null = null;
+  /** false = the user may not save scripts; WordPress then strips them without an error. */
+  unfilteredHtml = true;
   private nextId = 100;
 
   homeHtml = `<!doctype html><html><head><meta name="generator" content="WordPress 6.9"><link rel="stylesheet" href="https://cafe.example/wp-content/themes/x/style.css"></head><body>Hi</body></html>`;
@@ -70,7 +74,7 @@ export class FakeWpCore {
 
   private route(method: string, route: string, q: URLSearchParams, body: Json | null, rawBody: unknown): Response {
     let m: RegExpMatchArray | null;
-    if (route === "/wp/v2/users/me") return json({ id: 1, username: this.user, capabilities: { edit_pages: this.canEditPages, manage_options: this.canEditPages } });
+    if (route === "/wp/v2/users/me") return json({ id: 1, username: this.user, capabilities: { edit_pages: this.canEditPages, manage_options: this.canEditPages, unfiltered_html: this.unfilteredHtml } });
     if (route === "/wp/v2/settings") {
       if (method === "POST" && body) Object.assign(this.settings, body);
       return json(this.settings);
@@ -81,7 +85,7 @@ export class FakeWpCore {
       if (!p) return json({ code: "rest_post_invalid_id", message: "Invalid post ID." }, 404);
       if (method === "POST" && body) {
         if (typeof body.title === "string") p.title = body.title;
-        if (typeof body.content === "string") p.content = body.content;
+        if (typeof body.content === "string") p.content = this.unfilteredHtml ? body.content : body.content.replace(/<script[\s\S]*?<\/script>/g, "");
         const meta = body.meta as { _elementor_data?: string } | undefined;
         if (p.elementor !== undefined && typeof meta?._elementor_data === "string") p.elementor = meta._elementor_data;
         if (typeof body.featured_media === "number") p.featured_media = body.featured_media;
@@ -128,7 +132,18 @@ export class FakeWpCore {
     if (this.currency && route === "/wc/v3/products") return json([{ id: 18, name: "Beans", regular_price: "12.00" }]);
     if (this.currency && route === "/wc/v3/products/18") return json({ id: 18, name: "Beans", regular_price: "12.00" });
     if (this.currency && route === "/wc/v3/data/currencies/current") return json({ code: this.currency });
-    if (route === "/wp/v2/themes") return json([{ name: { raw: "Twenty" }, stylesheet: "twenty" }]);
+    if (route === "/wp/v2/themes") return json([{ name: { raw: "Twenty" }, stylesheet: "twenty", is_block_theme: this.blockTheme !== null }]);
+    if (this.blockTheme) {
+      const nav = (n: { id: number; title: string; content: string }) => ({ id: n.id, title: { raw: n.title }, content: { raw: n.content } });
+      if (route === "/wp-block-editor/v1/navigation-fallback") return json({ id: this.blockTheme.fallback });
+      if (route === "/wp/v2/template-parts") return json([{ area: "header", content: { raw: this.blockTheme.header } }]);
+      if (route === "/wp/v2/navigation") return json([...this.blockTheme.navigation.values()].map(nav));
+      const n = this.blockTheme.navigation.get(Number(route.match(/^\/wp\/v2\/navigation\/(\d+)$/)?.[1]));
+      if (n) {
+        if (method === "POST" && typeof body?.content === "string") n.content = body.content;
+        return json(nav(n));
+      }
+    }
     return json({ code: "rest_no_route", message: "No route was found." }, 404);
   }
 }

@@ -92,7 +92,8 @@ export const wordpressAdapter: DestinationAdapter = {
           case "wp_menu": {
             if (!a) break;
             const items = (Array.isArray(a.items) ? a.items : []) as WpMenuItemInput[];
-            const r = await client.setMenu(Number(c.entity_id), items.map((i) => ({ title: i.title, url: i.url, parent_index: i.parent_index ?? null, type: i.type ?? "custom", object_id: i.object_id ?? null, ...(i.object ? { object: i.object } : {}) })));
+            const menuId = /^\d+$/.test(c.entity_id) ? Number(c.entity_id) : c.entity_id;
+            const r = await client.setMenu(menuId, items.map((i) => ({ title: i.title, url: i.url, parent_index: i.parent_index ?? null, type: i.type ?? "custom", object_id: i.object_id ?? null, ...(i.object ? { object: i.object } : {}) })), typeof a.content === "string" ? { content: a.content } : {});
             pushed.push({ entity: "wp_menu", id: r.id, items: r.after.length });
             break;
           }
