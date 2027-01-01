@@ -23,11 +23,6 @@ interface Copy {
   note: string[];
 }
 
-const COPY_LABEL: Record<EmailLang, string> = {
-  bg: "Бутонът не работи? Копирайте този линк в браузъра:",
-  en: "Button not working? Copy this link into your browser:",
-};
-
 // Link lifetime: the script sets mailer_otp_exp to 3600 so "one hour" stays true.
 const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
   magic_link: {
@@ -82,7 +77,7 @@ const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
 
 const section = (kind: AuthEmailKind, lang: EmailLang): EmailSection => {
   const c = COPY[kind][lang];
-  return { lang, title: c.title, intro: c.intro, button: { label: c.button, href: URL_VAR }, note: c.note, copyLabel: COPY_LABEL[lang] };
+  return { lang, title: c.title, intro: c.intro, button: { label: c.button, href: URL_VAR }, note: c.note };
 };
 
 const doc = (kind: AuthEmailKind, langs: EmailLang[]) =>
@@ -102,6 +97,13 @@ const LANG_PRELUDE = `{{ $l := "" }}{{ with .Data }}{{ with .lang }}{{ $l = . }}
 const pick = (en: string, bg: string, both: string) =>
   `${LANG_PRELUDE}{{ if eq $l "en" }}${en}{{ else if eq $l "bg" }}${bg}{{ else }}${both}{{ end }}`;
 
+/** Supabase refuses a longer subject, and counts the template text, not what it renders to. */
+export const SUBJECT_MAX = 255;
+
+/** The same choice as `pick` with each language written once, to stay under SUBJECT_MAX: "bg", "en", or "bg · en" when unknown. */
+const pickSubject = (en: string, bg: string) =>
+  `${LANG_PRELUDE}{{ if ne $l "en" }}${bg}{{ if ne $l "bg" }} · {{ end }}{{ end }}{{ if ne $l "bg" }}${en}{{ end }}`;
+
 export interface AuthEmailTemplate {
   kind: AuthEmailKind;
   subject: string;
@@ -112,7 +114,7 @@ export function authEmailTemplate(kind: AuthEmailKind): AuthEmailTemplate {
   const c = COPY[kind];
   return {
     kind,
-    subject: pick(c.en.subject, c.bg.subject, `${c.bg.subject} · ${c.en.subject}`),
+    subject: pickSubject(c.en.subject, c.bg.subject),
     content: pick(doc(kind, ["en"]), doc(kind, ["bg"]), doc(kind, ["bg", "en"])),
   };
 }

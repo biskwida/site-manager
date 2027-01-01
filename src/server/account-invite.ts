@@ -81,7 +81,6 @@ export function accountInviteEmail(o: { venueName: string; link: string; loginUr
         intro: [`Здравейте! Claudia е готова за <strong>${name}</strong>. Влезте, за да видите сайта и всичко, което Claudia подготвя за вас.`],
         button: { label: "Влезте в Claudia", href },
         note: [`Линкът работи веднъж и е валиден кратко време. Ако е изтекъл, заявете нов на <a href="${login}" style="color:#684479">${login}</a> с този имейл.`],
-        copyLabel: "Бутонът не работи? Копирайте този линк в браузъра:",
       },
       {
         lang: "en",
@@ -89,7 +88,6 @@ export function accountInviteEmail(o: { venueName: string; link: string; loginUr
         intro: [`Hello! Claudia is ready for <strong>${name}</strong>. Sign in to see your site and everything Claudia prepares for you.`],
         button: { label: "Sign in to Claudia", href },
         note: [`The link works once and is valid for a short time. If it has expired, ask for a new one at <a href="${login}" style="color:#684479">${login}</a> with this email.`],
-        copyLabel: "Button not working? Copy this link into your browser:",
       },
     ],
   });

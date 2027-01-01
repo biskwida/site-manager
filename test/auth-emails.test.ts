@@ -1,7 +1,7 @@
 // test/auth-emails.test.ts — the Supabase Auth email templates (src/email/auth-templates.ts) and the config the script sends.
 import { describe, expect, it } from "vitest";
 import { authConfigPatch, describeAuthConfig, parseFrom, projectRefFromUrl } from "@/src/email/auth-config";
-import { AUTH_EMAIL_KINDS, authEmailTemplate, authTemplateConfig } from "@/src/email/auth-templates";
+import { AUTH_EMAIL_KINDS, authEmailTemplate, authTemplateConfig, SUBJECT_MAX } from "@/src/email/auth-templates";
 
 const branches = (s: string) => {
   const m = /^\{\{ \$l := "" \}\}\{\{ with \.Data \}\}\{\{ with \.lang \}\}\{\{ \$l = \. \}\}\{\{ end \}\}\{\{ end \}\}\{\{ if eq \$l "en" \}\}([\s\S]*)\{\{ else if eq \$l "bg" \}\}([\s\S]*)\{\{ else \}\}([\s\S]*)\{\{ end \}\}$/.exec(s);
@@ -22,17 +22,17 @@ describe("auth email templates", () => {
       expect(part).toContain('href="{{ .ConfirmationURL }}"');
       expect(part).toContain('src="{{ .SiteURL }}/email/claudia-logo.png"');
       expect(part).toContain("#684479");
+      expect(part).not.toContain(">{{ .ConfirmationURL }}<"); // the long supabase.co address is only behind the button
       expect(part).not.toMatch(/\{\{(?! \.ConfirmationURL \}\}| \.SiteURL \}\})/); // no other template action inside a branch
     }
-    const s = branches(t.subject);
-    expect(s.both).toContain(s.en);
-    expect(s.both).toContain(s.bg);
+    expect(t.subject.length).toBeLessThanOrEqual(SUBJECT_MAX);
     expect(t.subject).not.toContain("\n");
   });
 
-  it("gives the sign-in link a plain subject in each language", () => {
-    const s = branches(authEmailTemplate("magic_link").subject);
-    expect(s).toEqual({ en: "Your Claudia sign-in link", bg: "Вашият линк за вход в Claudia", both: "Вашият линк за вход в Claudia · Your Claudia sign-in link" });
+  it("writes each subject once per language, with a separator only when both are shown", () => {
+    expect(authEmailTemplate("magic_link").subject).toMatch(
+      /\{\{ if ne \$l "en" \}\}Вашият линк за вход в Claudia\{\{ if ne \$l "bg" \}\} · \{\{ end \}\}\{\{ end \}\}\{\{ if ne \$l "bg" \}\}Your Claudia sign-in link\{\{ end \}\}$/,
+    );
   });
 
   it("maps every kind to the Management API field names", () => {
