@@ -10,6 +10,7 @@ import type { InboundMessage } from "../bot/inbound";
 import { imageMediaType, MAX_IMAGE_BYTES } from "../bot/media";
 import { audioContentType } from "../bot/voice";
 import { channelOf, isMetaChannel, maskRef } from "../channels/ref";
+import { confirmSibling } from "../bot/sibling-lang";
 import { baseLang, countWords, detectScriptLang, keep } from "../domain/format";
 import type { ChatLang, Lang, Member, TemplateId, Venue } from "../domain/types";
 import { extensionFor } from "../store/types";
@@ -214,6 +215,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
   if (m.kind === "voice") {
     const c = copy(baseLang(member.lang));
     if (!d.transcribe) {
+      console.error("[builder] voice note refused: STT_API_KEY is not set");
       await say(builderCopy(baseLang(member.lang)).textPlease);
       return;
     }
@@ -221,6 +223,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
       if (!m.media) throw new Error("no media");
       const dl = await m.media.download();
       text = (await d.transcribe(dl.bytes, member.lang, audioContentType(dl.contentType, dl.name))).text.trim();
+      if (!text) console.error("[builder] voice failed: empty transcript");
     } catch (e) {
       console.error(`[builder] voice failed: ${e instanceof Error ? e.message : String(e)}`);
       text = "";
@@ -240,7 +243,7 @@ export async function handleBuilderMessage(d: BotDeps, m: InboundMessage, stored
   // The owner's language follows a real sentence (three words or more), never a name ("The Coffee House" is a Bulgarian café too)
   // and never a list of dishes: an English owner's menu with prices in "лв" is still English.
   if (chat.step !== "name" && !m.forwarded && countWords(text.replace(/\S+\.\S+/g, " ")) >= 3 && !looksLikeMenu(text)) {
-    const shown = detectScriptLang(text, member.lang);
+    const shown = await confirmSibling(text, member.lang, detectScriptLang(text, member.lang), d.classifyLang);
     if (shown !== null && shown !== member.lang) {
       await d.store.setMemberLang(member.venue_id, member.chat_ref, shown).catch((e) => console.error(`[builder] setMemberLang failed: ${e instanceof Error ? e.message : String(e)}`));
       member = { ...member, lang: shown };
