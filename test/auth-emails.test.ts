@@ -22,6 +22,7 @@ describe("auth email templates", () => {
       expect(part).toContain('href="{{ .ConfirmationURL }}"');
       expect(part).toContain('src="{{ .SiteURL }}/email/claudia-logo.png"');
       expect(part).toContain("#684479");
+      expect(part).not.toContain(">{{ .ConfirmationURL }}<"); // the long supabase.co address is only behind the button
       expect(part).not.toMatch(/\{\{(?! \.ConfirmationURL \}\}| \.SiteURL \}\})/); // no other template action inside a branch
     }
     const s = branches(t.subject);

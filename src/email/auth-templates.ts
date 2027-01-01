@@ -23,11 +23,6 @@ interface Copy {
   note: string[];
 }
 
-const COPY_LABEL: Record<EmailLang, string> = {
-  bg: "Бутонът не работи? Копирайте този линк в браузъра:",
-  en: "Button not working? Copy this link into your browser:",
-};
-
 // Link lifetime: the script sets mailer_otp_exp to 3600 so "one hour" stays true.
 const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
   magic_link: {
@@ -82,7 +77,7 @@ const COPY: Record<AuthEmailKind, Record<EmailLang, Copy>> = {
 
 const section = (kind: AuthEmailKind, lang: EmailLang): EmailSection => {
   const c = COPY[kind][lang];
-  return { lang, title: c.title, intro: c.intro, button: { label: c.button, href: URL_VAR }, note: c.note, copyLabel: COPY_LABEL[lang] };
+  return { lang, title: c.title, intro: c.intro, button: { label: c.button, href: URL_VAR }, note: c.note };
 };
 
 const doc = (kind: AuthEmailKind, langs: EmailLang[]) =>

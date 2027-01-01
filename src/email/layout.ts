@@ -32,8 +32,6 @@ export interface EmailSection {
   button: { label: string; href: string };
   /** Small print under the button (how long the link works, what to do if it fails). */
   note: string[];
-  /** "Or copy this link:" — shown with the raw link under it, for clients that break buttons. */
-  copyLabel: string;
 }
 
 const FOOTER: Record<EmailLang, { tagline: string; ignore: string; company: string }> = {
@@ -59,8 +57,6 @@ ${s.intro.map(p).join("\n")}
 <a href="${s.button.href}" style="display:inline-block;padding:14px 28px;border-radius:999px;background:${BRAND.plum};color:#ffffff;font-family:${FONT};font-size:16px;line-height:20px;font-weight:600;text-decoration:none">${s.button.label}</a>
 </td></tr></table>
 ${s.note.map(small).join("\n")}
-<p style="margin:16px 0 4px;font-size:13px;line-height:18px;color:${BRAND.muted}">${s.copyLabel}</p>
-<p style="margin:0;font-size:13px;line-height:18px;word-break:break-all"><a href="${s.button.href}" style="color:${BRAND.plum}">${s.button.href}</a></p>
 </div>`;
 }
 
