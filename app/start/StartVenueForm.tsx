@@ -7,6 +7,7 @@ import type { PageLang } from "@/src/auth/page-lang";
 import { withLang } from "@/src/auth/start-links";
 import { ONBOARDING, type OnboardingKey } from "@/src/i18n/onboarding";
 import { SITE_PLATFORMS } from "@/src/domain/types";
+import { usePlaceLookup } from "@/app/components/usePlaceLookup";
 
 type FieldErrors = Partial<Record<string, string>>;
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
@@ -34,6 +35,9 @@ export function StartVenueForm({ path, lang, backHref, fetcher = defaultFetch, g
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [fields, setFields] = useState<FieldErrors>({});
+  const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const place = usePlaceLookup({ lang, city, onFound: (p) => { if (p.address) setAddress(p.address); if (p.city) setCity(p.city); } });
   const summary = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -94,14 +98,15 @@ export function StartVenueForm({ path, lang, backHref, fetcher = defaultFetch, g
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-medium" htmlFor="f-address">
             {t["form.address"]} <span id="hint-address" className="font-normal text-[var(--cl-ink-2)]">({t["form.addressHint"]})</span>
-            <input id="f-address" name="address" required maxLength={160} autoComplete="street-address" aria-invalid={bad("address")} aria-describedby={describe("address", true)} className={inputCls} />
+            <input id="f-address" name="address" required maxLength={160} autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} onBlur={() => place.fromAddress(address)} onPaste={place.onPaste} aria-invalid={bad("address")} aria-describedby={describe("address", true)} className={inputCls} />
             <FieldError k="address" message={fields.address} />
           </label>
           <label className="block text-sm font-medium" htmlFor="f-city">
             {t["form.city"]}
-            <input id="f-city" name="city" required maxLength={60} autoComplete="address-level2" aria-invalid={bad("city")} aria-describedby={describe("city")} className={inputCls} />
+            <input id="f-city" name="city" required maxLength={60} autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)} aria-invalid={bad("city")} aria-describedby={describe("city")} className={inputCls} />
             <FieldError k="city" message={fields.city} />
           </label>
+          <p role="status" className="text-sm text-[var(--cl-ink-2)] empty:hidden sm:col-span-2">{place.state === "looking" ? t["form.cityLooking"] : place.state === "unread" ? t["form.linkUnread"] : null}</p>
         </div>
         <label className="block text-sm font-medium" htmlFor="f-instagram">
           {t["form.instagram"]} <span id="hint-instagram" className="font-normal text-[var(--cl-ink-2)]">({t["form.instagramHint"]})</span>

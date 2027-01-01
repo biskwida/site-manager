@@ -60,16 +60,21 @@ function parts(address: string): string[] {
 }
 
 /** A listed town in this part of the address that is not the name of a street ("ул. Варна 5", "12 Sofia Street"). */
-function listedTown(part: string): boolean {
+function listedTown(part: string): string | null {
   for (const m of part.matchAll(TOWN)) {
     const before = part.slice(0, m.index);
     const after = part.slice(m.index + m[0].length);
     const marks = [...before.matchAll(STREET_BEFORE)];
     const mark = marks.at(-1);
     const streetName = mark !== undefined && !/\d/.test(before.slice(mark.index + mark[0].length));
-    if (!streetName && !STREET_AFTER.test(after)) return true;
+    if (!streetName && !STREET_AFTER.test(after)) return m[0];
   }
-  return false;
+  return null;
+}
+
+/** The listed town an address names, as it is written there ("ул. Шипка 12, София" → "София"); null when it names none we know. The last one wins: the town closes an address. */
+export function townIn(address: string): string | null {
+  return parts(address).reverse().map(listedTown).find((t) => t !== null) ?? null;
 }
 
 /**
@@ -80,7 +85,7 @@ function listedTown(part: string): boolean {
 export function namesTown(address: string): boolean {
   if (TOWN_MARK.test(address)) return true;
   const all = parts(address);
-  if (all.some(listedTown)) return true;
+  if (all.some((p) => listedTown(p) !== null)) return true;
   const tail = all.filter((p) => !COUNTRY.test(p));
   if (tail.length < 2) return false;
   // "…, 5370 Дряново" and "…, Дряново 5370": a postal code next to a name is the town.

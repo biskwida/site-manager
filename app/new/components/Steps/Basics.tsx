@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { usePlaceLookup } from "@/app/components/usePlaceLookup";
 import { instagramName } from "@/src/wizard/address";
 import { BUSINESS_TYPES } from "@/src/domain/types";
 import { slugify } from "@/src/wizard/edit";
@@ -14,6 +15,7 @@ const CHIP = "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-ful
 export function Basics({ draft, update, baseUrl, sitesDomain = null, fieldErrors, slugLocked = false }: StepProps) {
   const { t, lang } = useT();
   const [slugTouched, setSlugTouched] = useState(draft.slug !== "");
+  const place = usePlaceLookup({ lang, city: draft.city ?? "", onFound: (p) => update({ ...(p.address ? { address: p.address } : {}), ...(p.city ? { city: p.city } : {}) }), onLink: (maps_url) => update({ maps_url }) });
   const host = baseUrl.replace(/^https?:\/\//, "");
   const err = (path: string) => fieldError(fieldErrors, path, lang);
   return (
@@ -43,11 +45,11 @@ export function Basics({ draft, update, baseUrl, sitesDomain = null, fieldErrors
         </div>
       </Fieldset>
       <div className="grid gap-6 border-t border-line pt-6">
-        <TextField label={t("basics.address")} value={draft.address} error={err("address")} maxLength={200} autoComplete="street-address" hint={t("basics.addressHint")} onChange={(address) => update({ address })} />
+        <TextField label={t("basics.address")} value={draft.address} error={err("address")} maxLength={200} autoComplete="street-address" hint={place.state === "looking" ? t("basics.cityLooking") : place.state === "unread" ? t("basics.linkUnread") : t("basics.addressHint")} onBlur={() => place.fromAddress(draft.address)} onPaste={place.onPaste} onChange={(address) => update({ address })} />
         <TextField label={t("basics.city")} value={draft.city ?? ""} error={err("city")} maxLength={60} autoComplete="address-level2" onChange={(city) => update({ city })} />
         <TextField label={t("basics.phone")} value={draft.phone} error={err("phone")} maxLength={40} type="tel" autoComplete="tel" onChange={(phone) => update({ phone })} />
         <TextField label={t("basics.instagram")} value={draft.instagram} error={err("instagram")} maxLength={60} autoCapitalize="none" spellCheck={false} onChange={(v) => update({ instagram: instagramName(v) })} />
-        <TextField label={t("basics.mapsUrl")} value={draft.maps_url} error={err("maps_url")} maxLength={500} type="url" inputMode="url" hint={t("basics.mapsHint")} onChange={(maps_url) => update({ maps_url })} />
+        <TextField label={t("basics.mapsUrl")} value={draft.maps_url} error={err("maps_url")} maxLength={500} type="url" inputMode="url" hint={t("basics.mapsHint")} onBlur={() => { if (!draft.address.trim()) place.fromLink(draft.maps_url); }} onChange={(maps_url) => update({ maps_url })} />
       </div>
     </div>
   );
