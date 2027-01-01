@@ -33,7 +33,7 @@ const T0 = new Date("2026-10-19T09:00:00.000Z");
 async function published() {
   const d = await createDraft(store, "classic", T0);
   await updateDraft(store, d.venue, {
-    name: "Coffique", slug: "coffique", default_lang: "bg", address: "A", phone: "1", instagram: "", maps_url: "", hours: emptyDraft("classic").hours, theme: { accent: "#2f6b4f" },
+    name: "Coffique", slug: "coffique", default_lang: "bg", address: "A", city: "София", phone: "1", instagram: "", maps_url: "", hours: emptyDraft("classic").hours, theme: { accent: "#2f6b4f" },
     tagline_bg: "x", tagline_en: "x", about_bg: "x", about_en: "x", texts: { welcome: { bg: "x", en: "x" }, footer_note: { bg: "", en: "" } },
     logo_media_id: null, cover_media_id: null, gallery_media_ids: [],
     categories: [{ key: "c", name_bg: "К", name_en: "C", items: [{ key: "e", name_bg: "Е", name_en: "E", desc_bg: "", desc_en: "", price_eur: 1.8, allergens: [], image_media_id: null }] }],

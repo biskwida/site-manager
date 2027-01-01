@@ -5,6 +5,7 @@
 // Billing (Task 6) hooks in at afterVenueCreated (./after-venue-created.ts) and fills `plan` in onboardingStatus.
 import type { NotifyOps } from "../ops/notify";
 import { takeSiteStart } from "./new-sites";
+import { addressLine } from "../wizard/address";
 import { blockedTerm } from "../domain/blocked-names";
 import { INVITE_TTL_MS } from "../bot/bot";
 import type { Config } from "../config";
@@ -115,7 +116,7 @@ export function parseOwnVenueInput(body: unknown): { ok: true; input: OwnVenueIn
   let instagram: string | undefined;
   if (typeof b.instagram === "string" && b.instagram.trim()) {
     const h = parseInstagramHandle(b.instagram);
-    if (!h) errors.push(err("instagram", "Инстаграм профилът трябва да е като @coffique.", "The Instagram handle should look like @coffique."));
+    if (!h) errors.push(err("instagram", "Напишете само името на профила, например coffique.", "Enter just the profile name, for example coffique."));
     else instagram = h;
   }
   const lang: Lang = b.lang === "en" ? "en" : "bg";
@@ -125,11 +126,6 @@ export function parseOwnVenueInput(body: unknown): { ok: true; input: OwnVenueIn
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Create
-
-/** "ул. Раковски 5" + "София" → "ул. Раковски 5, София" (the city is not repeated when the address already names it). */
-function addressLine(address: string, city: string): string {
-  return address.toLowerCase().includes(city.toLowerCase()) ? address : `${address}, ${city}`;
-}
 
 /**
  * Path B (own) or C (none): a LIVE venue with that site mode (own needs its https address; no deploy is ever started for either), one

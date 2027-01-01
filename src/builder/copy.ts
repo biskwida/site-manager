@@ -29,7 +29,7 @@ const BG = {
   /** The address came without its town: asked once, before the next question. */
   whichTown: "В кой град или село е адресът?",
   hours: "Какво е работното време? Например „пон-пет 8-18, събота 9-14, неделя почивен ден“.",
-  contact: "Телефон за връзка и Instagram, ако имате. Например „0888 123 456, @vasheto_kafene“.",
+  contact: "Телефон за връзка и Instagram, ако имате. Например „0888 123 456, Instagram: vasheto_kafene“.",
   special: "С какво е специално мястото? Две-три изречения с ваши думи: какво предлагате, каква е атмосферата, с какво се гордеете.",
   menu: "Менюто. Пратете снимки на менюто или напишете ястията с цени, всяко на нов ред, например „Капучино 3,20“. Може и снимка на самото ястие: слагам я на него. Когато сте готови, напишете „готово“.",
   photos: "Последно: снимки на мястото. Пратете до 10 снимки, първата става корица на сайта. Когато сте готови, напишете „готово“. Ако сега нямате снимки, напишете „пропусни“.",
@@ -123,7 +123,7 @@ const EN: typeof BG = {
   address: "What is the address? Street, number and town.",
   whichTown: "Which town or city is the address in?",
   hours: "What are the opening hours? For example “Mon-Fri 8-18, Saturday 9-14, Sunday closed”.",
-  contact: "A phone number and your Instagram, if you have one. For example “0888 123 456, @yourcafe”.",
+  contact: "A phone number and your Instagram, if you have one. For example “0888 123 456, Instagram: yourcafe”.",
   special: "What makes the place special? Two or three sentences in your own words: what you serve, the atmosphere, what you are proud of.",
   menu: "The menu. Send photos of the menu, or type the dishes with prices, one per line, for example “Cappuccino 3.20”. A photo of a dish itself works too: I put it on that dish. When that is all, write “done”.",
   photos: "Last thing: photos of the place. Send up to 10 photos; the first one becomes the cover of the site. When you are finished, write “done”. If you have no photos now, write “skip”.",

@@ -1,6 +1,7 @@
 // src/server/wizard.ts
 // Pure functions over Store (tested on the memory store) plus the HTTP handlers the thin app/api/new routes call.
 // Never log the draft token or the cookie.
+import { addressLine } from "../wizard/address";
 import { uncheckedLine, type SiteContent, type Moderator } from "./moderation";
 import { takeSiteStart } from "./new-sites";
 import { deleteCommand, type NotifyOps } from "../ops/notify";
@@ -377,7 +378,7 @@ async function publishClaimed(store: Store, venue: Venue, d: WizardDraft, now: D
     tagline_en: tagline.en,
     about_bg: about.bg,
     about_en: about.en,
-    address: d.address.trim(),
+    address: addressLine(d.address, d.city ?? ""),
     phone: d.phone.trim(),
     maps_url: d.maps_url.trim(),
     instagram: d.instagram.trim().replace(/^@/, ""),

@@ -57,7 +57,7 @@ describe("publish claim (R24)", () => {
     const { store } = await makeDemo();
     const { venue } = await createDraft(store, "classic", T0);
     await updateDraft(store, venue, {
-      name: "Claimed", slug: "claimed-cafe", default_lang: "bg", address: "ул. Пример 2", phone: "+359 2 222 2222", instagram: "", maps_url: "",
+      name: "Claimed", slug: "claimed-cafe", default_lang: "bg", address: "ул. Пример 2", city: "София", phone: "+359 2 222 2222", instagram: "", maps_url: "",
       hours: emptyDraft("classic").hours, theme: { accent: "#2f6b4f" },
       tagline_bg: "Кафе", tagline_en: "Coffee", about_bg: "За нас", about_en: "About us",
       texts: { welcome: { bg: "Здравейте", en: "Hello" }, footer_note: { bg: "", en: "" } },
@@ -127,7 +127,7 @@ describe("createDraft → updateDraft → publishDraft", () => {
     const g2 = await store.saveMedia(venue.id, new Uint8Array([4]), "image/jpeg");
     const dish = await store.saveMedia(venue.id, new Uint8Array([5]), "image/jpeg");
     const draft = await updateDraft(store, venue, {
-      name: "Кафе „Светлина“", slug: "svetlina", default_lang: "en", address: "ул. Пример 1", phone: "+359 2 111 1111", instagram: "svetlina", maps_url: "https://maps.google.com/?q=1,2",
+      name: "Кафе „Светлина“", slug: "svetlina", default_lang: "en", address: "ул. Пример 1", city: "София", phone: "+359 2 111 1111", instagram: "svetlina", maps_url: "https://maps.google.com/?q=1,2",
       hours: { ...emptyDraft("lumen").hours, sun: { open: "10:00", close: "14:00" } }, theme: { accent: "#AABBCC" },
       tagline_bg: "Светло кафе", tagline_en: "", about_bg: "", about_en: "A bright café.",
       texts: { welcome: { bg: "Добре дошли!", en: "Welcome!" }, footer_note: { bg: "", en: "" } },
@@ -143,7 +143,7 @@ describe("createDraft → updateDraft → publishDraft", () => {
     });
     expect(draft.slug).toBe("svetlina");
     const r = await publishDraft(store, await store.getVenue(venue.id), T0);
-    expect(r.venue).toMatchObject({ id: venue.id, slug: "svetlina", name: "Кафе „Светлина“", status: "live", template: "lumen", business_type: "cafe", default_lang: "en", wizard_draft: null, tagline_bg: "Светло кафе", tagline_en: "Светло кафе", about_bg: "A bright café.", about_en: "A bright café.", address: "ул. Пример 1", phone: "+359 2 111 1111", instagram: "svetlina", theme: { accent: "#aabbcc" }, logo_media_id: logo.id, cover_media_id: cover.id });
+    expect(r.venue).toMatchObject({ id: venue.id, slug: "svetlina", name: "Кафе „Светлина“", status: "live", template: "lumen", business_type: "cafe", default_lang: "en", wizard_draft: null, tagline_bg: "Светло кафе", tagline_en: "Светло кафе", about_bg: "A bright café.", about_en: "A bright café.", address: "ул. Пример 1, София", phone: "+359 2 111 1111", instagram: "svetlina", theme: { accent: "#aabbcc" }, logo_media_id: logo.id, cover_media_id: cover.id });
     expect(r.venue.hours.sun).toEqual({ open: "10:00", close: "14:00" });
     const site = await store.getSite(venue.id);
     expect(site.categories.map((c) => [c.name_en, c.position])).toEqual([["Coffee", 0], ["Empty", 1]]);

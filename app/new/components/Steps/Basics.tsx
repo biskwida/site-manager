@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { instagramName } from "@/src/wizard/address";
 import { BUSINESS_TYPES } from "@/src/domain/types";
 import { slugify } from "@/src/wizard/edit";
 import { fieldError } from "../errors";
@@ -42,9 +43,10 @@ export function Basics({ draft, update, baseUrl, sitesDomain = null, fieldErrors
         </div>
       </Fieldset>
       <div className="grid gap-6 border-t border-line pt-6">
-        <TextField label={t("basics.address")} value={draft.address} error={err("address")} maxLength={200} autoComplete="street-address" onChange={(address) => update({ address })} />
+        <TextField label={t("basics.address")} value={draft.address} error={err("address")} maxLength={200} autoComplete="street-address" hint={t("basics.addressHint")} onChange={(address) => update({ address })} />
+        <TextField label={t("basics.city")} value={draft.city ?? ""} error={err("city")} maxLength={60} autoComplete="address-level2" onChange={(city) => update({ city })} />
         <TextField label={t("basics.phone")} value={draft.phone} error={err("phone")} maxLength={40} type="tel" autoComplete="tel" onChange={(phone) => update({ phone })} />
-        <TextField label={t("basics.instagram")} value={draft.instagram} error={err("instagram")} maxLength={60} prefix="@" autoCapitalize="none" onChange={(v) => update({ instagram: v.replace(/^@/, "") })} />
+        <TextField label={t("basics.instagram")} value={draft.instagram} error={err("instagram")} maxLength={60} autoCapitalize="none" spellCheck={false} hint={t("basics.instagramHint")} onChange={(v) => update({ instagram: instagramName(v) })} />
         <TextField label={t("basics.mapsUrl")} value={draft.maps_url} error={err("maps_url")} maxLength={500} type="url" inputMode="url" hint={t("basics.mapsHint")} onChange={(maps_url) => update({ maps_url })} />
       </div>
     </div>

@@ -110,6 +110,14 @@ describe("step components render labelled fields in both languages", () => {
       expect(bg).not.toContain("Telegram");
     }
   });
+  it("Basics asks for the address and the city, and for Instagram without an @", () => {
+    for (const lang of ["bg", "en"] as const) {
+      const html = render(lang, createElement(Basics, props({ draft: emptyDraft("lumen") })));
+      expect(html).toContain(lang === "bg" ? "Град" : "City");
+      expect(html).toContain("Google Maps");
+      expect(html).not.toContain("@");
+    }
+  });
   it("Review lists validation errors with Fix buttons and disables Create", () => {
     const draft = emptyDraft("lumen");
     const r = validateForPublish(draft);

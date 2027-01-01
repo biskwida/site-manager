@@ -413,7 +413,7 @@ describe("answers out of order", () => {
     await t.say("/new");
     for (const a of ["Urban", "cafe", "12 Shipka St", "9-18"]) await t.say(a);
     await t.say("why do you need my phone?");
-    expect(t.last()).toBe("I can answer questions once the site is ready; for now I'm only collecting the answers for it. If you have no answer, write “skip”.\n\nQuestion 5 of 7: A phone number and your Instagram, if you have one. For example “0888 123 456, @yourcafe”.");
+    expect(t.last()).toBe("I can answer questions once the site is ready; for now I'm only collecting the answers for it. If you have no answer, write “skip”.\n\nQuestion 5 of 7: A phone number and your Instagram, if you have one. For example “0888 123 456, Instagram: yourcafe”.");
     expect(await t.chat()).toMatchObject({ step: "contact", misses: 1, answers: { contact: "" } });
     await t.say("but is it public?");
     expect(t.last()).toMatch(/^Question 6 of 7:/);
@@ -449,7 +449,7 @@ describe("answers out of order", () => {
     expect(t.last()).toMatch(/^Question 4 of 7:/);
     expect(t.sorts).toHaveLength(before);
     await t.say("9-18");
-    await t.say("0888 123 456, @yourcafe"); // the example of the question, sent back
+    await t.say("0888 123 456, Instagram: yourcafe"); // the example of the question, sent back
     expect(t.last()).toMatch(/^That was only my example, so I'm not saving it\.\n\nQuestion 5 of 7:/);
     await t.say("0888 123 456");
     expect(t.last()).toMatch(/^Question 6 of 7:/);

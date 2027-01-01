@@ -2,6 +2,7 @@
 // Shared by the wizard UI (client), the API routes and publish. No secrets, no store access, no template imports
 // (src/templates loads next/font, which server code and plain node never import).
 import { z } from "zod";
+import { namesTown } from "../builder/town";
 import { blockedTerm } from "../domain/blocked-names";
 import { isAllergenCode } from "../domain/allergens";
 import { isValidHours } from "../domain/hours";
@@ -126,6 +127,8 @@ export interface WizardDraft {
   slug: string;
   default_lang: Lang;
   address: string;
+  /** Asked next to the address and joined to it on the site (addressLine). Absent in drafts from before the field. */
+  city?: string;
   phone: string;
   instagram: string;
   maps_url: string;
@@ -207,6 +210,7 @@ export const WizardDraftSchema = z.object({
   slug: z.union([z.literal(""), SlugSchema]),
   default_lang: z.enum(LANGS),
   address: Short(200),
+  city: Short(60).optional(),
   phone: Short(40),
   instagram: Short(60),
   maps_url: z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(500)]), // rendered as an href: http(s) only
@@ -236,6 +240,7 @@ export function emptyDraft(template: TemplateId): WizardDraft {
     slug: "",
     default_lang: "bg",
     address: "",
+    city: "",
     phone: "",
     instagram: "",
     maps_url: "",
@@ -263,7 +268,7 @@ export interface PublishError {
 /** The wizard step that owns a validation path (for "Fix" links and per-step blocking). */
 export function stepForPath(path: string): WizardStep {
   const head = path.split(".")[0];
-  if (["name", "slug", "default_lang", "address", "phone", "instagram", "maps_url", "business_type"].includes(head)) return "basics";
+  if (["name", "slug", "default_lang", "address", "city", "phone", "instagram", "maps_url", "business_type"].includes(head)) return "basics";
   if (["theme", "logo_media_id", "cover_media_id", "template"].includes(head)) return "look";
   if (head === "hours") return "hours";
   if (head === "categories") return "menu";
@@ -297,6 +302,8 @@ export function validateForPublish(d: WizardDraft, opts: { allowEmptyMenu?: bool
   if (!d.name.trim()) push("name", "Въведете името на заведението.", "Enter the venue's name.");
   const slugErr = slugError(d.slug);
   if (slugErr) push("slug", slugErr.bg, slugErr.en);
+  // The chat asks for a missing town itself, once, and goes on without it (src/builder/flow.ts).
+  if (!opts.allowEmptyMenu && d.address.trim() && !d.city?.trim() && !namesTown(d.address)) push("city", "Въведете града.", "Enter the city.");
   if (!isValidHours(d.hours)) push("hours", "Проверете работното време: отварянето трябва да е преди затварянето.", "Check the opening hours: opening must be before closing.");
   if (!HEX.test(d.theme.accent)) push("theme.accent", "Цветът трябва да е във вид #rrggbb.", "The colour must look like #rrggbb.");
   if (!opts.allowEmptyMenu && !d.categories.some((c) => c.items.length > 0)) push("categories", "Добавете поне един продукт в менюто.", "Add at least one menu item.");

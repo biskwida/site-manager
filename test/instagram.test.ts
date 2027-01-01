@@ -450,7 +450,7 @@ describe("the import list stays server-side", () => {
   });
   it("publish clears it from a fresh read, even when the request's venue predates the list", async () => {
     const s = await setup();
-    await updateDraft(s.store, await s.venue(), { name: "Ъгъла", slug: "agala-ig2", address: "ул. Пример 1", categories: [{ key: "c1", name_bg: "Кафе", name_en: "Coffee", items: [{ key: "i1", name_bg: "Капучино", name_en: "Cappuccino", desc_bg: "", desc_en: "", price_eur: 3, allergens: [], image_media_id: null }] }] });
+    await updateDraft(s.store, await s.venue(), { name: "Ъгъла", slug: "agala-ig2", address: "ул. Пример 1", city: "София", categories: [{ key: "c1", name_bg: "Кафе", name_en: "Coffee", items: [{ key: "i1", name_bg: "Капучино", name_en: "Cappuccino", desc_bg: "", desc_en: "", price_eur: 3, allergens: [], image_media_id: null }] }] });
     const stale = await s.venue(); // read before the callback stored a list
     await s.store.updateVenue(s.id, { instagram_import: LIST });
     await publishDraft(s.store, stale, T0);
@@ -458,7 +458,7 @@ describe("the import list stays server-side", () => {
   });
   it("publish clears it", async () => {
     const s = await withList();
-    await updateDraft(s.store, await s.venue(), { name: "Ъгъла", slug: "agala-ig", address: "ул. Пример 1" });
+    await updateDraft(s.store, await s.venue(), { name: "Ъгъла", slug: "agala-ig", address: "ул. Пример 1", city: "София" });
     const r = await publishDraft(s.store, await s.venue(), T0).catch((e: unknown) => e);
     if (r instanceof Error) throw r;
     expect((await s.venue()).status).toBe("live");

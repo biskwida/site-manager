@@ -147,7 +147,7 @@ export function storeContract(
       await s.updateChangeSet(soon.id, { reminded_at: LATER });
       expect(await s.listUpcoming(LATER, "2026-10-10T10:00:00.000Z", v.id)).toEqual([]);
       expect(far.status).toBe("scheduled");
-      expect((await s.listProposedBefore("2027-01-01T00:00:00.000Z", v.id)).map((x) => x.id)).toEqual([proposed.id]);
+      expect((await s.listProposedBefore("2100-01-01T00:00:00.000Z", v.id)).map((x) => x.id)).toEqual([proposed.id]);
       expect(await s.listProposedBefore("2020-01-01T00:00:00.000Z", v.id)).toEqual([]);
     });
 
@@ -650,7 +650,7 @@ export function storeContract(
       expect(await s.redeemInvite(code, "tg:32", "bg", NOW)).toBeNull();
       expect(await s.findVenueByAdminToken(token)).toBeNull();
       expect(await s.findVenueByDraftToken("b".repeat(64))).toBeNull();
-      expect(await s.listProposedBefore("2027-01-01T00:00:00.000Z", v.id)).toEqual([]);
+      expect(await s.listProposedBefore("2100-01-01T00:00:00.000Z", v.id)).toEqual([]);
       await expect(s.deleteVenue(v.id)).resolves.toBeUndefined(); // idempotent
     });
 

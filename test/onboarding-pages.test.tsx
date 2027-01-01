@@ -161,6 +161,8 @@ describe("/start/own-site and /start/social", () => {
     const html = renderToStaticMarkup(<StartVenueForm path="own" lang="en" backHref="/start/choose" />);
     expect(html).toContain("Website address");
     expect(html).toContain("Tell Claudia about your business");
+    expect(html).toContain("as on Google Maps");
+    expect(html).not.toContain("@");
   });
 });
 

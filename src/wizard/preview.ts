@@ -1,4 +1,5 @@
 // src/wizard/preview.ts
+import { addressLine } from "./address";
 import type { Category, Item, Media, SiteState, SiteText, Venue } from "../domain/types";
 import { bothLangs, type WizardDraft } from "./schema";
 
@@ -15,7 +16,7 @@ export function buildPreviewState(d: WizardDraft, media: Media[], now: Date): Si
     tagline_en: tagline.en,
     about_bg: about.bg,
     about_en: about.en,
-    address: d.address,
+    address: addressLine(d.address, d.city ?? ""),
     phone: d.phone,
     maps_url: d.maps_url,
     instagram: d.instagram,

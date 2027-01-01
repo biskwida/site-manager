@@ -76,7 +76,7 @@ describe("InstagramGrid", () => {
 
   it("renders labelled checkboxes with the caption, and a target select for each ticked photo (bg)", () => {
     const html = grid("bg", { "10": "item:c1/i1" });
-    expect(html).toContain("Снимки от @agala.cafe");
+    expect(html).toContain("Снимки от agala.cafe");
     expect(html).toMatch(/<h2 id="[^"]+" tabindex="-1"/); // focus lands on the heading when the list loads
     expect(html.match(/type="checkbox"/g)).toHaveLength(2);
     expect(html).toMatch(/<label[^>]*>(?:(?!<\/label>)[\s\S])*<input type="checkbox"[^>]* checked=""\/>(?:(?!<\/label>)[\s\S])*Сутрешно капучино на терасата/);
@@ -92,7 +92,7 @@ describe("InstagramGrid", () => {
   });
   it("renders in English", () => {
     const html = grid("en", { "21": "cover" });
-    expect(html).toContain("Photos from @agala.cafe");
+    expect(html).toContain("Photos from agala.cafe");
     expect(html).toContain('aria-label="Use as: Photo 2, no caption"');
     expect(html).toMatch(/<option value="cover" selected="">Cover photo<\/option>/);
     expect(html).toContain('<optgroup label="Dish photo">');
