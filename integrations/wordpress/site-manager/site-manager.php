@@ -3,7 +3,7 @@
  * Plugin Name:       Claudia
  * Plugin URI:        https://github.com/biskwida/site-manager
  * Description:       Shows your café's menu, specials, opening hours, announcements and photos from Claudia, and lets the Claudia agent edit this site once you connect it from Telegram.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.5
  * Requires PHP:      8.1
  * Author:            Claudia
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('SITE_MANAGER_VERSION', '0.1.0');
+define('SITE_MANAGER_VERSION', '0.2.0');
 define('SITE_MANAGER_FILE', __FILE__);
 define('SITE_MANAGER_DIR', plugin_dir_path(__FILE__));
 define('SITE_MANAGER_URL', plugin_dir_url(__FILE__));
@@ -29,7 +29,7 @@ require_once SITE_MANAGER_DIR . 'includes/class-sm-client.php';
 require_once SITE_MANAGER_DIR . 'includes/class-sm-render.php';
 require_once SITE_MANAGER_DIR . 'includes/class-sm-shortcodes.php';
 require_once SITE_MANAGER_DIR . 'includes/class-sm-settings.php';
-foreach (['class-sm-blocks.php', 'class-sm-auth.php', 'class-sm-pages.php', 'class-sm-rest.php', 'class-sm-preview.php'] as $optional) {
+foreach (['class-sm-blocks.php', 'class-sm-auth.php', 'class-sm-pages.php', 'class-sm-posts.php', 'class-sm-rest.php', 'class-sm-preview.php'] as $optional) {
     if (file_exists(SITE_MANAGER_DIR . 'includes/' . $optional)) {
         require_once SITE_MANAGER_DIR . 'includes/' . $optional; // Tasks 9 and 10 add these
     }

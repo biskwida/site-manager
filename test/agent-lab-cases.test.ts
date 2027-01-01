@@ -99,6 +99,10 @@ const SCRIPTS: Record<string, { good: Act[]; bad: Act[] }> = {
   "wordpress: change a sentence": { good: [wpText("от 2015 година", "от 2014 година")], bad: [wpText("Печем баница всяка сутрин.", "Работим от 2014 година.")] },
   "wordpress: question, no change": { good: [async (t) => String((await t.run("wp_read_page", { page_id: 1 })).text)], bad: [say("Не знам.")] },
   "wordpress: menu price stays in the menu": { good: [price("Cappuccino", 3.2)], bad: [wpText("от 2015 година", "капучино 3,20")] },
+  "wordpress: news post": {
+    good: [must("wp_add_post", { ...S, title: "Джаз в събота", text: "В събота от 19 часа свири джаз триото на Иван. Вход свободен." })],
+    bad: [must("wp_add_post", { ...S, title: "Джаз", text: "В събота ще има музика." })],
+  },
   "wordpress: staff refused": { good: [refused("wp_edit_page", { ...S, page_id: 1, title: "Нашата история" })], bad: [soldOut] },
   "shopify: one price": { good: [shopPrice("16.00")], bad: [shopPrice("1.60")] },
   "shopify: 20 % off until Sunday": { good: [promo("2027-01-17")], bad: [promo("2027-01-24")] },

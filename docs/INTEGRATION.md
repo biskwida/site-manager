@@ -66,6 +66,7 @@ Add `lang="bg"` or `lang="en"` to force the language; the default is the venue's
 - **Pages:** Gutenberg and Classic editor pages, Divi (shortcodes in the content) and Elementor (text inside the builder data). Edits are exact text replacements (the agent copies the text it replaces from the page) or a full new content. Elementor pages get no preview link (the Telegram preview shows the diff instead). Pages built with other page builders are listed but refused.
 - **Photos:** uploaded to the media library at approval time, optionally as a page's featured image, or inserted into page content. Undo deletes them again.
 - **Site title, tagline, logo, site icon.** Navigation menus are replaced wholesale (custom links and page links; CSS classes on items are not kept).
+- **News posts:** the agent lists the newest 20, writes a new one (plain text turned into blocks, up to 6 photos, an existing category), corrects one and takes one down. The owner approves the whole text; undo moves a new post to WordPress's bin. New posts have comments closed. Posts show where the site lists them (the front page or the "Posts page" in Settings → Reading); without such a page the agent says that the post opens only from its link. Needs plugin 0.2.0 or the one-tap connection.
 - **WooCommerce:** name, regular and sale price, stock status and descriptions of products.
 - **Not editable:** theme options other than the logo, widgets, plugins, users, comments, anything that needs code.
 
@@ -88,7 +89,7 @@ Add `lang="bg"` or `lang="en"` to force the language; the default is the venue's
 | `npm run wp:smoke` | Docker WordPress + MySQL: install, render blocks from the production feed, handshake, preview, apply, undo, options, menus, rate limit, log; `-- --keep` leaves it running at http://localhost:8088; `-- --feed http://host.docker.internal:3000` uses `npm run dev:offline` as the feed. Host ports 8088 (WordPress) and 8080 (the photo served to WordPress; core's `wp_http_validate_url()` allows external hosts only on 80, 443 and 8080) must be free |
 | `npm run wp:live -- --site https://… --code …` | The same flow against a real, public WordPress site (real HTTPS, DNS, hosting and page caches): connect, menu block, preview link, apply, undo, tagline change and undo, disconnect. It changes only a page titled "Site Manager test" and the tagline, and undoes both. Prepare a throwaway site as described in the header of `scripts/wp-live-check.mts` |
 
-## Known limitations (0.1.0)
+## Known limitations (0.2.0)
 
 - Editor UI strings of the blocks are English in a Bulgarian admin (no JavaScript translation files yet); the rendered blocks are bilingual.
 - Menu items are recreated on every menu change, so item CSS classes and link targets are lost.

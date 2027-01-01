@@ -5,6 +5,7 @@ import { isWpEntity, type Change, type Row } from "../domain/types";
 import type { DestinationAdapter, PushContext, PushResult } from "./types";
 import { wpApiFor } from "./connect";
 import { WordPressApiError } from "./wordpress-client";
+import { pushAddedPost, pushPostStatus } from "./wp-post-push";
 import type { WpMenuItemInput, WpOptionKey, WpPageFields, WpProductPatch } from "./wordpress-types";
 
 export const WP_LINES = {
@@ -72,7 +73,16 @@ export const wordpressAdapter: DestinationAdapter = {
             break;
           }
           case "wp_page": {
+            if (c.op === "wp_add_post") {
+              const resolve = (s: string) => Object.entries(placeholders()).reduce((acc, [token, value]) => acc.split(token).join(value), s);
+              pushed.push(await pushAddedPost(client, c, ctx, uploaded, resolve, pushed));
+              break;
+            }
             if (!a) break;
+            if (c.op === "wp_remove_post") {
+              pushed.push(await pushPostStatus(client, c));
+              break;
+            }
             const pageId = Number(c.entity_id);
             const fields = pageFields(a);
             if (featured.has(pageId)) fields.featured_media = featured.get(pageId) ?? null;

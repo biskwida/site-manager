@@ -1,6 +1,7 @@
 // src/destinations/wordpress-client.ts
 // Client for the Site Manager WordPress plugin's REST namespace (integrations/wordpress/site-manager).
 // Server-only: it carries the plugin token. Never log the token or full responses.
+import type { WpNewPost, WpPostList, WpPostWritten } from "./wp-post-types";
 import type {
   WpMedia, WpMenu, WpMenuItem, WpMenuItemInput, WpOptionKey, WpOptions, WpPage, WpPageApplied, WpPageEdit, WpPageFields, WpPagePreview, WpProduct, WpProductPatch, WpSiteInfo,
 } from "./wordpress-types";
@@ -106,6 +107,32 @@ export class WordPressClient {
   }
   product(id: number) {
     return this.call<WpProduct>("GET", `/product/${id}`);
+  }
+  posts() {
+    return this.newRoute(this.call<WpPostList>("GET", "/posts"));
+  }
+  /** The plugin keeps our source_id on the post, so a repeated call finds the first one; `known` is not needed. */
+  async addPost(input: WpNewPost, _known?: number | null, made?: (id: number) => Promise<void>) {
+    const r = await this.newRoute(this.call<WpPostWritten>("POST", "/post", input));
+    await made?.(r.id);
+    return r;
+  }
+  async setPostStatus(id: number, status: "trash" | "publish" | "draft" | "private"): Promise<WpPostWritten | null> {
+    try {
+      return await this.newRoute(this.call<WpPostWritten>("PUT", `/post/${id}/status`, { status }));
+    } catch (e) {
+      if (e instanceof WordPressApiError && e.code === "sm_not_found") return null;
+      throw e;
+    }
+  }
+  /** Plugins installed before 0.2.0 have no news-post routes. */
+  private async newRoute<T>(call: Promise<T>): Promise<T> {
+    try {
+      return await call;
+    } catch (e) {
+      if (e instanceof WordPressApiError && e.code === "rest_no_route") throw new WordPressApiError(404, "sm_plugin_old", "The Claudia plugin on this site is an older version without news posts.");
+      throw e;
+    }
   }
   setProduct(id: number, patch: WpProductPatch) {
     return this.call<{ id: number; before: WpProduct; after: WpProduct }>("PUT", `/product/${id}`, patch);

@@ -1,7 +1,7 @@
 // src/agent/wp-tool-schemas.ts
 import { z } from "zod";
 
-const Summary = {
+export const WpSummary = {
   summary_bg: z.string().min(1).describe("One line in Bulgarian, e.g. „Нов текст на страница „За нас““"),
   summary_en: z.string().min(1).describe("The same line in English"),
 };
@@ -13,7 +13,7 @@ export const WpPhotoSchema = z.object({
 });
 export const WpReadPageSchema = z.object({ page_id: z.number().int().positive() });
 export const WpEditPageSchema = z.object({
-  ...Summary,
+  ...WpSummary,
   page_id: z.number().int().positive().describe("An id from wp_list_site"),
   title: z.string().optional().describe("New page title"),
   content: z.string().optional().describe("Full new content (Gutenberg block HTML or plain HTML). Prefer replacements for small edits. Not allowed on Elementor pages."),
@@ -21,12 +21,12 @@ export const WpEditPageSchema = z.object({
   photos: z.array(WpPhotoSchema).max(10).optional().describe("Photos to upload with this edit; reference them in content as {{sm_media_url:<media_id>}} (img src) and {{sm_media_id:<media_id>}} (Gutenberg image id)"),
 });
 export const WpUploadPhotoSchema = z.object({
-  ...Summary,
+  ...WpSummary,
   ...WpPhotoSchema.shape,
   page_id: z.number().int().positive().optional().describe("Page that gets this photo as its featured image (with as_featured true)"),
 });
 export const WpSetOptionSchema = z.object({
-  ...Summary,
+  ...WpSummary,
   key: z.enum(["blogname", "blogdescription", "custom_logo", "site_icon"]),
   value: z.string().nullable().optional().describe("For blogname/blogdescription: the new text. For custom_logo/site_icon: null to remove, or omit and pass media_id"),
   media_id: z.string().optional().describe("For custom_logo/site_icon: a media_id of a photo the owner sent"),
@@ -34,12 +34,12 @@ export const WpSetOptionSchema = z.object({
   alt_en: z.string().optional(),
 });
 export const WpEditMenuSchema = z.object({
-  ...Summary,
+  ...WpSummary,
   menu_id: z.number().int().positive().describe("An id from wp_list_site"),
   items: z.array(z.object({ title: z.string().min(1), url: z.string().min(1), parent_index: z.number().int().min(0).nullable().optional().describe("Index of the parent item in this list, or null") })).min(1).max(40).describe("The complete new list of items, in order"),
 });
 export const WpEditProductSchema = z.object({
-  ...Summary,
+  ...WpSummary,
   product_id: z.number().int().positive(),
   patch: z.object({
     name: z.string().optional(),

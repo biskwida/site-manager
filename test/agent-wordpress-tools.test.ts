@@ -30,7 +30,7 @@ describe("wp tools availability", () => {
     const { tools } = await setup({ wordpress: null });
     expect(tools.map((t) => t.name).filter((n) => n.startsWith("wp_"))).toEqual([]);
     const { tools: withWp } = await setup();
-    expect(withWp.map((t) => t.name).filter((n) => n.startsWith("wp_"))).toEqual(["wp_list_site", "wp_read_page", "wp_edit_page", "wp_upload_photo", "wp_set_option", "wp_edit_menu", "wp_edit_product"]);
+    expect(withWp.map((t) => t.name).filter((n) => n.startsWith("wp_"))).toEqual(["wp_list_site", "wp_read_page", "wp_edit_page", "wp_upload_photo", "wp_set_option", "wp_edit_menu", "wp_edit_product", "wp_list_posts", "wp_add_post", "wp_remove_post"]);
   });
 });
 

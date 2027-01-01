@@ -58,7 +58,7 @@ export function wpPreviewLines(c: Change, lang: Lang): string[] {
   const named = (s: string) => quote(keep(s), lang);
   switch (c.op) {
     case "wp_edit_page": {
-      const lines = [`• WordPress: ${tr(lang, "страница", "page")} ${named(pageTitle(b, a, c.entity_id))}`];
+      const lines = [`• WordPress: ${a.post === true || b.post === true ? tr(lang, "новина", "news post") : tr(lang, "страница", "page")} ${named(pageTitle(b, a, c.entity_id))}`];
       const reps = Array.isArray(a.replacements) ? (a.replacements as { find: string; replace: string }[]) : [];
       if (a.title !== undefined && str(a.title) !== str(b.title)) lines.push(`  ${tr(lang, "заглавие", "title")}: ${q(str(b.title))} → ${q(str(a.title))}`);
       for (const r of reps) lines.push(...replacementLines(r.find, r.replace, lang, q));
@@ -104,6 +104,21 @@ export function wpPreviewLines(c: Change, lang: Lang): string[] {
         lines.push(`  ${PRODUCT_FIELD[k]?.[lang] ?? k}: ${price(b[k])} → ${price(a[k])}`);
       }
       return lines;
+    }
+    case "wp_add_post": {
+      const row = c.after ?? b;
+      const title = named(str(row.title));
+      if (c.after === null) return [`• WordPress: ${tr(lang, "сваля новината", "takes down the news post")} ${title}`];
+      const lines = [`• WordPress: ${row.status === "draft" ? tr(lang, "нова новина, скрита чернова", "new news post, a hidden draft") : tr(lang, "нова новина", "new news post")}: ${title}`];
+      // The whole text, as visitors will read it: this is what the owner approves.
+      lines.push(...keep(str(row.text).replace(/^[ \t]*#{1,4}[ \t]+/gm, "")).split("\n").map((l) => (l ? `  ${l}` : "")));
+      if (str(row.category_name)) lines.push(`  ${tr(lang, "категория", "category")}: ${named(str(row.category_name))}`);
+      if (row.listed === false) lines.push(`  ${tr(lang, "Сайтът няма страница с новини: тази ще се отваря само от своя линк.", "The site has no news page: this one opens only from its own link.")}`);
+      return lines;
+    }
+    case "wp_remove_post": {
+      const title = named(str(a.title) || str(b.title) || `#${c.entity_id}`);
+      return [`• WordPress: ${a.status === "trash" ? tr(lang, "сваля новината", "takes down the news post") : tr(lang, "връща новината", "brings back the news post")} ${title}`];
     }
     default:
       return [`• ${c.op}`];

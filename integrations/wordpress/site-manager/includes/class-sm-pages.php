@@ -49,6 +49,7 @@ final class SM_Pages
             'modified' => (string) get_post_modified_time('c', true, $p),
             'featured_media' => $f['featured_media'],
             'is_front_page' => (int) get_option('page_on_front') === (int) $p->ID,
+            'post' => $p->post_type === 'post',
         ];
     }
 

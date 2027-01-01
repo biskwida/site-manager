@@ -28,6 +28,9 @@ export class FakeWpCore {
     [2, { id: 2, title: "About", content: "<!-- wp:paragraph --><p>We bake banitsa every morning.</p><!-- /wp:paragraph -->", status: "publish", slug: "about", featured_media: 0 }],
     [5, { id: 5, title: "Events", content: "", html: '<div data-elementor-type="wp-page" class="elementor elementor-5">Live jazz</div>', status: "publish", slug: "events", featured_media: 0 }],
   ]);
+  posts = new Map<number, CorePage & { excerpt: string; categories: number[]; trashed?: string }>();
+  /** The next N-th write to a post is saved, but its answer never arrives. */
+  loseAnswer = 0;
   media = new Map<number, CoreMedia>();
   settings = { title: "Smoke Café", description: "Coffee", site_logo: 0, site_icon: 0, show_on_front: "page", page_on_front: 2, language: "bg_BG", timezone: "Europe/Sofia" };
   menuItems = new Map<number, CoreMenuItem>([
@@ -54,7 +57,9 @@ export class FakeWpCore {
     const want = `Basic ${Buffer.from(`${this.user}:${this.password}`).toString("base64")}`;
     if (auth !== want) return json({ code: "rest_not_logged_in", message: "You are not currently logged in." }, 401);
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Json) : null;
-    return this.route(method, route, url.searchParams, body, init?.body);
+    const answer = this.route(method, route, url.searchParams, body, init?.body);
+    if (method === "POST" && route.startsWith("/wp/v2/posts") && this.loseAnswer > 0 && --this.loseAnswer === 0) throw new TypeError("connection reset");
+    return answer;
   };
 
   index(): Json {
@@ -87,6 +92,32 @@ export class FakeWpCore {
         if (typeof body.featured_media === "number") p.featured_media = body.featured_media;
       }
       return json(this.pageJson(p));
+    }
+    if (route === "/wp/v2/categories") return json([{ id: 7, name: "News &amp; events", count: 3 }, { id: 1, name: "Uncategorized", count: 1 }]);
+    const postJson = (p: CorePage & { excerpt: string; categories: number[] }): Json => ({ ...this.pageJson(p), date: "2026-10-01T10:00:00", excerpt: { raw: p.excerpt }, categories: p.categories });
+    // As WordPress does it: an empty slug becomes one made from the title, but only once the post is no longer a draft.
+    const slugOf = (p: CorePage) => (p.slug || p.status === "draft" ? p.slug : p.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-"));
+    if (route === "/wp/v2/posts") {
+      if (method === "POST" && body) {
+        const id = this.nextId++;
+        const p = { id, title: String(body.title), content: String(body.content), excerpt: String(body.excerpt ?? ""), status: String(body.status), slug: String(body.slug ?? ""), featured_media: Number(body.featured_media ?? 0), categories: (body.categories as number[] | undefined) ?? [1] };
+        this.posts.set(id, { ...p, slug: slugOf(p) });
+        return json(postJson(this.posts.get(id)!), 201);
+      }
+      const statuses = (q.get("status") ?? "publish").split(",");
+      return json([...this.posts.values()].filter((p) => statuses.includes(p.status) && (!q.get("slug") || p.slug === q.get("slug"))).map(postJson));
+    }
+    if ((m = route.match(/^\/wp\/v2\/posts\/(\d+)$/))) {
+      const p = this.posts.get(Number(m[1]));
+      if (!p) return json({ code: "rest_post_invalid_id", message: "Invalid post ID." }, 404);
+      if (method === "DELETE") {
+        if (p.status === "trash") return json({ code: "rest_already_trashed", message: "The post has already been deleted." }, 410);
+        p.status = "trash";
+      } else if (method === "POST" && body) {
+        for (const k of ["title", "content", "status", "slug"] as const) if (typeof body[k] === "string") p[k] = body[k] as string;
+        p.slug = slugOf(p);
+      }
+      return json(postJson(p));
     }
     if (route === "/wp/v2/media") {
       if (method === "GET") return json([...this.media.values()].filter((x) => !q.get("slug") || x.slug === q.get("slug")).map((x) => ({ ...x })));
